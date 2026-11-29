@@ -696,7 +696,7 @@ def main():
     settle(root, 0.15)
     t = texts(top)
     chk("공지 고르기가 안 보인다", "공지" not in list(dict(w._write_kinds()[0]).values())
-        and list(w.kind_seg.cells) == ["free", "qna", "ask"],
+        and list(w.kind_seg.cells) == ["free", "qna", "guide", "ask"],          # 공략 (시즌 7, #1053)
         list(w.kind_seg.cells))
     chk("  자유 · Q&A · 문의/건의 중에 고른다 - 미리 골라 두지 않는다 (2.1.0)",
         "종류" in t and "문의/건의" in t and w.kind_var is None and w.kind_seg.current is None, (t[:12], w.kind_var))
@@ -740,8 +740,8 @@ def main():
     w.show_list()
     wait(root, lambda: w.view == "list")
     settle(root, 0.2)
-    chk("목록 위에 Q&A 가 있다 (1.9.0 부터 패치노트도, 2.1.0 부터 문의/건의도)",
-        list(w.seg.cells) == ["all", "notice", "free", "qna", "ask", "patch"], list(w.seg.cells))
+    chk("목록 위에 Q&A 가 있다 (1.9.0 부터 패치노트도, 2.1.0 부터 문의/건의도, 시즌 7 부터 공략도 - #1053)",
+        list(w.seg.cells) == ["all", "notice", "free", "qna", "guide", "ask", "patch"], list(w.seg.cells))
     w.pick_kind("qna")
     wait(root, lambda: w.data is not None and w.data.get("kind") == "qna")
     settle(root)

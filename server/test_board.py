@@ -361,6 +361,20 @@ def main():
     board.remove(a, q1)
     chk("지우면 목록에서 빠진다", board.listing(a, "qna", 1, now=at(2400))["total"] == 0
         and board.listing(a, "all", 1, now=at(2400))["total"] == n_all)
+
+    print("\n=== 공략 (시즌 7, 게시판 #1053) ===")
+    g1 = board.create(a, "guide", "처음 하는 분께", "풀숲 · 관장 순서로", now=at(2450))
+    g = board.detail(b, g1, now=at(2451))
+    chk("누구나 공략을 쓴다 · 꼬리표 '공략'", g["kind"] == "guide" and g["kindKr"] == "공략" and not g["private"],
+        (g["kind"], g["kindKr"], g.get("private")))
+    lg = board.listing(b, "guide", 1, now=at(2460))
+    chk("공략 목록에는 공략만", [x["id"] for x in lg["posts"]] == [g1] and lg["total"] == 1, lg["total"])
+    la = board.listing(b, "all", 1, now=at(2460))
+    chk("전체에도 흐른다 (옛 앱은 공략 탭이 없어도 전체에서 본다)", la["posts"][0]["id"] == g1
+        and la["total"] == n_all + 1, (la["total"], n_all))
+    chk("자유 · Q&A 목록에는 안 나온다", board.listing(a, "free", 1, now=at(2460))["total"] == n_free
+        and board.listing(a, "qna", 1, now=at(2460))["total"] == 0)
+    board.remove(a, g1)
     try:
         board.create(b, "잡담", "x", "y", now=at(2500))
         chk("모르는 종류는 거절", False)

@@ -190,6 +190,13 @@ def board(root):
             and w.lcv.coords(i)[0] <= 0 and w.lcv.coords(i)[2] >= lw]
     chk("목록 바탕에 줄무늬가 없다 (폭 가득한 바탕 네모가 하나)", len(full) == 1, len(full))
     chk("목록에 테두리 글씨가 없다", not outlined(w.vl.cv) and not outlined(w.lcv), outlined(w.vl.cv))
+    # 시즌 7: 종류 탭이 일곱 개 (공략 - 게시판 #1053). 오른쪽의 쪽 표시 · ▶ 단추와 겹치지 않는다
+    keys = [k for k, _l in ui_board.KINDS]
+    right = max(w.lcv.bbox("kind_" + k)[2] for k in keys)
+    page = [i for i in w.lcv.find_withtag("frame") if w.lcv.type(i) == "text"
+            and w._page_text and w.lcv.itemcget(i, "text") == w._page_text]
+    left = w.lcv.bbox(page[0])[0] if page else lw - U.h(14) - U.h(34) - U.h(10)
+    chk("종류 탭 일곱 개(공략 더함)가 쪽 표시 · ▶ 단추와 안 겹친다", "guide" in keys and right < left, (right, left, lw))
     w.open_post(talk)
     TBL.wait(root, lambda: w.view == "post" and w.post is not None, 5)
     TBL.settle(root, 0.3)

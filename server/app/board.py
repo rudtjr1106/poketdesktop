@@ -79,11 +79,13 @@ from . import config, db, season
 # 공지는 운영자만 쓴다. 자유와 Q&A(1.8.1)는 누구나 쓴다 - 질문이 자유 글에 섞여
 # 묻히지 않게 따로 둔 칸일 뿐, 규칙은 자유 글과 같다. 패치노트(1.9.0)는 서버가 올린다.
 # 문의/건의(2.1.0)는 운영진과 쓴 사람만 본다 (PRIVATE).
-KINDS = ("notice", "free", "qna", "patch", "ask")
-KIND_KR = {"notice": "공지", "free": "자유", "qna": "Q&A", "patch": "패치노트", "ask": "문의/건의"}
+# 공략(시즌 7, 2026-11-29 게시판 #1053 Dohunpapa '처음 하는 사람이 무엇부터 할지 · 레벨업 같은 공략을 나눌 칸')은
+# 누구나 쓴다 - 규칙은 자유 글과 같고 '전체' 에도 흐른다. 옛 앱은 이 칸의 탭이 없어도 '전체' 에서 '공략' 꼬리표(kindKr)로 본다.
+KINDS = ("notice", "free", "qna", "guide", "patch", "ask")
+KIND_KR = {"notice": "공지", "free": "자유", "qna": "Q&A", "guide": "공략", "patch": "패치노트", "ask": "문의/건의"}
 PRIVATE = ("ask",)
 # '전체' 에 흐르는 글. 공지는 맨 위에 따로 붙고, 패치노트는 자기 칸에만 있다.
-FLOW = ("free", "qna")
+FLOW = ("free", "qna", "guide")
 SEARCH_MAX = 30               # 찾는 말 길이
 NOTIFY_KEEP = 30              # 알림 목록에 보이는 수
 NOTIFY_CARD = 5               # /api/me 에 싣는 안 본 알림 수

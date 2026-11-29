@@ -32,7 +32,7 @@ from .ui_settings import SettingsWindow
 W, H = 760, 680
 CARD = "#161b28"
 TILE = "#10141e"
-KIND_COLOR = {"notice": U.ACCENT, "free": U.INFO, "qna": U.GOOD, "patch": U.PINK}
+KIND_COLOR = {"notice": U.ACCENT, "free": U.INFO, "qna": U.GOOD, "guide": "#3cc0b4", "patch": U.PINK}
 RELOAD_MS = 1500              # 알림을 눌러 글을 연 뒤 알림 쪽을 다시 받기까지
 # 게시판 활동의 탭. 서버의 board.MINE_WHAT 과 같은 열쇠다.
 TABS = ("notify", "posts", "comments")

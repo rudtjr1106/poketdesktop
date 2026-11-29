@@ -28,7 +28,8 @@ from .rank import chip as _chip, head_band, paint_msg
 
 BAND_LINE = "#1d5e80"
 
-KIND_COLOR = {"notice": "#e07a28", "free": "#3a72cc", "qna": "#2c9a4c", "patch": "#d0508a", "ask": "#7a52c8"}
+KIND_COLOR = {"notice": "#e07a28", "free": "#3a72cc", "qna": "#2c9a4c", "guide": "#1f9a8e", "patch": "#d0508a",
+              "ask": "#7a52c8"}
 PIN_BG = "#fff4d8"
 LINK, LINK_HOVER = "#2860c0", "#4a8ae8"
 T = ("head",)

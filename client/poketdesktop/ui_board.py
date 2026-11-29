@@ -59,9 +59,10 @@ W, H = 760, 660
 ROW_BG = "#161b28"
 PIN_BG = "#231d10"            # 공지 줄
 REPLY_BG = "#10141e"
-KINDS = [("all", "전체"), ("notice", "공지"), ("free", "자유"), ("qna", "Q&A"),
+# 공략 (시즌 7, 게시판 #1053): 처음 하는 사람을 위한 공략 · 팁. 누구나 쓰고 '전체' 에도 흐른다 (서버 board.FLOW)
+KINDS = [("all", "전체"), ("notice", "공지"), ("free", "자유"), ("qna", "Q&A"), ("guide", "공략"),
          ("ask", "문의/건의"), ("patch", "패치노트")]
-KIND_COLOR = {"notice": U.ACCENT, "free": U.INFO, "qna": U.GOOD, "patch": U.PINK, "ask": "#b48cff"}
+KIND_COLOR = {"notice": U.ACCENT, "free": U.INFO, "qna": U.GOOD, "guide": "#3cc0b4", "patch": U.PINK, "ask": "#b48cff"}
 # 문의/건의 (2.1.0): 운영진과 쓴 사람만 본다 (서버가 가린다 - 화면은 알려만 준다)
 ASK_NOTE = "문의 · 건의는 운영진과 쓴 사람만 볼 수 있습니다."
 ASK_NOTE_ADMIN = "문의 · 건의: 운영진이라 모든 사람의 글이 보입니다."
@@ -70,7 +71,7 @@ TRUSTED_KINDS = ("notice", "patch")
 LIKE_ON = U.ACCENT            # 내가 누른 좋아요
 # 글을 쓸 때 고르는 종류. 공지는 운영자에게만 보인다. 2.1.0 부터 **미리 골라 두지 않는다** - 자유 칸에
 # 문의 · 건의가 쌓여서 (사용자 결정) 쓰는 사람이 꼭 하나를 고르게 한다.
-WRITE_KINDS = [("free", "자유"), ("qna", "Q&A"), ("ask", "문의/건의")]
+WRITE_KINDS = [("free", "자유"), ("qna", "Q&A"), ("guide", "공략"), ("ask", "문의/건의")]
 LIMITS = {"title": 40, "body": 2000, "comment": 300}
 
 
