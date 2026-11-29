@@ -413,7 +413,9 @@ class TrainerBattle(object):
         md = self.bt.move_of(key)
         if not MC.attacks(md) or A.would_block(user, target, md):
             return 0.0
-        d, _crit, _eff = B.damage(self.dex, md, user, target, B.EST_RNG, crit=False)
+        d, _crit, eff = B.damage(self.dex, md, user, target, B.EST_RNG, crit=False)
+        if self.EST_WONDERGUARD and B.wonder_guarded(user, target, eff, md):
+            return 0.0                  # 불가사의부적 (게시판 #1031 - battle.EST_WONDERGUARD 를 보라)
         lo, hi = ((md.get("hits") or [1, 1]) + [1, 1])[:2]
         if MC.key(md) == "BEATUP" or MC.key(md) in MC.FIXED:
             hi = 1
@@ -728,6 +730,10 @@ class TrainerBattle(object):
     # 올리는 변화기**도 뺀다 (2026-11-26, 같은 #606). 칠 기술이 없는데 올려 봐야 쓸 데가 없고, 바꾸면 사라진다 - 재현 판에서
     # 헬가가 전기 테라 껍질몬 앞에서 나쁜음모를 2~8번 쓴 뒤에야 지진 대짱이로 바꿨다. 끄면(False) 예전 그대로.
     WAR_ALLBLOCK_IDLE_BOOST = True
+    # _est 가 불가사의부적을 본다 (2026-11-29, 게시판 #1031 - battle.EST_WONDERGUARD 와 같은 일, 그쪽이 꺼져 있으면 이것도
+    # 꺼진다). 사람의 수 어림(_human_replies) · 바꿔 들어갈 자리(_safe_switches) · 확실한 KO 가 막힐 기술을 세지 않는다.
+    # 벤치마크에서 한쪽만 끄려고 따로 둔다.
+    EST_WONDERGUARD = True
     # 헛수(지금 쓰면 아무 일도 없는 변화기)에 매기는 감점 (2026-11-01, 사용자 '아 멍청하네 하는 느낌이 없으면'). 깔기를
     # 또 깔기 · 벽을 또 세우기 · 방어 연달아 · 체력이 가득한데 회복 · 랭크가 꽉 찼는데 또 올리기, 그 밖에 관장 AI 가
     # '소용없다(0)' 고 보는 것 (이미 혼란인 상대에게 이상한빛 · 넘길 것 없는 배턴터치 ...). 사본에서는 한 턴을 그냥 넘긴

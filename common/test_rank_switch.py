@@ -31,6 +31,11 @@
        어림 데미지가 조금만 나와도 KO 라, 막히는 공격이 다 뽑혀 교체 · 변화기가 선택지에서 사라졌다. WAR_KO_GUARD).
    15. 공격이 다 막혔고 교체가 있으면 공격 쪽만 올리는 변화기(나쁜음모 ...)도 뺀다 (WAR_ALLBLOCK_IDLE_BOOST).
    16. 판 전체: 전기 테라 껍질몬 앞의 헬가가 막히는 화염방사를 되풀이하지 않고 지진 대짱이로 바꾼다.
+   17. AI 의 데미지 어림(Battle.estimate · _est)도 불가사의부적을 본다 (2026-11-29 게시판 #1031 - battle.EST_WONDERGUARD).
+       효과가 굉장하지 않은 공격은 0, 테라스탈로 바뀐 타입으로.
+   18. 그래서 노말 테라피스 껍질몬이 악 기술 앞에서 테라스탈한다 (_tera_worth). 노말에 굉장한 격투 기술이 있으면 안 한다.
+   19. 노말 테라 껍질몬 앞의 토게키스: 사람의 수 어림 맨 위가 파동탄 · 방탄 짜랑고우거는 '안전한 교체' 에 든다.
+   20. 판 전체: 드닐레이브(깨물어부수기) 앞의 선봉 껍질몬이 첫 턴에 노말 테라스탈하고 살아남는다.
 """
 import os
 import sys
@@ -463,10 +468,10 @@ def t_껍질몬(dex):
     m.foe.hp = 40                                      # 껍질몬의 섀도클로가 위협이 되는 체력 (KO_FORCE_THREAT)
     chk("14. (전제) 헬가의 공격 셋이 다 불가사의부적에 막힌다", all(m._no_effect(k) for k in BLOCKED))
     chk("14. 막히는 공격은 '확실한 KO' 가 아니다", m._secure_ko() == [], m._secure_ko())
-    m.WAR_KO_GUARD = False
+    m.WAR_KO_GUARD = m.EST_WONDERGUARD = B.EST_WONDERGUARD = False    # (#1031 의 어림도 끈다 - 그것도 막힌 공격을 0 으로 본다)
     chk("14. (견줌) 끄면 막히는 공격이 다 '확실한 KO' 로 뽑혔다 - 선택지가 그것들로 좁혀졌다",
         sorted(m._secure_ko()) == sorted(BLOCKED), m._secure_ko())
-    m.WAR_KO_GUARD = True
+    m.WAR_KO_GUARD = m.EST_WONDERGUARD = B.EST_WONDERGUARD = True
 
     # 15. 공격이 다 막혔고 교체가 있으면 공격 쪽만 올리는 변화기(나쁜음모)도 뺀다. 버티는 능력도 올리면(명상) 둔다.
     opts = [("move", k) for k in BLOCKED + ("NASTYPLOT",)] + [("switch", 1)]
@@ -483,13 +488,17 @@ def t_껍질몬(dex):
 
     # 16. 판 전체: 헬가가 껍질몬을 위협하면 껍질몬이 전기 테라스탈 -> 헬가는 막히는 공격을 되풀이하지 않고 대짱이(지진)로 바꾼다
     def play(seed, on=True):
-        keep = (TB.TrainerBattle.WAR_KO_GUARD, TB.TrainerBattle.WAR_ALLBLOCK_IDLE_BOOST)
+        keep = (TB.TrainerBattle.WAR_KO_GUARD, TB.TrainerBattle.WAR_ALLBLOCK_IDLE_BOOST,
+                TB.TrainerBattle.EST_WONDERGUARD, B.EST_WONDERGUARD)
         TB.TrainerBattle.WAR_KO_GUARD = TB.TrainerBattle.WAR_ALLBLOCK_IDLE_BOOST = on
+        if not on:                                     # 견줌은 #606 이전 - #1031 의 어림(불가사의부적)도 끈다
+            TB.TrainerBattle.EST_WONDERGUARD = B.EST_WONDERGUARD = False
         try:
             out = PB.simulate(dex, [hound, swamp], [shed], seed=seed, keystone={"me": False, "foe": False},
                               zring={"me": False, "foe": False}, war_ai=True, tera_orb={"me": True, "foe": True})
         finally:
-            TB.TrainerBattle.WAR_KO_GUARD, TB.TrainerBattle.WAR_ALLBLOCK_IDLE_BOOST = keep
+            (TB.TrainerBattle.WAR_KO_GUARD, TB.TrainerBattle.WAR_ALLBLOCK_IDLE_BOOST,
+             TB.TrainerBattle.EST_WONDERGUARD, B.EST_WONDERGUARD) = keep
         tera, cur, wasted = False, None, 0
         for e in out["events"]:
             if e.get("t") == "round":
@@ -505,6 +514,76 @@ def t_껍질몬(dex):
     chk("16. 테라스탈한 뒤 헬가는 막히는 공격을 한 번 넘게 안 쓰고 바꾼다 · 대짱이가 이긴다",
         all(w == "me" and n <= 1 for w, _t, n in on), on)
     chk("16. (견줌) 끄면 헬가가 막히는 공격을 판마다 다섯 번 넘게 썼다", all(n >= 5 for _w, _t, n in off), off)
+
+
+def t_껍질몬_테라(dex):
+    """17 · 18 · 19 · 20: 불가사의부적을 아는 데미지 어림 · 노말 테라 껍질몬 (게시판 #1031, 2026-11-29)."""
+    print("\n=== 랭크 AI: 노말 테라 껍질몬 (게시판 #1031) ===")
+    shed = mon("SHEDINJA", ["FALSESWIPE", "SHADOWBALL", "SHADOWCLAW", "METALCLAW"], held="NORMALTERASHARD",
+               ability="WONDERGUARD")
+    bax = mon("BAXCALIBUR", ["GLAIVERUSH", "ICESHARD", "CRUNCH", "ICICLESPEAR"], ability="THERMALEXCHANGE")
+    kiss = mon("TOGEKISS", ["AIRSLASH", "AURASPHERE", "SHADOWBALL", "MOONBLAST"], ability="SERENEGRACE")
+    kommo = mon("KOMMOO", ["OUTRAGE", "CLOSECOMBAT", "CLANGINGSCALES", "BOOMBURST"], ability="BULLETPROOF")
+    prim = mon("PRIMARINA", ["AQUAJET", "SPARKLINGARIA", "ENCORE", "MOONBLAST"], ability="TORRENT")
+
+    def battle(a, b):
+        pb = PB.PartyBattle(dex, a, b, 7, keystone={"me": False, "foe": False}, zring={"me": False, "foe": False},
+                            war_ai=True, tera_orb={"me": True, "foe": True})
+        pb.events.append({"t": "teams"})
+        pb.round_no = 1
+        bt = pb._round_battle()
+        pb._entry_abilities(bt)
+        return pb, bt
+
+    # 17. 어림: 껍질몬(벌레 · 고스트)에게 드래곤(보통)은 0 · 악(굉장)은 그대로. 노말 테라스탈하면 악도 0, 격투는 들어간다.
+    pb, bt = battle([bax, kiss], [shed, kommo])
+    S = bt.foe
+    est = lambda att, k: bt.estimate(att, S, k)          # noqa: E731
+    chk("17. 드래곤(보통) 글레이브러시는 0 · 악(굉장) 깨물어부수기는 들어간다",
+        est(bt.me, "GLAIVERUSH") == 0 and est(bt.me, "CRUNCH") > 0, (est(bt.me, "GLAIVERUSH"), est(bt.me, "CRUNCH")))
+    B.EST_WONDERGUARD = False
+    chk("17. (견줌) 끄면 막힐 글레이브러시가 제일 아프다 (예전 어림)", est(bt.me, "GLAIVERUSH") > est(bt.me, "CRUNCH") > 0,
+        (est(bt.me, "GLAIVERUSH"), est(bt.me, "CRUNCH")))
+    B.EST_WONDERGUARD = True
+    S.tera = "NORMAL"
+    chk("17. 노말 테라스탈하면 깨물어부수기도 0", est(bt.me, "CRUNCH") == 0 and bt.best_damage(bt.me, S) == 0,
+        est(bt.me, "CRUNCH"))
+    S.tera = None
+
+    # 18. 테라스탈 때: 드닐레이브 앞에서는 한다 (받는 것이 다 막힌다) - 끄면 안 했다
+    chk("18. 드닐레이브 앞의 껍질몬은 노말 테라스탈한다", bt._tera_worth("foe") is True)
+    B.EST_WONDERGUARD = False
+    chk("18. (견줌) 끄면 안 했다 - 테라스탈 전후 받는 데미지를 같게 봤다", bt._tera_worth("foe") is False)
+    B.EST_WONDERGUARD = True
+    pb2, bt2 = battle([kiss, bax], [shed, kommo])
+    chk("18. 파동탄 토게키스 앞에서는 안 한다 (노말이 되면 격투에 굉장 - 살지 못한다)", bt2._tera_worth("foe") is False)
+
+    # 19. 노말 테라 껍질몬 앞의 토게키스: 사람의 수 맨 위는 파동탄 (문포스 · 에어슬래시는 막힌다), 방탄 짜랑고우거는 안전
+    m = pb2._mirror("foe")
+    m.foe.tera = "NORMAL"
+    reps = m._human_replies()
+    chk("19. 사람의 수 어림 맨 위가 파동탄", reps and reps[0][1:] == ("move", "AURASPHERE"), reps)
+    chk("19. 방탄 짜랑고우거가 '안전한 교체' 에 든다", 1 in m._safe_switches(), m._safe_switches())
+
+    # 20. 판 전체: 선봉 껍질몬이 첫 턴에 노말 테라스탈하고 깨물어부수기를 막는다
+    def first_turn(seed, on=True):
+        keep = (B.EST_WONDERGUARD, TB.TrainerBattle.EST_WONDERGUARD)
+        B.EST_WONDERGUARD = TB.TrainerBattle.EST_WONDERGUARD = on
+        try:
+            out = PB.simulate(dex, [bax, prim], [shed, kommo], seed=seed, keystone={"me": False, "foe": False},
+                              zring={"me": False, "foe": False}, war_ai=True, tera_orb={"me": True, "foe": True})
+        finally:
+            B.EST_WONDERGUARD, TB.TrainerBattle.EST_WONDERGUARD = keep
+        evs = out["events"]
+        r2 = next((i for i, e in enumerate(evs) if e.get("t") == "round" and e.get("n", 1) >= 2), len(evs))
+        first = evs[:r2]
+        tera = any(e.get("t") == "tera" and e.get("who") == "foe" for e in first)
+        dead = any(e.get("t") == "faint" and e.get("who") == "foe" for e in first[:12])
+        return tera, dead
+    on = [first_turn(s) for s in range(4)]
+    off = [first_turn(s, False) for s in range(4)]
+    chk("20. 네 판 다 첫 턴에 노말 테라스탈하고 그 턴에 안 쓰러진다", all(t and not d for t, d in on), on)
+    chk("20. (견줌) 끄면 테라스탈 없이 첫 턴에 쓰러졌다", all(not t and d for t, d in off), off)
 
 
 def t_묶은_쪽이_쓰러지면(dex):
@@ -536,6 +615,7 @@ def main():
     t_무효_빼기(dex)
     t_다_막힘(dex)
     t_껍질몬(dex)
+    t_껍질몬_테라(dex)
     t_묶은_쪽이_쓰러지면(dex)
     print("\n합계 OK %d · FAIL %d" % (OK, FAIL))
     return 1 if FAIL else 0
