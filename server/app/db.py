@@ -413,18 +413,6 @@ CREATE TABLE IF NOT EXISTS gym_clear (
     PRIMARY KEY (user_id, region)
 );
 
--- 배틀타워 (시즌 7): 이긴 층. **줄이 처음 생길 때 한 번** 보상을 준다 (tower.on_win - INSERT 의 rowcount 로 가른다).
--- 가장 높이 이긴 층 = MAX(floor). 시즌이 바뀌어도 지우지 않는다 (층을 계속 붙이는 구조).
-CREATE TABLE IF NOT EXISTS tower_clear (
-    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    floor       INTEGER NOT NULL,
-    wins        INTEGER NOT NULL DEFAULT 1,
-    best_turns  INTEGER,
-    first_at    TEXT NOT NULL,
-    last_at     TEXT NOT NULL,
-    PRIMARY KEY (user_id, floor)
-);
-
 -- 낚시 (시즌 7, fishing.py): 사람마다 줄 하나 - 던졌나 · 입질 중인가. 낚인 포켓몬은 여기가 아니라 wild 표(src='fish')에 든다.
 -- 시각 칸은 fishing.iso (밀리초까지, 늘 같은 길이 - 글자로 견줘도 순서가 맞다). bite_at 은 앱에 절대 안 준다.
 -- state 가 hooked 인데 wild_id 의 야생이 없으면 idle 로 읽는다 (잡기 · 놓치기가 이 줄을 몰라도 된다).

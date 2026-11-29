@@ -61,7 +61,7 @@ class Refused(Exception):
 
 
 def is_open():
-    """열렸나. 시즌 번호를 그때그때 본다 (tower.is_open 과 같다)."""
+    """열렸나. 시즌 번호를 그때그때 본다 (import 때 복사해 두지 않는다)."""
     return season.SEASON >= config.FISH_FROM
 
 

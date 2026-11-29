@@ -967,6 +967,11 @@ def test_fish_catch_record():
         uid = angler()
         r = hook_after(uid)
         bid = BR.start(r["wild"]["id"], ctx(uid))["battle"]["id"]
+        # 상대 체력을 1 로 - 낚인 종 · 레벨이 무작위라(Lv.100 뮤츠 vs Lv.100 고래왕 …) 다섯 턴 안에 지는 판이 가끔 있었다 (11/29)
+        fr = db.q1("SELECT foe FROM battle WHERE id=?", (bid,))
+        fd = json.loads(fr["foe"])
+        fd["hp"] = 1
+        db.run("UPDATE battle SET foe=? WHERE id=?", (json.dumps(fd), bid))
         del calls[:]
         out = {}
         for _ in range(5):

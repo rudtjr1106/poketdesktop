@@ -176,12 +176,7 @@ GYMS_PATH = os.environ.get("POKET_GYMS", os.path.join(ROOT, "data", "gyms.json")
 KOREA_MAP_PATH = os.environ.get("POKET_KOREA_MAP", os.path.join(ROOT, "data", "korea_map.json"))
 # 악당 조직 표 (시즌 4, tools/build_villains.py). 간부의 팀은 gyms.json 의 것을 쓴다.
 VILLAINS_PATH = os.environ.get("POKET_VILLAINS", os.path.join(ROOT, "data", "villains.json"))
-# 배틀타워 (시즌 7, tools/build_tower.py). 층마다 정해진 트레이너와 팀 · 처음 한 번 보상.
-TOWER_PATH = os.environ.get("POKET_TOWER", os.path.join(ROOT, "data", "tower.json"))
-# 이 시즌부터 연다 - tower.is_open 이 부를 때마다 season.SEASON 과 견준다 (시즌을 여는 커밋이 켠다).
-# 시험 서버 · 로컬은 POKET_TOWER_FROM=6 으로 미리 열어 본다.
-TOWER_FROM = _int("POKET_TOWER_FROM", 7)
-# 낚시 (시즌 7, fishing.py) - 배틀타워와 같은 방식으로 fishing.is_open 이 부를 때마다 season.SEASON 과 견준다.
+# 낚시 (시즌 7, fishing.py) - fishing.is_open 이 부를 때마다 season.SEASON 과 견준다.
 # 열리기 전에는 풀숲 표도 지금 그대로다 (fishing.grass_exclude). 시험 서버 · 로컬은 POKET_FISH_FROM=6 으로 미리 연다.
 FISH_FROM = _int("POKET_FISH_FROM", 7)
 # 낚시 시간 (초). 입질 시각은 서버만 안다 - 앱에는 '지금 입질' 만 간다 (짧게 나올 때까지 던졌다 거두기를 막는다).

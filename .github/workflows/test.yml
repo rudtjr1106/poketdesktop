@@ -610,10 +610,6 @@ jobs:
       - name: 악당 출현 (진짜 Tk)
         if: matrix.shard == 3
         run: python client/test_boss_ui.py
-      # 배틀타워 (시즌 7): 모험 묶음의 탭 · 층 목록 · 층 카드 · 도전(관장 배틀 창 그대로, 글귀만) · 닫힌 시즌/옛 서버
-      - name: 배틀타워 탭 (진짜 Tk)
-        if: matrix.shard == 3
-        run: python client/test_tower_ui.py
       # 낚시 (시즌 7): 연못 · 던지기 · 콕콕/쭉 · 챔질 → 연못 옆 야생 · 풀숲 꺼도 보임 · 맥 오른클릭 · 옮기기 · 숨기기
       - name: 낚시터 (진짜 Tk)
         if: matrix.shard == 3
@@ -768,8 +764,6 @@ jobs:
           python client/test_auto_throw.py     # 2.1.1: 잡힐 때까지 계속 던지기 (#425)
       - name: 관장 지도·배틀 창 (진짜 Tk)
         run: python client/test_gym_ui.py
-      - name: 배틀타워 탭 (진짜 Tk)
-        run: python client/test_tower_ui.py
       - name: 낚시터 · 낚시 기록 창 · 열매 텃밭 · 숨바꼭질 (진짜 Tk)
         run: |
           python client/test_fishing_ui.py
@@ -922,8 +916,6 @@ jobs:
           python test_season5.py         # 시즌 4 -> 5 손질 0350
           python test_season6.py         # 시즌 5 -> 6 손질 0370 (2.5.0, 11/16 - 시즌 5 보상 · 시즌 6 규칙표)
           python test_boss.py
-          python test_tower_data.py      # 배틀타워 (시즌 7): 1~50층 자료 - 레벨 · 마릿수 · 겹친 종/도구 · 보상 합계 · 엔진에 올리기
-          python test_tower.py           # 배틀타워: 시즌 문 · 차례로 오르기 · 처음 한 번 보상 · 길 · 관장 판에 얹기
           python test_fishing.py         # 낚시 (시즌 7): 야생 끝내기 한 곳(풀숲 시계) · 던지기 · 입질 · 챔질 · 풀숲 보류 · 떨굼 없음 · 순위 · 주간 정산
           python test_garden.py          # 열매 텃밭 (시즌 7): 심기 · 단계마다 물 · 거두기(하루 20개 · 다시 심기) · 뽑기 · 친구 물(받는 쪽 하루 한 번) · 먹이(+10 · 진화)
           python test_hide.py            # 숨바꼭질 (시즌 7): hide=1 일 때만 4.2% · 숨는 종 절반 · 숨겨진 특성 1/4 · peek · 만료 10초 · 이른 도망은 보통 쿨다운
