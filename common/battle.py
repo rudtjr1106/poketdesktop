@@ -105,6 +105,14 @@ SELF_HALF = ("BELLYDRUM", "FILLETAWAY")
 # 고르고 take_turn 이 받는다, 게시판 #436 · #478). 진짜 기술이 아니라 PP · 기술 칸에는 없다.
 WAIT = "_WAIT"
 
+# AI 의 데미지 어림(Battle.estimate · TrainerBattle._est)도 불가사의부적을 본다 (2026-11-29, 게시판 #1031 로켓단간첩).
+# 진짜 공격(_attack)은 효과가 굉장하지 않으면 막는데, 어림은 그것을 몰라서 체력 1 인 껍질몬에게는 막힐 기술도 다 'KO' 였다.
+# 그래서 노말 테라피스 껍질몬이 악 · 불 · 바위 기술 앞에서 테라스탈을 안 했다 (_tera_worth 가 테라스탈 전후 받는 데미지를
+# 같게 보았다 - 운영 117판에서 껍질몬이 쓰러진 72번 중 첫 턴 선봉에서 그대로 맞은 것이 많았다). AI 가 사람의 수를 어림할
+# 때(_human_replies)도 막힐 기술을 위로 올려, 방탄 짜랑고우거처럼 받아 낼 자리를 '안전하지 않다' 고 뺐다.
+# 끄면(False) 예전 그대로 (벤치마크용).
+EST_WONDERGUARD = True
+
 # 쓸 기술이 하나도 없을 때 쓰는 몸부림.
 # 이게 없으면 양쪽 다 PP 가 떨어졌을 때 아무도 못 때려서 배틀이 안 끝난다.
 STRUGGLE = "STRUGGLE"
@@ -131,6 +139,13 @@ def stage_mult(stage, kind="normal"):
 # 폼이 되면 이 판 안에서만 바뀌는 기술 (1.13). 검왕·방패왕은 아이언헤드가 전용 기술이 된다.
 FORM_MOVES = {"ZACIAN_CROWNED": {"IRONHEAD": "BEHEMOTHBLADE"},
               "ZAMAZENTA_CROWNED": {"IRONHEAD": "BEHEMOTHBASH"}}
+
+
+def wonder_guarded(user, target, eff, md):
+    """AI 어림용: 이 공격이 불가사의부적에 막히나 - 진짜 공격(Battle._attack)과 같은 조건 (몸부림은 못 막는다).
+    EST_WONDERGUARD 가 꺼져 있으면 늘 False (예전 어림)."""
+    return bool(EST_WONDERGUARD and MC.key(md) != STRUGGLE and (user.ability_on or target.ability_on)
+                and A.wonder_guard_blocks(user, target, eff, md))
 
 
 class Fighter(object):
@@ -1684,7 +1699,9 @@ class Battle(object):
         md = self.move_of(key)
         if not MC.attacks(md) or (attacker.ability_on and A.would_block(attacker, defender, md)):
             return 0.0
-        d, _c, _e = damage(self.dex, md, attacker, defender, EST_RNG, crit=False)
+        d, _c, e = damage(self.dex, md, attacker, defender, EST_RNG, crit=False)
+        if wonder_guarded(attacker, defender, e, md):
+            return 0.0
         lo, hi = ((md.get("hits") or [1, 1]) + [1, 1])[:2]
         if hi > 1 and MC.key(md) != "BEATUP" and MC.key(md) not in MC.FIXED:
             d *= HITS_AVG if (lo, hi) == (2, 5) else (lo + hi) / 2.0
