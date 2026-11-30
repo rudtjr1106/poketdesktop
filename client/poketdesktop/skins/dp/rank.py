@@ -118,8 +118,9 @@ class RankWindow(R.RankWindow):
         self.hcv.pack(fill="x")
         self.hcv.bind("<Configure>", lambda _e: self._paint_head())
         self._head = ("랭킹", "")
-        self.random_btn = K.CButton(self.hcv, "랜덤 배틀", self._random, "red", font(10))
-        self.team_btn = K.CButton(self.hcv, "랭크 팀", self._team, "gray", font(10))
+        # 글은 기본 화면이 정한다 (1:1 이면 '랜덤 배틀' · '랭크 팀' 그대로, 2:2 를 기억해 두고 열면 2:2 것)
+        self.random_btn = K.CButton(self.hcv, self._random_text(), self._random, "red", font(10))
+        self.team_btn = K.CButton(self.hcv, self._team_text(), self._team, "gray", font(10))
         self.mode_btn = K.CButton(self.hcv, "대전 기록", self._toggle_mode, "blue", font(10))
         self.refresh_btn = K.CButton(self.hcv, "새로고침", self.reload, "gray", font(10))
 
@@ -154,6 +155,70 @@ class RankWindow(R.RankWindow):
         for btn, bx1, bx2 in spots:
             btn.layout(bx1, (h - bh) // 2, bx2, (h + bh) // 2)
         cv.tag_lower("head")
+
+    def _sync_random_btn(self):
+        R.RankWindow._sync_random_btn(self)
+        self._paint_head()                      # 단추 글(1:1 · 2:2)이 바뀌면 폭도 바뀐다 - 자리를 다시 잡는다
+
+    # ---------------- [1:1 | 2:2] (시즌 7)
+    def _fmt_bar(self):
+        """보라 띠 밑의 얇은 줄: DP 탭(고른 쪽은 빨간 글씨 + 밑줄) 과 옆의 작은 글. 닫힌 2:2 는 흐린 글씨."""
+        self.fcv = tk.Canvas(self.win, bg=WIN_BG, highlightthickness=0, bd=0, height=U.h(40))
+        self.fcv.pack(fill="x")
+        self._fmt_boxes = []
+        self.fcv.bind("<Configure>", lambda _e: self._paint_fmt())
+        self.fcv.bind("<Button-1>", self._fmt_click)
+        self.fcv.bind("<Motion>", self._fmt_motion)
+        self.fcv.bind("<Leave>", lambda _e: self.fcv.configure(cursor=""))
+
+    def _paint_fmt(self):
+        cv, s = getattr(self, "fcv", None), U.h
+        if cv is None:
+            return
+        try:
+            w = cv.winfo_width() if cv.winfo_width() > 1 else U.h(R.W)
+            cv.delete("all")
+        except tk.TclError:
+            return
+        th = s(30)
+        f = K.tkfont_of(cv, font(10))
+        tabs_w = sum(f.measure(lb) + 2 * s(10) for _k, lb in R.FMTS)
+        tx = s(14) + tabs_w + s(12)
+        note, color = self._fmt_note()
+        nw = max(s(80), w - tx - s(14))
+        nh = K.text_height(cv, note, font(9), nw) if note else 0
+        h = max(s(40), nh + s(14))                 # 글이 두 줄이 되면 줄을 키운다 (글꼴은 그대로)
+        try:
+            if int(cv.cget("height")) != h:
+                cv.configure(height=h)
+        except tk.TclError:
+            return
+        self._fmt_boxes = K.tabs(cv, s(14), (h - th) // 2, th, R.FMTS, self.fmt, "fmttab", spec=font(10))
+        if self.closed2 and self.fmt != "double":
+            for i in cv.find_withtag("fmttabdouble"):
+                if cv.type(i) == "text":
+                    cv.itemconfigure(i, fill=DIM)
+        if note:
+            K.text(cv, tx, h // 2, note, font(9), fill=DIM if self.closed2 else INK2, anchor="w", width=nw)
+
+    def _fmt_at(self, x, y):
+        for key, (x1, y1, x2, y2) in self._fmt_boxes:
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                return key
+        return None
+
+    def _fmt_click(self, e):
+        key = self._fmt_at(e.x, e.y)
+        if key is not None:
+            self._pick_fmt(key)
+
+    def _fmt_motion(self, e):
+        key = self._fmt_at(e.x, e.y)
+        live = key is not None and key != self.fmt and not (key == "double" and self.closed2)
+        try:
+            self.fcv.configure(cursor="hand2" if live else "")
+        except tk.TclError:
+            pass
 
     def _body(self):
         self.bcv = tk.Canvas(self.win, bg=WIN_BG, highlightthickness=0, bd=0)
@@ -227,7 +292,7 @@ class RankWindow(R.RankWindow):
         self._paint_head()
         items = [("tabs", None), ("note", self.REC_NOTE)]
         if not rows:
-            items.append(("empty", R.REC_EMPTY.get(self.rec_filter, R.REC_EMPTY["all"])))
+            items.append(("empty", self._rec_empty()))
         else:
             items.extend(("rec", self._record_data(r)) for r in rows)
         self._set_items(items, keep)

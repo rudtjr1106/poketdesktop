@@ -20,6 +20,8 @@ LEARN_TIMEOUT = 60
 # 남들 몫까지 계산하느라 조금 오래 걸릴 수 있고, 여기서 끊기면 그 라운드를
 # 통째로 놓친다. 대신 폴링 간격보다는 짧아야 요청이 쌓이지 않는다.
 RAID_TIMEOUT = 20
+# 2:2 랭크가 닫혀 있을 때 (시즌 7 전 · 그 길을 모르는 옛 서버). 서버가 같은 말을 준다 - Api._pvp2
+PVP2_CLOSED = "2:2 랭크는 시즌 7 부터 열립니다."
 
 
 class ApiError(Exception):
@@ -792,6 +794,40 @@ class Api(object):
     def pvp_challenge(self, uid):
         """친구를 지목해서 붙는다. 수락을 기다리지 않는다."""
         return self._call("POST", "/api/pvp/challenge/%d" % uid, {})
+
+    # ---------------- 2:2 랭크 (시즌 7, design-notes/2026-11-30-rank-double.md) ----------------
+    # 1:1 과 따로 세는 두 번째 랭크. 응답 꼴은 1:1 길(/api/pvp/...)과 같다 - 랭크 창이 같은 그리기로 그린다.
+    # 다시 보기 · 봤다는 1:1 길 그대로 (pvp_match · pvp_seen, 대전의 kind 가 'double').
+    # 시즌 7 전에는 서버가 404 "2:2 랭크는 시즌 7 부터 열립니다." 를 준다. 이 길을 모르는 옛 서버도 404 인데 본문에
+    # error 가 없어 '요청이 거부되었습니다. (404)' 가 된다 - 그것도 같은 말로 바꿔 올린다 (화면은 404 하나만 본다).
+    def _pvp2(self, method, path, body=None):
+        try:
+            return self._call(method, path, body)
+        except ApiError as e:
+            if e.status == 404 and (not e.message or e.message == "요청이 거부되었습니다. (404)"):
+                raise ApiError(PVP2_CLOSED, 404)
+            raise
+
+    def pvp2_team(self):
+        """2:2 팀 - /api/pvp/team 꼴 + size(4). 정하지 않았으면 서버가 랭크 팀 앞 네 마리를 골라 둔 채로 준다."""
+        return self._pvp2("GET", "/api/pvp2/team")
+
+    def pvp2_set_team(self, ids):
+        """2:2 팀을 등록한다. 꼭 네 마리 (아니거나 규칙을 넘으면 서버가 400 과 까닭을 준다)."""
+        return self._pvp2("PUT", "/api/pvp2/team", {"ids": [int(i) for i in ids]})
+
+    def pvp2_random(self, practice=True):
+        """2:2 랜덤 배틀 - 결과 꼴은 pvp_random 과 같다 (matchId · a/b · rp · rpDelta …).
+
+        practice = 이 앱은 연습판(하루 판수를 다 쓴 뒤, 점수 없음)을 안다. 1:1 (pvp_random 의 practice=1)과 같은
+        표시라 늘 싣는다 - 없으면 서버는 옛 앱으로 보고 판수를 다 쓴 뒤에 막는다."""
+        return self._pvp2("POST", "/api/pvp2/random", {"practice": 1 if practice else 0})
+
+    def pvp2_ranking(self, limit=50):
+        return self._pvp2("GET", "/api/pvp2/ranking?limit=%d" % limit)
+
+    def pvp2_records(self, limit=30):
+        return self._pvp2("GET", "/api/pvp2/records?limit=%d" % limit)
 
     # 랭크 팀 (시즌 2). 등록하지 않았으면 바탕화면 파티로 싸운다.
     # ---------------- 길드전 (시즌 4) ----------------

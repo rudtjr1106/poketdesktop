@@ -55,6 +55,8 @@ def title_text(row):
 # ---------------------------------------------------------------- 랭크 팀
 # 팀 고르기 창의 아래 줄 (할 말이 없을 때, 두 마리 이상) - 게시판 #516
 MOVE_HINT = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (1번이 먼저 나갑니다)."
+# 마릿수를 박은 팀 (spec size - 2:2 랭크의 네 마리, 시즌 7): 앞의 lead 마리가 같이 먼저 나간다
+MOVE_HINT_LEAD = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (%s번이 먼저 나갑니다)."
 
 
 @skins.skinnable
@@ -73,6 +75,11 @@ class TeamWindow(object):
         save      (ids) -> {"registered", "ids"}
         saved     저장했을 때 띄울 말
         unreg     등록 풀기 단추를 둘 때 풀고 나서 띄울 말 (2.5.8 독도 팀 - 풀면 랭크 팀으로 싸운다). 없으면 단추가 없다
+        size      마릿수를 박은 팀 (시즌 7 2:2 랭크 = 4). 꼭 그만큼 골라야 저장한다. 서버가 팀에 size 를 실으면 그것을 쓴다.
+                  없으면 지금까지처럼 서버의 maxParty(6)까지 고르고, 한 마리 이상이면 저장한다
+        lead      먼저 나가는 마릿수 (2:2 = 2). 순서 바꾸기 안내 · '먼저 나갑니다' 에 쓴다. 없으면 1
+        unset     정하지 않았을 때 머리에 적을 말 (없으면 '아직 안 짬 · 랭크 팀으로 나감')
+        note 는 글 대신 (창) -> 글 도 받는다 - 서버가 준 규칙 값(레벨 상한 · 전설 수)을 그 자리에서 적을 때
 
     서버에서 받기 · 고르기 규칙 · 저장은 여기 것을 테마도 그대로 쓴다. 테마는 짓는 고리만 바꾼다:
     _build(창 안) · _row(줄 하나) · _repack(찾기로 바뀐 목록) · _paint_found · _paint_rows · _paint_slots ·
@@ -219,6 +226,12 @@ class TeamWindow(object):
     def _take(self, team, mons):
         """서버가 준 팀 · 포켓몬을 받아 둔다."""
         self.max = int(team.get("maxParty") or 6)
+        # 마릿수를 박은 팀 (2:2 랭크 = 4). 서버가 size 를 실으면 그것 (규칙은 서버가 보낸 값을 그린다). 랭크전 조건은
+        # 레벨만 본다 (마릿수가 곧 size) - 그 아래 포켓몬이 있으면 알린다. 조건 칸이 없는 서버면 0 (안 본다)
+        self.min_level = 0
+        if self.spec.get("size"):
+            self.max = int(team.get("size") or self.spec["size"])
+            self.min_level = int((team.get("rankMin") or {}).get("level") or 0)
         self.cap = int(team.get("levelCap") or 50)
         self.restricted = set(int(n) for n in team.get("restrictedNums") or [])
         self.restricted_max = int(team.get("restrictedMax") or 1)
@@ -230,6 +243,8 @@ class TeamWindow(object):
         self.held_max = int(team["sameHeldMax"]) if team.get("sameHeldMax") else None
         self.registered = bool(team.get("registered"))
         self.picked = [int(i) for i in team.get("ids") or []]
+        if self.spec.get("size"):
+            self.picked = self.picked[:self.max]     # (서버가 미리 고른 것이 자리보다 많으면 앞에서부터 - 그 차례로 나간다)
         # 레벨 높은 순. 랭크 팀은 대개 제일 센 애들로 짠다.
         self.mons = sorted(mons or [], key=lambda m: (-int(m.get("level", 0)),
                                                       m.get("id", 0)))
@@ -238,6 +253,8 @@ class TeamWindow(object):
         """설명 칸에 적을 말 (spec 의 note, 아니면 랭크 팀 규칙)."""
         if self.spec.get("note"):
             note = self.spec["note"]
+            if callable(note):
+                note = note(self)
         elif self.rank_min:
             note = ("랜덤 배틀에서 걸 때도 걸려올 때도 이 팀으로 싸웁니다. "
                     "등록하지 않으면 바탕화면에 데리고 다니는 파티로 싸웁니다.\n"
@@ -298,7 +315,7 @@ class TeamWindow(object):
     def state_parts(self):
         """머리에 적을 것: (등록 상태, 'n / 6마리')."""
         if self.spec:
-            head = "짜 둠" if self.registered else "아직 안 짬 · 랭크 팀으로 나감"
+            head = "짜 둠" if self.registered else (self.spec.get("unset") or "아직 안 짬 · 랭크 팀으로 나감")
         else:
             head = "등록됨" if self.registered else "등록 안 함 · 바탕화면 파티로 싸움"
         return head, "%d / %d마리" % (len(self.picked), self.max)
@@ -307,8 +324,23 @@ class TeamWindow(object):
         """지금 고른 팀에 대해 아래 줄에 띄울 말 (글, 빛깔). 할 말이 없으면 두 마리 이상일 때 순서 바꾸는 법."""
         text, color = self._team_hint()
         if not text and len(self.picked) >= 2:
+            lead = self.lead()
+            if self.spec.get("size") and lead > 1:
+                return MOVE_HINT_LEAD % "·".join(str(i + 1) for i in range(lead)), U.FG_FAINT
             return MOVE_HINT, U.FG_FAINT
         return text, color
+
+    def lead(self):
+        """먼저 나가는 마릿수 (spec lead - 2:2 는 둘). 지금까지의 팀은 하나."""
+        return max(1, int(self.spec.get("lead") or 1))
+
+    def low_level_text(self):
+        """마릿수를 박은 팀(2:2)에서 조건 레벨(min_level) 아래인 고른 포켓몬 '이브이(Lv.30)'. 없거나 안 보면 빈 글."""
+        if not getattr(self, "min_level", 0):
+            return ""
+        by = dict((m["id"], m) for m in self.mons)
+        low = [by[i] for i in self.picked if i in by and int(by[i].get("level") or 1) < self.min_level]
+        return ", ".join("%s(Lv.%d)" % ((m.get("info") or {}).get("name", "?"), int(m.get("level") or 1)) for m in low)
 
     def _team_hint(self):
         n = len(self.picked)
@@ -318,6 +350,12 @@ class TeamWindow(object):
             if held:
                 return natural("같은 지닌 도구가 겹칩니다: %s. 하나만 남기고 도구를 바꾸거나 빼야 저장할 수 있습니다."
                                % held), U.DANGER
+            if self.spec.get("size") and n != self.max:
+                # 마릿수를 박은 팀 (2:2 = 네 마리): 모자라면 몇 마리 더 (넘칠 수는 없다 - toggle 이 막는다)
+                return ("%d마리를 꼭 채워야 저장할 수 있습니다 - 지금 %d마리." % (self.max, n)), U.ACCENT
+            low = self.low_level_text()
+            if low:
+                return natural("Lv.%d 아래 포켓몬이 있으면 랜덤 배틀을 걸 수 없습니다: %s." % (self.min_level, low)), U.ACCENT
             return "", U.GOOD
         # 마릿수가 모자라 못 거는 것을 먼저 말한다 - 그게 진짜로 막는 까닭이면 도구 이야기에 가리면 안 된다
         if self.rank_min:
@@ -436,6 +474,8 @@ class TeamWindow(object):
             w.destroy()
         dup = set(self.held_dup_ids(self._fighting(self.picked)))
         self._slot_labels = []
+        # 한 줄에 셋. 먼저 나가는 마리가 여럿인 팀(2:2 = 넷 중 앞 둘)은 그 마릿수씩 - 첫 줄이 같이 나가는 둘이다
+        cols = self.lead() if (self.spec.get("size") and self.lead() > 1) else 3
         for i, m in enumerate(self.slot_mons()):
             text = ("%d. %s" % (i + 1, (m.get("info") or {}).get("name", "?"))
                     if m else "%d. 빈 자리" % (i + 1))
@@ -446,12 +486,12 @@ class TeamWindow(object):
                           fg=U.DANGER if bad else (U.FG if m else U.FG_FAINT), font=U.FONT_XS,
                           padx=6, pady=2, highlightthickness=1, highlightbackground=U.LINE,
                           cursor="fleur" if m else "")
-            lb.grid(row=i // 3, column=i % 3, sticky="we", padx=2, pady=2)
+            lb.grid(row=i // cols, column=i % cols, sticky="we", padx=2, pady=2)
             if m:                                    # 끌어서 다른 자리에 놓으면 순서가 바뀐다 (#516)
                 lb.bind("<ButtonPress-1>", lambda _e, k=i: self._slot_press(k))
                 lb.bind("<ButtonRelease-1>", self._slot_release)
             self._slot_labels.append(lb)
-        for c in range(3):
+        for c in range(cols):
             self.slots.grid_columnconfigure(c, weight=1, uniform="slot")
 
     def _paint_state(self, text):
@@ -617,7 +657,8 @@ class TeamWindow(object):
         self.picked.insert(j, pid)
         self._paint()
         name = ((dict((m["id"], m) for m in self.mons).get(pid) or {}).get("info") or {}).get("name", "?")
-        self.say(natural("%s 을(를) %d번 자리로 옮겼습니다%s." % (name, j + 1, " - 먼저 나갑니다" if j == 0 else "")))
+        self.say(natural("%s 을(를) %d번 자리로 옮겼습니다%s." % (name, j + 1,
+                                                               " - 먼저 나갑니다" if j < self.lead() else "")))
         return True
 
     def _slot_press(self, i):
@@ -664,6 +705,10 @@ class TeamWindow(object):
         self._paint()
 
     def save(self):
+        if self.spec.get("size") and len(self.picked) != self.max:
+            # 마릿수를 박은 팀 (2:2 = 네 마리) - 서버도 400 으로 막는다. 보내기 전에 알린다
+            return self.say("%d마리를 꼭 채워야 저장할 수 있습니다 - 지금 %d마리." % (self.max, len(self.picked)),
+                            U.ACCENT)
         if not self.picked and self.spec:
             return self.say("포켓몬을 한 마리 이상 고르세요.", U.ACCENT)
         if not self.picked:

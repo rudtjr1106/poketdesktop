@@ -1926,6 +1926,11 @@ class App(object):
                 on_found(r)
         self._pvp(lambda: self.api.pvp_random(), on_done, found)
 
+    def pvp2_random(self, on_done=None, on_found=None):
+        """2:2 랜덤 배틀 (시즌 7). 1:1 과 같은 길(_pvp)로 걸고 같은 재생(watch_match - 대전의 kind 로 2:2 투기장을
+        고른다)으로 간다. 하루 판수는 1:1 과 따로 세므로 트레이의 남은 판(fight_left, 1:1 것)은 건드리지 않는다."""
+        self._pvp(lambda: self.api.pvp2_random(), on_done, on_found)
+
     def pvp_challenge(self, uid, on_done=None):
         self._pvp(lambda: self.api.pvp_challenge(uid), on_done)
 
@@ -2117,7 +2122,12 @@ class App(object):
                 self.overlay.paths.update(paths or {})
                 self.overlay.walks.update(walks or {})
             self.wild.stop()
-            self.arena = Arena(self, view, on_done=self.close_arena)
+            if view.get("kind") == "double":
+                # 2:2 랭크 (시즌 7): 넷이 나란히 서는 투기장. 겉 약속(start · cleanup · on_done)은 Arena 와 같다
+                from .arena_double import ArenaDouble
+                self.arena = ArenaDouble(self, view, on_done=self.close_arena)
+            else:
+                self.arena = Arena(self, view, on_done=self.close_arena)
             self.arena.start()
             # 다 봤다고 표시. 재생을 끝까지 안 봐도 결과는 이미 정해져 있다.
             run_async(self.root, lambda: self.api.pvp_seen(mid),
@@ -2990,20 +3000,21 @@ class App(object):
 
     # ---------------------------------------------------------------- 낚시 (다음 시즌)
     def set_show_pond(self, on):
-        """낚시터(연못)를 켜거나 끈다 (설정 · 트레이 · 연못 메뉴의 '낚시터 숨기기').
+        """낚시터(연못)를 꺼내거나 넣어 둔다 (가방의 낡은낚싯대 · 설정 · 트레이 · 연못 메뉴의 '낚시터 숨기기' - 설정 pondOut).
 
         끌 때 줄이 던져져 있으면 거둔다 (미끼는 돌아온다 - fishing.set_visible). 숨긴 줄은 아무도 입질을 못 열어
         서버가 그동안 풀숲을 미룬다. 입질 중이면 그대로 - 곧 놓침으로 끝난다."""
         on = bool(on)
         if on == config.show_pond(self.settings):
             return on
-        self.settings["showPond"] = on
+        self.settings["pondOut"] = on
         config.save_settings(self.settings)
         if getattr(self, "fishing", None) is not None:
             self.fishing.set_visible(on)
         self.refresh_tray()
-        self.notify("낚시터를 켰습니다." if on else
-                    "낚시터를 숨겼습니다. 설정이나 트레이 메뉴의 '낚시터 보이기' 로 다시 켤 수 있습니다.")
+        self.notify("낚시터를 꺼냈습니다." if on else
+                    "낚시터를 넣어 두었습니다. 가방의 낡은낚싯대를 쓰거나 설정 · 트레이 메뉴의 '낚시터 보이기' 로 다시 "
+                    "꺼낼 수 있습니다.")
         return on
 
     def toggle_pond(self):
@@ -3033,17 +3044,19 @@ class App(object):
 
     # ---------------------------------------------------------------- 열매 텃밭 (다음 시즌)
     def set_show_garden(self, on):
-        """텃밭(화단)을 켜거나 끈다 (설정 · 트레이 · 화단 메뉴의 '텃밭 숨기기'). 꺼도 화분은 서버에서 그대로 자란다."""
+        """텃밭(화단)을 꺼내거나 넣어 둔다 (가방의 고라파덕물뿌리개 · 설정 · 트레이 · 화단 메뉴의 '텃밭 숨기기' - 설정
+        gardenOut). 넣어 둬도 화분은 서버에서 그대로 자란다."""
         on = bool(on)
         if on == config.show_garden(self.settings):
             return on
-        self.settings["showGarden"] = on
+        self.settings["gardenOut"] = on
         config.save_settings(self.settings)
         if getattr(self, "garden", None) is not None:
             self.garden.set_visible(on)
         self.refresh_tray()
-        self.notify("텃밭을 켰습니다." if on else
-                    "텃밭을 숨겼습니다. 화분은 그대로 자랍니다. 설정이나 트레이 메뉴의 '텃밭 보이기' 로 다시 켤 수 있습니다.")
+        self.notify("텃밭을 꺼냈습니다." if on else
+                    "텃밭을 넣어 두었습니다. 화분은 그대로 자랍니다. 가방의 고라파덕물뿌리개를 쓰거나 설정 · 트레이 "
+                    "메뉴의 '텃밭 보이기' 로 다시 꺼낼 수 있습니다.")
         return on
 
     def toggle_garden(self):

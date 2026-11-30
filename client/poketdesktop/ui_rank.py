@@ -15,6 +15,12 @@
 **대전 기록** (1.12.1): 머리줄의 '대전 기록' 을 누르면 같은 칸이 내 전적으로 바뀐다 -
 내가 건 판(공격)과 걸려온 판(방어)을 [전체 | 공격한 판 | 공격받은 판] 으로 걸러 보고,
 로그가 남아 있는 판은 다시 본다. 그 자리에 있던 '칭호·명패' 는 마이페이지로 옮겼다.
+
+**1:1 · 2:2** (시즌 7, design-notes/2026-11-30-rank-double.md): 머리줄 밑의 [1:1 | 2:2] 로 두 랭크를 오간다.
+2:2 는 RP · 티어 · 하루 판수 · 순위표 · 전적을 1:1 과 따로 세는 두 번째 랭크다 - 네 마리 팀(앞 둘이 먼저)을 따로
+정하고, 서버가 1:1 처럼 한 판을 계산해 투기장에서 재생한다. 서버 길의 응답 꼴이 1:1 과 같아서 같은 그리기를 쓰고,
+글(제목 · 단추 · 빈 칸 · 규칙 몇 줄)만 고른 쪽에 맞춘다. 고른 쪽은 앱이 켜져 있는 동안 기억한다 (app.rank_fmt).
+시즌 7 전(서버 404)이나 그 길을 모르는 옛 서버면 2:2 탭을 끄고 옆에 까닭을 적는다 - 1:1 은 그대로다.
 """
 import datetime
 import tkinter as tk
@@ -23,6 +29,7 @@ from . import flag_art, skins
 from . import ui_common as U
 from . import ui_loading
 from . import ui_season as S
+from .api import PVP2_CLOSED
 from .ui_common import run_async
 
 W, H = 900, 660
@@ -41,12 +48,41 @@ CARD_BG = "#161b28"
 # 대전 기록 (1.12.1)
 RECORD_LIMIT = 50
 RESULT = {"win": ("승", U.GOOD), "lose": ("패", U.RED), "draw": ("무", U.FG_DIM)}
-KIND = {"random": "랜덤 배틀", "friend": "친구 배틀", "live": "실시간 배틀"}
+KIND = {"random": "랜덤 배틀", "friend": "친구 배틀", "live": "실시간 배틀",
+        "double": "2:2 랜덤 배틀"}                         # 2:2 랭크 (시즌 7) - /api/pvp2/records 의 줄
 REC_FILTERS = (("all", "전체"), ("attack", "공격한 판"), ("defend", "공격받은 판"))
 REC_EMPTY = {"all": "아직 대전 기록이 없습니다.\n랜덤 배틀로 한 판 붙어 보세요.",
              "attack": "내가 건 대전이 아직 없습니다.",
              "defend": "아직 나에게 걸려온 대전이 없습니다.\n"
                        "랜덤 배틀 상대로 뽑히거나 친구가 걸면 여기에 남습니다."}
+
+# 1:1 · 2:2 (시즌 7). 열쇠는 독도(ui_champion)의 싱글 · 더블과 같은 말을 쓴다
+FMTS = (("single", "1:1"), ("double", "2:2"))
+DOUBLE_TEAM = 4                 # 2:2 팀 마릿수 (서버가 팀에 size 를 실으면 팀 창은 그것을 쓴다)
+DOUBLE_LEAD = 2                 # 그중 먼저 나가는 마리
+# [1:1 | 2:2] 옆에 적는 말 (2:2 를 고른 동안). 닫혀 있을 때는 서버가 준 까닭(PVP2_CLOSED)을 적는다
+DOUBLE_NOTE = "네 마리 팀에서 앞의 두 마리가 먼저 나가는 더블배틀 · 점수와 전적은 1:1 과 따로 셉니다"
+REC_EMPTY2 = {"all": "아직 2:2 대전 기록이 없습니다.\n2:2 랜덤 배틀로 한 판 붙어 보세요.",
+              "attack": "내가 건 2:2 대전이 아직 없습니다.",
+              "defend": "아직 나에게 걸려온 2:2 대전이 없습니다.\n"
+                        "2:2 랜덤 배틀 상대로 뽑히면 여기에 남습니다."}
+
+
+def team2_note(tw):
+    """2:2 팀 창(ui_season.TeamWindow, spec note)의 설명. 서버가 팀과 같이 보낸 규칙 값을 그 자리에서 적는다."""
+    lead = tw.lead()
+    front = "·".join(str(i + 1) for i in range(lead))
+    back = "·".join(str(i + 1) for i in range(lead, tw.max))
+    note = ("2:2 랜덤 배틀에서 걸 때도 걸려올 때도 이 팀으로 싸웁니다. 꼭 %d마리를 골라야 하고, "
+            "%s번이 먼저 같이 나가고 %s번은 뒤에서 기다립니다.\n"
+            "규칙은 1:1 랭크 팀과 같습니다." % (tw.max, front, back or "나머지"))
+    if getattr(tw, "min_level", 0):
+        note += " Lv.%d 이상 포켓몬으로만 걸 수 있고," % tw.min_level
+    note += (" Lv.%d 넘는 포켓몬은 Lv.%d(으)로 싸웁니다. 전설·환상 포켓몬은 %d마리까지 넣을 수 있습니다."
+             % (tw.cap, tw.cap, tw.restricted_max))
+    if tw.same_max:
+        note += " 같은 포켓몬은 %d마리까지 넣을 수 있습니다." % tw.same_max
+    return note
 
 
 def _date_kr(s):
@@ -68,23 +104,23 @@ def when_text(s):
         return s.replace("T", " ")[:16]
 
 
-def rank_short_text(me, rules):
-    """랭크전 조건(시즌 4)을 못 채웠으면 알릴 한 줄, 채웠거나 옛 서버면 None."""
+def rank_short_text(me, rules, what="랭크전", where="랭크 팀"):
+    """랭크전 조건(시즌 4)을 못 채웠으면 알릴 한 줄, 채웠거나 옛 서버면 None. 2:2 는 what · where 만 바꾼다."""
     if me.get("rankReady") is not False:
         return None
     rm = (rules or {}).get("rankMin") or {}
     need, lv = int(rm.get("count") or 6), int(rm.get("level") or 50)
-    return ("랭크전은 Lv.%d 이상 %d마리가 있어야 걸 수 있습니다 - 지금 %d마리. '랭크 팀' 에서 채우세요."
-            % (lv, need, int(me.get("rankReadyCount") or 0)))
+    return ("%s은 Lv.%d 이상 %d마리가 있어야 걸 수 있습니다 - 지금 %d마리. '%s' 에서 채우세요."
+            % (what, lv, need, int(me.get("rankReadyCount") or 0), where))
 
 
-def held_short_text(me):
+def held_short_text(me, where="랭크 팀"):
     """같은 지닌 도구(시즌 5)가 겹쳐 랜덤 배틀을 못 걸면 알릴 한 줄. 아니거나 시즌 4·옛 서버(heldDupes 없음)면 None."""
     n = int(me.get("heldDupes") or 0)
     if not n:
         return None
     return ("같은 지닌 도구를 지닌 포켓몬이 %d마리 더 있어 랜덤 배틀을 걸 수 없습니다. "
-            "도구를 하나만 남기고 바꾸거나 빼 주세요 ('랭크 팀' 에서 겹친 포켓몬이 보입니다)." % n)
+            "도구를 하나만 남기고 바꾸거나 빼 주세요 ('%s' 에서 겹친 포켓몬이 보입니다)." % (n, where))
 
 
 def today_text(fight):
@@ -121,6 +157,11 @@ class RankWindow(object):
         self.records = []
         self.rec_summary = {}
         self.rec_filter = "all"
+        # 1:1 / 2:2 (시즌 7). 고른 쪽은 앱이 켜져 있는 동안 기억한다 - 창(탭)을 닫았다 열어도 그대로 (app.rank_fmt)
+        self.fmt = "double" if getattr(app, "rank_fmt", None) == "double" else "single"
+        self.open2 = None           # 2:2 길이 열린 것을 봤다 (True) · 닫혔다 (False) · 아직 모른다 (None)
+        self.closed2 = None         # 닫혔으면 그 까닭 (서버의 404 글 - 시즌 7 전 · 옛 서버)
+        self._probing = False       # 2:2 가 열렸는지 조용히 묻는 중 (_probe2)
 
         self.win = U.panel(parent, self.root, "포스크탑 — 랭킹",
                            W, H, 700, 520, self.close)
@@ -130,6 +171,7 @@ class RankWindow(object):
             U.install_wheel(self.win)
 
         self._header()
+        self._fmt_bar()
         self._body()
         self._status()
         self.reload()
@@ -157,14 +199,77 @@ class RankWindow(object):
         # 칭호·명패가 있던 자리 (1.12.1 - 칭호·명패는 마이페이지로). 누르면 랭킹 <-> 대전 기록.
         self.mode_btn = U.ghost_button(inner, "대전 기록", self._toggle_mode, height=32)
         self.mode_btn.pack(side="right", padx=(0, 8))
-        U.ghost_button(inner, "랭크 팀", self._team,
-                       height=32).pack(side="right", padx=(0, 8))
+        self.team_btn = U.ghost_button(inner, self._team_text(), self._team, height=32)
+        self.team_btn.pack(side="right", padx=(0, 8))
         self.random_btn = U.ghost_button(inner, self._random_text(), self._random, height=32)
         self.random_btn.pack(side="right", padx=(0, 8))
         tk.Frame(self.win, bg=U.LINE2, height=U.h(2)).pack(fill="x")
         inner.update_idletasks()
         if inner.winfo_reqheight() + U.h(12) > U.h(62):
             h.configure(height=inner.winfo_reqheight() + U.h(12))
+
+    def _fmt_bar(self):
+        """[1:1 | 2:2] (시즌 7) - 머리줄 바로 밑. 고른 쪽의 순위표 · 대전 기록 · 랜덤 배틀 · 팀이 나온다.
+        옆의 작은 글은 2:2 를 고른 동안의 설명, 2:2 가 닫혀 있으면 그 까닭 (_fmt_note). 테마는 이것과 _paint_fmt 를 바꾼다."""
+        bar = tk.Frame(self.win, bg=U.BG)
+        bar.pack(fill="x", padx=16, pady=(8, 0))
+        self.fmt_seg = U.Segmented(bar, FMTS, self.fmt, self._pick_fmt)
+        self.fmt_seg.pack(side="left")
+        hover = self.fmt_seg._hover
+
+        def no_hover_closed(key, inside):
+            if key == "double" and self.closed2:
+                return                              # 닫힌 2:2 칸은 올려도 밝아지지 않는다 (흐린 채로)
+            hover(key, inside)
+        self.fmt_seg._hover = no_hover_closed
+        self.fmt_note = tk.Label(bar, text="", bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS,
+                                 anchor="w", justify="left")
+        self.fmt_note.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        U.wrap_to_width(self.fmt_note)
+        self._paint_fmt()
+
+    def _fmt_note(self):
+        """[1:1 | 2:2] 옆의 글과 빛깔. 2:2 가 닫혀 있으면 그 까닭, 2:2 를 보는 동안은 설명, 1:1 은 빈 글 (예전 그대로)."""
+        if self.closed2:
+            return self.closed2, U.FG_FAINT
+        if self.fmt == "double":
+            return DOUBLE_NOTE, U.FG_DIM
+        return "", U.FG_FAINT
+
+    def _paint_fmt(self):
+        """[1:1 | 2:2] 를 지금 고른 쪽 · 2:2 가 닫혔는지에 맞춰 칠한다. 닫힌 2:2 칸은 흐리게 (눌러도 안 넘어간다)."""
+        seg = getattr(self, "fmt_seg", None)
+        if seg is None:
+            return
+        try:
+            seg.set(self.fmt)
+            if self.closed2 and self.fmt != "double":
+                seg._look("double", U.INK, U.FG_FAINT, cursor="")
+            text, color = self._fmt_note()
+            self.fmt_note.configure(text=text, fg=color)
+        except tk.TclError:
+            pass
+
+    def _pick_fmt(self, fmt):
+        """[1:1 | 2:2] 를 눌렀다. 2:2 가 닫혀 있으면 넘어가지 않고 까닭만 아래 줄에 적는다."""
+        fmt = "double" if fmt == "double" else "single"
+        if fmt == self.fmt:
+            return
+        if fmt == "double" and self.closed2:
+            self._paint_fmt()                       # (Segmented 가 올림 빛깔을 칠해 두었으면 걷는다)
+            return self.say(self.closed2, U.FG_FAINT)
+        self.fmt = fmt
+        self._remember_fmt()
+        self.say("")
+        self._paint_fmt()
+        self._sync_random_btn()
+        self.reload()
+
+    def _remember_fmt(self):
+        try:
+            self.app.rank_fmt = self.fmt
+        except Exception:                                   # noqa: BLE001
+            pass
 
     def _body(self):
         wrap = tk.Frame(self.win, bg=U.BG)
@@ -205,17 +310,19 @@ class RankWindow(object):
                 self.app.after_match(self._reload_after)
             return self.say("대전이 끝나면 새로 불러옵니다", U.FG_FAINT)
         self.busy = True
-        mode = self.mode
+        mode, fmt = self.mode, self.fmt
         wait = ui_loading.Overlay(self.win, "랭킹을 불러오는 중" if mode == "rank"
                                   else "대전 기록을 불러오는 중")
 
         def done(r, err):
             self.busy = False
-            if mode != self.mode:
-                wait.close()            # 받는 사이에 보는 것을 바꿨다 - 그쪽을 읽는다
+            if (mode, fmt) != (self.mode, self.fmt):
+                wait.close()            # 받는 사이에 보는 것(랭킹 · 기록, 1:1 · 2:2)을 바꿨다 - 그쪽을 읽는다
                 return self.reload()
             if err:
                 wait.close()
+                if fmt == "double" and getattr(err, "status", 0) == 404:
+                    return self._close2(getattr(err, "message", "") or PVP2_CLOSED)
                 return self.say(getattr(err, "message", str(err)), U.DANGER)
             try:
                 if mode == "records":
@@ -238,10 +345,57 @@ class RankWindow(object):
                     self.root.after_idle(wait.close)
                 except tk.TclError:
                     wait.close()
+        if fmt == "double":
+            # 2:2 (시즌 7) - 응답 꼴은 1:1 과 같다. 404 면 닫힌 것 (_close2)
+            api = self.app.api
+            if mode == "records":
+                return run_async(self.root, lambda: api.pvp2_records(RECORD_LIMIT), done)
+            return run_async(self.root, lambda: api.pvp2_ranking(), done)
         if mode == "records":
             run_async(self.root, lambda: self.app.api.pvp_records(RECORD_LIMIT), done)
         else:
             run_async(self.root, self.app.api.pvp_ranking, done)
+        if self.open2 is not True:
+            self._probe2()
+
+    # ---------------- 2:2 가 열렸나 (시즌 7) ----------------
+    def _probe2(self):
+        """1:1 을 읽을 때 2:2 가 열렸는지도 조용히 본다 (순위 한 줄만 묻는다). 닫혀 있으면 탭을 미리 꺼 두고 까닭을
+        적는다 - 누르고 나서야 알면 헛걸음이다. 열린 것을 한 번 봤으면 다시 묻지 않는다. 닫혀 있는 동안은 새로고침마다
+        다시 묻는다 (켜 둔 채로 시즌 7 이 열리면 새로고침으로 풀린다). 끊김 같은 다른 오류는 모르는 채로 둔다."""
+        fn = getattr(self.app.api, "pvp2_ranking", None)
+        if fn is None or self._probing:
+            return
+        self._probing = True
+
+        def done(_r, err):
+            self._probing = False
+            if not self._alive():
+                return
+            if err is None:
+                self.open2, self.closed2 = True, None
+            elif getattr(err, "status", 0) == 404:
+                self.open2, self.closed2 = False, getattr(err, "message", "") or PVP2_CLOSED
+            else:
+                return
+            self._paint_fmt()
+        run_async(self.root, lambda: fn(1), done)
+
+    def _close2(self, why):
+        """2:2 를 읽다가 404 - 시즌 7 전이거나 그 길을 모르는 옛 서버다. 탭을 끄고 까닭을 적고 1:1 로 돌아간다."""
+        self.open2, self.closed2 = False, why or PVP2_CLOSED
+        self.fmt = "single"
+        self._remember_fmt()            # 다음에 열 때도 1:1 부터 (2:2 를 먼저 물었다가 돌아오는 헛걸음이 없게)
+        self._paint_fmt()
+        self._sync_random_btn()
+        self.say(self.closed2, U.FG_FAINT)
+        self.reload()
+
+    def _alive(self):
+        try:
+            return bool(self.win.winfo_exists())
+        except tk.TclError:
+            return False
 
     def _reload_after(self):
         self._reload_later = False
@@ -264,18 +418,31 @@ class RankWindow(object):
         self._paint_rank(self._rank_head(), keep)
 
     def _random_text(self):
-        """랜덤 배틀 단추의 글. 오늘 20판을 다 썼으면 연습판이라고 (새 서버만 fight.practice 를 싣는다)."""
+        """랜덤 배틀 단추의 글. 오늘 20판을 다 썼으면 연습판이라고 (새 서버만 fight.practice 를 싣는다).
+        2:2 를 보는 동안은 '2:2 랜덤 배틀' (하루 판수도 2:2 것 - 서버가 따로 센다)."""
         fight = (getattr(self, "me", None) or {}).get("fight") or {}
+        if getattr(self, "fmt", "single") == "double":
+            return "2:2 연습판 (점수 없음)" if fight.get("practice") else "2:2 랜덤 배틀"
         return "연습판 (점수 없음)" if fight.get("practice") else "랜덤 배틀"
 
+    def _team_text(self):
+        """팀 단추의 글: 1:1 은 '랭크 팀' (예전 그대로), 2:2 는 네 마리 팀을 따로 정한다."""
+        return "2:2 팀 정하기" if getattr(self, "fmt", "single") == "double" else "랭크 팀"
+
+    def _team_name(self):
+        """규칙 · 내 카드 글에 적는 팀 이름."""
+        return "2:2 팀" if self.fmt == "double" else "랭크 팀"
+
     def _sync_random_btn(self):
-        """단추 글을 지금 자료에 맞춘다. 테마 단추(DP 의 CButton)도 같은 configure 를 받는다 - 폭은 그리면서 다시 잰다."""
-        btn = getattr(self, "random_btn", None)
-        if btn is not None:
-            try:
-                btn.configure(text=self._random_text())
-            except tk.TclError:
-                pass
+        """단추 글을 지금 자료(1:1 · 2:2, 연습판)에 맞춘다. 테마 단추(DP 의 CButton)도 같은 configure 를 받는다 -
+        폭은 그리면서 다시 잰다."""
+        for name, text in (("random_btn", self._random_text()), ("team_btn", self._team_text())):
+            btn = getattr(self, name, None)
+            if btn is not None:
+                try:
+                    btn.configure(text=text)
+                except tk.TclError:
+                    pass
 
     # ---- 무엇을 보일지 (글은 다 여기서 정한다 - 테마는 그리기만 한다)
     def _rank_head(self):
@@ -296,9 +463,11 @@ class RankWindow(object):
             bits.append(today_text(fight))
         if self.rules.get("endsAt"):
             bits.append("%s까지" % _date_kr(self.rules["endsAt"]))
-        return "랭킹  ·  시즌 %d" % self.season, "  ·  ".join(bits)
+        return ("2:2 랭킹" if self.fmt == "double" else "랭킹") + "  ·  시즌 %d" % self.season, "  ·  ".join(bits)
 
     def _empty_text(self):
+        if self.fmt == "double":
+            return "아직 2:2 순위표가 비어 있습니다.\n2:2 랜덤 배틀 %d판을 치르면 이름이 올라갑니다." % self.placement
         return "아직 순위표가 비어 있습니다.\n랜덤 배틀 %d판을 치르면 이름이 올라갑니다." % self.placement
 
     def _me_data(self):
@@ -317,9 +486,14 @@ class RankWindow(object):
             fw = (self.rules.get("rp") or {}).get("firstWin")
             if fw:
                 lines.append("오늘 첫 승 +%d RP 남음" % fw)
-        team = ("랭크 팀 %d마리" % me.get("teamSize", 0) if me.get("teamRegistered")
-                else "랭크 팀 없음 · 바탕화면 파티 %d마리로 싸움" % me.get("teamSize", 0))
-        lines.append(team)
+        if self.fmt != "double":
+            team = ("랭크 팀 %d마리" % me.get("teamSize", 0) if me.get("teamRegistered")
+                    else "랭크 팀 없음 · 바탕화면 파티 %d마리로 싸움" % me.get("teamSize", 0))
+            lines.append(team)
+        elif "teamRegistered" in me:
+            # 2:2: 서버가 팀 칸을 실었을 때만 (안 실으면 모르는 것을 '없음' 으로 적지 않는다)
+            lines.append("2:2 팀 %d마리 (앞의 두 마리가 먼저)" % me.get("teamSize", 0) if me.get("teamRegistered")
+                         else "2:2 팀 없음 · '2:2 팀 정하기' 에서 네 마리를 고르세요")
         if me.get("restrictedDropped"):
             lines.append("전설·환상은 %d마리까지라 %d마리는 빠지고 싸움"
                          % (me.get("restrictedMax") or 1, me["restrictedDropped"]))
@@ -331,7 +505,14 @@ class RankWindow(object):
                 "title": me.get("title"), "color": me.get("frameColor"),
                 "lines": "  ·  ".join(lines),
                 # 랭크전 조건 (시즌 4): 못 채우면 랜덤 배틀을 못 건다 - 누르기 전에 보이게
-                "short": rank_short_text(me, self.rules) or held_short_text(me)}
+                "short": self._short_text(me)}
+
+    def _short_text(self, me):
+        """랜덤 배틀을 못 거는 까닭 한 줄 (조건 · 도구 겹침). 2:2 는 고칠 곳이 '2:2 팀 정하기' 다."""
+        if self.fmt == "double":
+            return (rank_short_text(me, self.rules, "2:2 랭크전", "2:2 팀 정하기")
+                    or held_short_text(me, "2:2 팀 정하기"))
+        return rank_short_text(me, self.rules) or held_short_text(me)
 
     RULES_NOTE = ("점수는 내가 건 랜덤 배틀만 오르내립니다. "
                   "걸려온 판과 친구 배틀은 점수에 들어가지 않습니다.")
@@ -347,6 +528,11 @@ class RankWindow(object):
             tiers.append((t.get("tier"), t.get("tierKr"), need))
         rp = r.get("rp") or {}
         text = []
+        double = self.fmt == "double"
+        if double:
+            # 2:2 (시즌 7): 무엇이 다른지를 맨 위에. 아래 줄들은 서버가 보낸 2:2 규칙 값 그대로다
+            text.append("2:2 랭크: 네 마리 팀에서 앞의 두 마리가 같이 나가는 더블배틀 (본가 더블 규칙) · "
+                        "RP · 티어 · 하루 판수 · 순위표 · 전적은 1:1 과 따로 셉니다")
         st = rp.get("streak") or {}
         if st.get("win") and st.get("lose"):
             # 시즌 5 (2.0.2 추가 서버, 11/01): 연승 · 연패로 ±3. 서버는 이때 'win' · 'lose' 를 안 싣는다 (season._rp_public)
@@ -362,8 +548,8 @@ class RankWindow(object):
         if r.get("safeRp"):
             text.append("슈퍼볼(%d RP)에 한 번 오르면 그 아래로 안 떨어짐" % r["safeRp"])
         if r.get("levelCap"):
-            text.append("랜덤 배틀은 Lv.%d 상한 · 랭크 팀으로 싸움 · 점수가 비슷한 상대와 붙음"
-                        % r["levelCap"])
+            text.append("%s은 Lv.%d 상한 · %s으로 싸움 · 점수가 비슷한 상대와 붙음"
+                        % ("2:2 랜덤 배틀" if double else "랜덤 배틀", r["levelCap"], self._team_name()))
         rm = r.get("rankMin") or {}
         if rm.get("count"):
             text.append("랭크전 참가 조건: Lv.%d 이상 포켓몬 %d마리 (못 채우면 걸 수도, 상대로 뽑히지도 않음)"
@@ -386,6 +572,8 @@ class RankWindow(object):
             text.append("하루 %d판 뒤의 랜덤 배틀은 연습판 - 점수 변화 없음, 이기면 %s원"
                         % (pr["after"], format(int(pr.get("win") or 0), ",")))
         text.append("내가 건 랜덤 배틀만 점수에 들어갑니다")
+        if double and not r.get("rewards"):
+            text.append("2:2 랭크는 이번 시즌 끝 보상이 없습니다 - 순위와 티어가 남습니다")
         rewards = []
         for rw in r.get("rewards") or []:
             bits = [rw["egg"]] if rw.get("egg") else []
@@ -441,14 +629,21 @@ class RankWindow(object):
 
     def _records_head(self):
         s = self.rec_summary
-        bits = ["랜덤 배틀 %d전 %d승 %d패" % (s.get("games", 0), s.get("wins", 0), s.get("losses", 0))]
+        double = self.fmt == "double"
+        bits = ["%s %d전 %d승 %d패" % ("2:2 랜덤 배틀" if double else "랜덤 배틀",
+                                     s.get("games", 0), s.get("wins", 0), s.get("losses", 0))]
         if s.get("draws"):
             bits[0] += " %d무" % s["draws"]
         fw, fl = s.get("friendWins", 0), s.get("friendLosses", 0)
         if fw or fl:
             bits.append("친구 배틀 %d승 %d패" % (fw, fl))
         bits.append("최근 %d판" % RECORD_LIMIT)
-        return "대전 기록", "  ·  ".join(bits)
+        return "2:2 대전 기록" if double else "대전 기록", "  ·  ".join(bits)
+
+    def _rec_empty(self):
+        """대전 기록이 비었을 때의 글 (지금 거름에 맞춰)."""
+        table = REC_EMPTY2 if self.fmt == "double" else REC_EMPTY
+        return table.get(self.rec_filter, table["all"])
 
     REC_NOTE = ("공격한 판은 내가 건 대전, 공격받은 판은 나를 상대로 걸려온 대전입니다. "
                 "점수와 상금은 내가 건 랜덤 배틀에만 붙습니다.")
@@ -707,7 +902,7 @@ class RankWindow(object):
                  wraplength=W - 80).pack(fill="x", pady=(0, 8))
 
         if not rows:
-            tk.Label(self.list, text=REC_EMPTY.get(self.rec_filter, REC_EMPTY["all"]),
+            tk.Label(self.list, text=self._rec_empty(),
                      bg=U.BG, fg=U.FG_FAINT, font=U.FONT_S, justify="center").pack(pady=36)
             return self.fit.schedule()
 
@@ -723,6 +918,9 @@ class RankWindow(object):
         dex = getattr(self.app, "dex", None)
 
         def kr(sp):
+            if isinstance(sp, (list, tuple)):
+                # 2:2 는 선두가 둘일 수 있다 - '피카츄·이브이' (모르는 종은 빼고)
+                return "·".join(x for x in (kr(s) for s in sp[:DOUBLE_LEAD]) if x)
             got = dex.get(sp) if (dex and sp) else None
             return (got or {}).get("kr") or ""
         a, b = kr(r.get("lead")), kr(r.get("foeLead"))
@@ -769,6 +967,9 @@ class RankWindow(object):
     # ---------------- 동작 ----------------
     def _random(self):
         self.say("상대를 찾는 중...", U.FG_FAINT)
+        if self.fmt == "double":
+            # 2:2 (시즌 7): 같은 길로 걸고 같은 재생으로 간다 (app.pvp2_random -> watch_match 가 kind 로 2:2 투기장)
+            return self.app.pvp2_random(on_done=self._battle_done, on_found=self._found)
         self.app.pvp_random(on_done=self._battle_done, on_found=self._found)
 
     def _found(self, r):
@@ -791,7 +992,18 @@ class RankWindow(object):
             pass                                            # 그사이 창을 닫았다
 
     def _team(self):
-        S.TeamWindow(self.app, on_saved=self.reload)
+        if self.fmt == "double":
+            return self._team2()
+        return S.TeamWindow(self.app, on_saved=self.reload)
+
+    def _team2(self):
+        """2:2 팀 (네 마리, 앞 둘이 먼저) - 랭크 팀 창을 그대로 쓴다 (독도 팀 · 길드전 팀과 같은 길, TeamWindow spec).
+        고르기 규칙(같은 종 · 같은 도구 · 전설 한 마리 · 레벨 상한)은 서버가 팀과 같이 보낸 값 그대로다."""
+        api = self.app.api
+        return S.TeamWindow(self.app, on_saved=self.reload, spec={
+            "title": "2:2 랭크 팀", "size": DOUBLE_TEAM, "lead": DOUBLE_LEAD, "unset": "아직 안 정함",
+            "load": lambda: (api.pvp2_team(), api.pokemon()), "save": api.pvp2_set_team,
+            "saved": "2:2 팀을 등록했습니다.", "note": team2_note})
 
     # ---------------- 끝 ----------------
     def focus(self):

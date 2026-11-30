@@ -96,18 +96,20 @@ def arche_items(tray, app):
 
 
 def pond_items(tray, app):
-    """낚시 (다음 시즌): 서버가 낚시를 열었을 때만 '낚시터 보이기' (열리기 전엔 켤 것이 없다)."""
+    """낚시 (시즌 7): 서버가 낚시를 열었고 이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈을 때만 '낚시터 보이기'
+    (그 전엔 가방의 도구로만 꺼낸다 - config.pond_used)."""
     fz = getattr(app, "fishing", None)
-    if fz is None or not getattr(fz, "open", False):
+    if fz is None or not getattr(fz, "open", False) or not config.pond_used(app.settings):
         return []
     return [Item("낚시터 보이기", lambda: tray.call(app.toggle_pond),
                  checked=lambda: config.show_pond(app.settings))]
 
 
 def garden_items(tray, app):
-    """열매 텃밭 (다음 시즌): 서버가 텃밭을 열었을 때만 '텃밭 보이기' (열리기 전엔 켤 것이 없다)."""
+    """열매 텃밭 (시즌 7): 서버가 텃밭을 열었고 이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈을 때만 '텃밭 보이기'
+    (config.garden_used)."""
     gd = getattr(app, "garden", None)
-    if gd is None or not getattr(gd, "open", False):
+    if gd is None or not getattr(gd, "open", False) or not config.garden_used(app.settings):
         return []
     return [Item("텃밭 보이기", lambda: tray.call(app.toggle_garden),
                  checked=lambda: config.show_garden(app.settings))]
@@ -274,6 +276,9 @@ class TrayBase(object):
             # '열기...' 로 들어가서 탭을 고르면 되는데, 메뉴에 같은 것이
             # 일곱 줄 더 있으면 길기만 하다.
             Item(lambda: random_label(a), lambda: self.call(a.pvp_random)),
+            # 2:2 랭크 (시즌 7). 하루 판수는 1:1 과 따로 세는데 동기화에 실려 오지 않아 숫자 없이 둔다.
+            # 시즌 7 전 · 옛 서버면 누를 때 그 까닭(404 글)이 알림으로 뜬다 (app._pvp).
+            Item("2:2 랜덤 배틀", lambda: self.call(a.pvp2_random)),
             # 관장 도전은 지도에서 고르는 것이라 탭으로 바로 연다.
             Item("관장 도전", lambda: self.call(a.open_gym)),
             # '레이드' 는 1.10.0 에서 탭과 같이 뺐다 (ui_hub.TABS 를 보라).
