@@ -8,9 +8,10 @@
 (design-notes/2026-11-26-fishing-plan.md 'API 계약') 모양의 카드 · 챔질 응답을 준다. 판정은 서버가 하므로
 여기서는 '카드대로 보여 주는가 · 눌렀을 때 무엇을 부르는가' 만 본다.
 
-  1. 카드가 열리면 연못이 영역 왼쪽 아래(탐험 보따리 오른쪽, 바닥에 맞춰)에 뜨고 idle 은 낚싯대가 눕는다.
-     낚시터 보이기(showPond) 는 처음에 풀숲 보이기(showGrass) 값을 따른다.
-  2. 누르면(뗌 아니고 누름) fish_cast(lastBait) - 찌 그림 · 마우스 올림 글 (미끼: 오랭열매 ×11).
+  1. 카드가 열려도 가방의 낡은낚싯대를 쓰기 전에는 연못이 없다 (옛 설정 showPond True 가 있어도 - 11/30 사용자 요청).
+     쓰면(가방 BagWindow._use_no_target → place_tool → use_tool) 영역 왼쪽 아래(탐험 보따리 오른쪽, 바닥에 맞춰)에
+     뜨고 idle 은 낚싯대가 눕는다. 다시 쓰면 넣어 두고, 또 쓰면 마지막에 둔 자리로. 서버가 거절하면 그대로.
+  2. 누르고 떼면(안 끌고) fish_cast(lastBait) - 찌 그림 · 마우스 올림 글 (미끼: 오랭열매 ×11).
   3. 밀어 보낸 '입질 준비' → 막힌 것이 없으면 fish_bite → 콕콕 → 쭉 ('!' 깜빡임). 입질 동안만 앞으로 (petBehind).
   4. 콕콕 중 누르기 → '아직! …' 글.
   5. 쭉 중 누르기 → hooked → show_hooked → 연못 옆에 야생 · 무게 · '대물!' · '완벽한 챔질!'.
@@ -21,6 +22,9 @@
   8. 맥 길: app._right_click_at 이 연못 메뉴를 연다 (창 번호 먼저 · 테두리 상자는 도트 다음). 미끼는 지닌 열매만.
   9. 옮기기 → 누른 곳으로 · pondPos 저장 · 영역이 바뀌면 다시 맞춘다 (_area_changed 없이 바뀌어도 스스로).
      옮기는 동안 맥 오른쪽 클릭은 그만두기 (밑의 도트에 안 넘긴다).
+     끌기: 누른 채 5px 넘게 움직이면 연못이 따라오고 놓은 자리를 pondPos 로 (던지지 않는다). 문턱 안이면 떼서 던진다.
+     입질 중에는 누르는 순간 챔질 (끌리지 않는다). 누르는 사이 입질이 열렸으면 그 뗌은 아무것도 안 한다.
+     맥 길: '뗐다' · '움직였다' 를 잃어도 눌린 단추 · 커서를 물어 끌고 놓는다.
  10. 숨기기 → 창 없음 · 설정 저장 · 다시 켜면 돌아온다. 던져 둔(cast) 채 숨기면 줄을 거둔다 (입질 중이면 그대로).
  11. 정리 뒤 남는 창 · after 가 없다. 그리는 중 예외 없음. 풀숲 · 알은 연못 자리를 피한다.
 """
@@ -134,6 +138,16 @@ class FakeApi(object):
         self.wild_r = {"wild": None, "nextInSeconds": 300, "balls": 5}
         self.cast_err = None        # 다음 fish_cast 한 번이 낼 오류 (409 - 다른 PC 에서 던짐 · 상자 가득)
         self.cast_delay = 0.0       # fish_cast 가 답하기까지 (요청이 오가는 중에 숨기기)
+        self.use_err = None         # 다음 가방 쓰기 한 번이 낼 오류 (400 - 시즌이 안 열림)
+
+    def use_item(self, item_id, pid=0, stat="", hour=-1, form="", tm_type="", name=""):
+        """POST /api/bag/use - 바탕화면 도구는 시즌만 보고 place 를 돌려준다 (item_routes._use_place)."""
+        self.calls.append(("use", item_id))
+        if self.use_err is not None:
+            err, self.use_err = self.use_err, None
+            raise err
+        place = {"OLDROD": "pond", "SPRAYDUCK": "garden"}[item_id]
+        return {"ok": True, "keep": True, "place": place, "message": "꺼내 들었다.", "bag": {item_id: 1}, "money": 0}
 
     def fish(self):
         self.calls.append(("fish",))
@@ -275,8 +289,46 @@ def put(app, c):
 
 
 def press(root, widget):
+    """누르고 뗀다 (끌지 않음). 입질 중이면 누를 때, 아니면 뗄 때 받는다 (fishing.on_down · Drag)."""
     widget.event_generate("<Button-1>", x=40, y=30)
+    widget.event_generate("<ButtonRelease-1>", x=40, y=30)
     settle(root, 0.05)
+
+
+ROD = {"id": "OLDROD", "kr": "낡은낚싯대", "cat": "misc", "effect": {"kind": "place", "place": "pond"},
+       "desc": "낡고 조잡한 낚싯대. 가방에서 쓰면 바탕화면에 작은 연못(낚시터)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다."}
+
+
+class BagStub(object):
+    """가방 창의 '쓰기' (ui_bag.BagWindow._use_no_target) 를 창 없이 부르는 껍데기."""
+
+    def __init__(self, app):
+        self.app, self.root, self.alive = app, app.root, True
+        self._pending = None
+        self.reloads = 0
+        self.said = []
+        self.use_btn = type("B", (), {"configure": lambda s, **k: None})()
+
+    def say(self, text, color=None, fg=None):
+        self.said.append(text)
+
+    def reload(self, quiet=False):
+        self.reloads += 1
+
+    def _refresh_button(self):
+        pass
+
+
+def use_rod(root, app, item=None):
+    """가방에서 낡은낚싯대를 쓴다 (서버 답 → place_tool → use_tool). 가방이 띄울 글 (거절이면 그 글)."""
+    from poketdesktop import ui_bag as BAG
+    bag = BagStub(app)
+    n = len(app.api.calls)
+    BAG.BagWindow._use_no_target(bag, item or ROD)
+    pump(root, lambda: bag._pending is not None or len(bag.said) > 1, 3)
+    settle(root, 0.1)
+    chk("  (가방 쓰기가 서버에 갔다)", ("use", (item or ROD)["id"]) in app.api.calls[n:], app.api.calls[n:])
+    return bag._pending[0] if bag._pending else (bag.said[-1] if bag.said else None)
 
 
 # ---------------------------------------------------------------- 그림
@@ -314,20 +366,48 @@ def art_part():
 
 # ---------------------------------------------------------------- 1~2. 연못 · 던지기
 def pond_part(root, ov, app):
-    print("=== 1. 연못이 뜬다 ===")
+    print("=== 1. 연못은 가방의 낡은낚싯대를 써야 뜬다 ===")
+    from poketdesktop import tray as TR
+    from poketdesktop import ui_bag as BAG
     fz = app.fishing
-    app.settings["showGrass"] = False
-    app.settings["showPond"] = None
-    fz.note(card("idle"))
-    settle(root)
-    chk("풀숲을 끈 사람은 처음에 낚시터도 꺼진 채 (showPond 가 showGrass 를 따른다)",
-        fz.pond is None and app.settings["showPond"] is False, app.settings["showPond"])
+    tray = type("T", (), {"call": lambda self, fn, *a: fn(*a)})()
+    chk("기본 설정: pondOut None (아직 안 꺼냄) · 예전 열쇠 showPond 는 없다",
+        config.DEFAULTS.get("pondOut", 1) is None and "showPond" not in config.DEFAULTS)
+    chk("config.show_pond 는 pondOut 만 본다 (옛 showPond · showGrass 를 안 따른다)",
+        config.show_pond({"showPond": True, "showGrass": True}) is False and config.show_pond({"pondOut": True})
+        and config.show_pond({"pondOut": False, "showPond": True}) is False
+        and not config.pond_used({"showPond": True}) and config.pond_used({"pondOut": False}))
     app.settings["showGrass"] = True
-    app.settings["showPond"] = None
+    app.settings["showPond"] = True              # 시험판에서 굳은 옛 값 - 이것으로는 안 뜬다
     fz.note(card("idle"))
-    settle(root)
+    settle(root, 0.3)
+    chk("시즌이 열려도(카드 open) 도구를 안 썼으면 연못이 없다", fz.open and fz.pond is None and fz.rect() is None,
+        (fz.open, fz.pond))
+    chk("  안내 말풍선도 없다", int(app.settings.get("pondHints") or 0) == 0)
+    chk("  트레이에 '낚시터 보이기' 가 아직 없다 (도구로만 꺼낸다)", TR.pond_items(tray, app) == [])
+    chk("  설정에 값을 굳혀 두지 않는다", app.settings.get("pondOut") is None
+        and config.load_settings().get("pondOut") is None)
+    chk("가방: 바탕화면 도구(place)는 쓸 수 있고 대상이 없다", "place" in BAG.USABLE and "place" in BAG.NO_TARGET)
+    chk("  설명은 서버 글 그대로", BAG.item_desc(ROD) == ROD["desc"], BAG.item_desc(ROD))
+    app.api.use_err = Err(400, "낚시는 시즌 7에 열립니다.")
+    said = use_rod(root, app)
+    chk("서버가 거절하면(열리기 전) 그 글 · 연못은 그대로 없다", said == "낚시는 시즌 7에 열립니다." and fz.pond is None
+        and app.settings.get("pondOut") is None, (said, fz.pond))
+    said = use_rod(root, app)
     p = fz.pond
-    chk("풀숲을 켠 사람은 연못이 뜬다 · 그 값으로 굳힌다", p is not None and app.settings["showPond"] is True)
+    chk("낡은낚싯대를 쓰면 연못이 뜬다 · 가방 글은 꺼냈다는 것", p is not None and said == FI.TOOL_OUT, said)
+    chk("  꺼냈다고 저장 (pondOut True)", app.settings.get("pondOut") is True
+        and config.load_settings().get("pondOut") is True)
+    chk("  이제 트레이에 '낚시터 보이기' (켜짐)", len(TR.pond_items(tray, app)) == 1
+        and TR.pond_items(tray, app)[0].checked() is True)
+    said = use_rod(root, app)
+    chk("다시 쓰면 넣어 둔다 (창 없음 · pondOut False)", fz.pond is None and said == FI.TOOL_IN
+        and config.load_settings().get("pondOut") is False, said)
+    chk("  넣어 둬도 트레이 줄은 남는다 (꺼짐)", len(TR.pond_items(tray, app)) == 1
+        and TR.pond_items(tray, app)[0].checked() is False)
+    said = use_rod(root, app)
+    p = fz.pond
+    chk("또 쓰면 다시 꺼낸다", p is not None and said == FI.TOOL_OUT, said)
     x1, y1, x2, y2 = AREA
     m = ov.settings["areaMargin"]
     bw = int(max(30, int(ov.settings["targetHeight"] * 0.9)) * 1.1)
@@ -344,7 +424,7 @@ def pond_part(root, ov, app):
     print("=== 2. 누르면 던진다 ===")
     app.settings["lastBait"] = "ORANBERRY"
     press(root, p.label)
-    chk("누름(<Button-1>)으로 fish_cast(lastBait)",
+    chk("누르고 떼면(<Button-1> · <ButtonRelease-1>, 안 끌고) fish_cast(lastBait)",
         pump(root, lambda: ("cast", "ORANBERRY") in app.api.calls), app.api.calls)
     chk("cast 그림 (찌)", pump(root, lambda: fz.phase == "cast" and p.state == "cast"), (fz.phase, p.state))
     chk("마우스 올림 글: 입질을 기다리는 중 · 미끼: 오랭열매 ×11",
@@ -821,7 +901,7 @@ def move_part(root, ov, app):
     fz.hide_pond()
     settle(root)
     chk("숨기면 창이 없다", fz.pond is None and not win.winfo_exists())
-    chk("  설정에 저장 (showPond False)", config.load_settings().get("showPond") is False)
+    chk("  설정에 저장 (pondOut False - 넣어 둠)", config.load_settings().get("pondOut") is False)
     app.set_show_pond(True)
     settle(root)
     chk("다시 켜면 돌아온다", fz.pond is not None)
@@ -858,6 +938,152 @@ def move_part(root, ov, app):
     app.set_show_pond(True)
     settle(root)
     chk("  다시 켜면 돌아온다", fz.pond is not None and app.api.n("reel") == n + 2)
+
+
+# ---------------------------------------------------------------- 끌어서 옮기기
+def drag_part(root, ov, app):
+    """포켓몬처럼 누른 채 끌어 옮긴다 (11/30 사용자 요청). 사이에 이벤트 고리를 안 돌린다 - 맥의 단추 묻기가 끼지 않게."""
+    print("=== 끌어서 옮기기 (포켓몬처럼) ===")
+    fz = app.fishing
+    put(app, card("idle"))
+    app.settings["pondPos"] = None
+    fz.reposition()
+    settle(root, 0.2)
+    p = fz.pond
+    x0, y0 = p.x, p.y
+
+    def ev(kind, rx, ry):
+        p.label.event_generate(kind, x=int(rx - p.x), y=int(ry - p.y), rootx=int(rx), rooty=int(ry), when="now")
+
+    chk("연못 창이 누름 · 끌기 · 뗌을 받는다", all(s in p.label.bind() for s in
+                                         ("<Button-1>", "<B1-Motion>", "<ButtonRelease-1>")), p.label.bind())
+    sx, sy = p.x + 40, p.y + 30
+    n_cast = app.api.n("cast")
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 3, sy - 2)
+    chk("문턱(5px) 안에서는 안 움직인다", (p.x, p.y) == (x0, y0) and not fz.drag.moved, (p.x, p.y))
+    ev("<B1-Motion>", sx + 120, sy - 90)
+    chk("넘으면 연못이 커서를 따라간다 (잡은 자리 그대로)", (p.x, p.y) == (x0 + 120, y0 - 90), ((p.x, p.y), (x0, y0)))
+    ev("<ButtonRelease-1>", sx + 120, sy - 90)
+    settle(root, 0.3)
+    chk("놓아도 던지지 않는다", app.api.n("cast") == n_cast and fz.phase == "idle", (app.api.n("cast"), fz.phase))
+    pos = config.load_settings().get("pondPos")
+    chk("놓은 자리를 영역 안 비율로 저장 (pondPos - 메뉴 옮기기와 같은 칸)", pos == fz._ratio(p.x, p.y, p.fw, p.fh), pos)
+    chk("  창도 그 자리", pump(root, lambda: abs(p.win.winfo_x() - p.x) <= 1 and abs(p.win.winfo_y() - p.y) <= 1),
+        (p.win.winfo_x(), p.win.winfo_y(), p.x, p.y))
+    at = (p.x, p.y)
+    settle(root, 1.3)
+    chk("  제자리로 튕겨 가지 않는다 (영역 따라가기가 새 자리를 안다)", (p.x, p.y) == at, ((p.x, p.y), at))
+
+    sx, sy = p.x + 40, p.y + 30
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 5000, sy + 5000)
+    ev("<ButtonRelease-1>", sx + 5000, sy + 5000)
+    m = ov.settings["areaMargin"]
+    chk("영역 밖으로 끌면 가장자리에서 멈춘다", p.x + p.fw == AREA[2] - m and p.y + p.fh == AREA[3] - m, (p.x, p.y))
+    sx, sy = p.x + 40, p.y + 30
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx - 300, sy - 150)
+    ev("<ButtonRelease-1>", sx - 300, sy - 150)
+    settle(root, 0.2)
+    at = (p.x, p.y)
+    use_rod(root, app)
+    use_rod(root, app)
+    p = fz.pond
+    chk("넣었다 다시 꺼내면 마지막에 끌어 둔 자리", p is not None and abs(p.x - at[0]) <= 1 and abs(p.y - at[1]) <= 1,
+        (p and (p.x, p.y), at))
+
+    sx, sy = p.x + 40, p.y + 30
+    n_cast = app.api.n("cast")
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 2, sy + 1)
+    ev("<ButtonRelease-1>", sx + 2, sy + 1)
+    chk("손이 조금 떨려도(문턱 안) 떼면 던진다 · 안 움직인다", pump(root, lambda: app.api.n("cast") == n_cast + 1
+                                                     and fz.phase == "cast") and (p.x, p.y) == at,
+        (app.api.n("cast") - n_cast, fz.phase, (p.x, p.y)))
+    n_reel, n_cast = app.api.n("reel"), app.api.n("cast")
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 60, sy - 20)
+    ev("<ButtonRelease-1>", sx + 60, sy - 20)
+    settle(root, 0.3)
+    chk("던져 둔 동안에도 끌어 옮긴다 (줄은 그대로 · 다시 안 던진다)", (p.x, p.y) == (at[0] + 60, at[1] - 20)
+        and fz.phase == "cast" and app.api.n("reel") == n_reel and app.api.n("cast") == n_cast,
+        ((p.x, p.y), fz.phase))
+
+    print("=== 입질 중에는 누르는 순간 챔질 (끌리지 않는다) ===")
+    put(app, card("bite", nibbleLeft=0.0, strikeLeft=4.0))
+    app.api.card = card("idle")
+    at = (p.x, p.y)
+    sx, sy = p.x + 40, p.y + 30
+    app.api.hooks.append({"result": "missed", "card": card("idle")})
+    n_hook = app.api.n("hook")
+    ev("<Button-1>", sx, sy)
+    chk("쭉에 누르면 떼기 전에 바로 챔질", pump(root, lambda: app.api.n("hook") == n_hook + 1, 2), app.api.calls[-2:])
+    ev("<B1-Motion>", sx + 100, sy - 50)
+    ev("<ButtonRelease-1>", sx + 100, sy - 50)
+    settle(root, 0.2)
+    chk("  그 누름으로는 안 끌린다 · 뗌도 아무것도 안 한다", (p.x, p.y) == at and app.api.n("hook") == n_hook + 1
+        and not fz.drag.active(), ((p.x, p.y), at, app.api.n("hook") - n_hook))
+    put(app, card("cast"))
+    settle(root, 0.2)
+    n_hook, n_cast = app.api.n("hook"), app.api.n("cast")
+    ev("<Button-1>", sx, sy)
+    put(app, card("bite", nibbleLeft=1.0, strikeLeft=4.0))     # 누른 사이 입질이 열렸다
+    ev("<ButtonRelease-1>", sx, sy)
+    settle(root, 0.2)
+    chk("누르는 사이 입질이 열렸으면 그 뗌은 챔질 · 던지기가 아니다 ('아직!' 경고를 안 받는다)",
+        app.api.n("hook") == n_hook and app.api.n("cast") == n_cast and fz.phase == "nibble",
+        (app.api.n("hook") - n_hook, app.api.n("cast") - n_cast, fz.phase))
+    put(app, card("idle"))
+    settle(root, 0.2)
+
+    print("=== 잡은 채 걷히면 ===")
+    sx, sy = p.x + 40, p.y + 30
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 30, sy)
+    app.set_show_pond(False)
+    chk("숨기면 잡은 것을 놓는다 (남는 예약 없음)", not fz.drag.active() and "drag" not in fz._jobs)
+    app.set_show_pond(True)
+    settle(root, 0.2)
+    p = fz.pond
+    chk("  다시 꺼내면 마지막으로 놓은 자리 (끄는 중이던 자리는 안 남는다)", p is not None
+        and abs(p.x - at[0]) <= 1 and abs(p.y - at[1]) <= 1, (p and (p.x, p.y), at))
+
+    if not PLAT.NEEDS_HIT_TRACKING:
+        return
+    print("=== 맥: '뗐다' · '움직였다' 를 잃어도 ===")
+    state = {"down": 1, "at": None}
+    real_down = PLAT.mouse_buttons_down
+    PLAT.mouse_buttons_down = lambda: state["down"]
+    fz._pointer = lambda: state["at"]
+    try:
+        at = (p.x, p.y)
+        sx, sy = p.x + 40, p.y + 30
+        state["at"] = (sx, sy)
+        n_cast = app.api.n("cast")
+        ev("<Button-1>", sx, sy)
+        state["at"] = (sx + 150, sy - 60)
+        chk("맥: '움직였다' 를 못 받아도 커서를 물어 따라간다",
+            pump(root, lambda: (p.x, p.y) == (at[0] + 150, at[1] - 60), 2), ((p.x, p.y), at))
+        state["down"] = 0
+        chk("맥: '뗐다' 를 못 받아도 단추가 없으면 놓는다 · 저장 · 안 던진다",
+            pump(root, lambda: not fz.drag.active(), 2) and app.api.n("cast") == n_cast
+            and config.load_settings().get("pondPos") == fz._ratio(p.x, p.y, p.fw, p.fh),
+            (fz.drag.active(), app.api.n("cast") - n_cast))
+        state["down"] = 1
+        sx, sy = p.x + 40, p.y + 30
+        state["at"] = (sx + 1, sy)
+        ev("<Button-1>", sx, sy)
+        settle(root, 0.15)
+        chk("맥: 누르고 있는 동안은 아직 안 던진다", fz.drag.active() and app.api.n("cast") == n_cast)
+        state["down"] = 0
+        chk("  '뗐다' 를 못 받아도 단추가 없으면 그때 던진다", pump(root, lambda: app.api.n("cast") == n_cast + 1, 2)
+            and not fz.drag.active(), app.api.n("cast") - n_cast)
+    finally:
+        PLAT.mouse_buttons_down = real_down
+        del fz._pointer
+    put(app, card("idle"))
+    settle(root, 0.2)
 
 
 # ---------------------------------------------------------------- 앱 이음
@@ -900,6 +1126,19 @@ def settings_part(root, ov, app):
     chk("설정(기본): 열리기 전엔 줄이 없다", "낚시터 보이기" not in labels and "풀숲 띄우기" in labels, labels)
     sw.close()
     fz.open = True
+    was = app.settings.get("pondOut")
+    app.settings["pondOut"] = None               # 열렸지만 이 PC 에서 아직 낡은낚싯대를 안 썼다
+    sw = ST.SettingsWindow(app)
+    settle(root)
+    labels = [w.cget("text") for w in walk(sw.win) if isinstance(w, tk.Checkbutton)]
+    chk("설정(기본): 열렸어도 도구를 안 썼으면 줄이 없다 (트레이도)", "낚시터 보이기" not in labels
+        and TR.pond_items(tray, app) == [], labels)
+    sw.close()
+    dw = DPS.SettingsWindow(app)
+    settle(root)
+    chk("설정(DP): 도구를 안 썼으면 줄이 없다", "낚시터 보이기" not in [r["label"] for r in dw.rows])
+    dw.close()
+    app.settings["pondOut"] = was
     items = TR.pond_items(tray, app)
     chk("트레이 '바탕화면': 열리면 '낚시터 보이기' (켜짐 표시)", len(items) == 1 and items[0].text == "낚시터 보이기"
         and items[0].checked() is True)
@@ -916,11 +1155,16 @@ def settings_part(root, ov, app):
     items[0].action()
     settle(root)
     chk("트레이에서 끄면 연못이 걷히고 저장 · 설정 창 표시도 맞춘다", fz.pond is None
-        and config.load_settings()["showPond"] is False and sw.pond.get() is False)
+        and config.load_settings()["pondOut"] is False and sw.pond.get() is False)
     sw.pond.set(True)
     sw._toggle_pond("showPond", sw.pond)
     settle(root)
-    chk("설정 창에서 켜면 바로 뜬다", fz.pond is not None and config.load_settings()["showPond"] is True)
+    chk("설정 창에서 켜면 바로 뜬다", fz.pond is not None and config.load_settings()["pondOut"] is True)
+    said = use_rod(root, app)
+    chk("  낡은낚싯대로 넣어 두면 열린 설정 창 표시 · 트레이도 꺼짐", fz.pond is None and said == FI.TOOL_IN
+        and sw.pond.get() is False and TR.pond_items(tray, app)[0].checked() is False)
+    use_rod(root, app)
+    chk("  다시 꺼내면 켜짐", fz.pond is not None and sw.pond.get() is True)
     sw.close()
     app.settings_win = None
     dw = DPS.SettingsWindow(app)
@@ -1024,6 +1268,7 @@ def main():
         blocked_part(root, ov, app)
         menu_part(root, ov, app)
         move_part(root, ov, app)
+        drag_part(root, ov, app)
         settings_part(root, ov, app)
         wiring_part()
         avoid_part(root, ov, app)

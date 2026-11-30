@@ -6034,6 +6034,22 @@
    "sell": 3000,
    "weight": 45
   },
+  "OLDROD": {
+   "buyable": false,
+   "cat": "misc",
+   "cost": 0,
+   "custom": true,
+   "desc": "낡고 조잡한 낚싯대. 가방에서 쓰면 바탕화면에 작은 연못(낚시터)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다. 써도 없어지지 않는다.",
+   "effect": {
+    "kind": "place",
+    "place": "pond"
+   },
+   "en": "Old Rod",
+   "id": "OLDROD",
+   "ident": "old-rod",
+   "kr": "낡은낚싯대",
+   "sell": 0
+  },
   "ORANBERRY": {
    "cat": "held",
    "chance": 0.010217,
@@ -8065,6 +8081,22 @@
    "rarity": "uncommon",
    "sell": 1500,
    "weight": 45
+  },
+  "SPRAYDUCK": {
+   "buyable": false,
+   "cat": "misc",
+   "cost": 0,
+   "custom": true,
+   "desc": "물을 주는 도구. 가방에서 쓰면 바탕화면에 열매 화단(텃밭)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다. 써도 없어지지 않는다.",
+   "effect": {
+    "kind": "place",
+    "place": "garden"
+   },
+   "en": "Sprayduck",
+   "id": "SPRAYDUCK",
+   "ident": "sprayduck",
+   "kr": "고라파덕물뿌리개",
+   "sell": 0
   },
   "STARAPTITE": {
    "cat": "megastone",

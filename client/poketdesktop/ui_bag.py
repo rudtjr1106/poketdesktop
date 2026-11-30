@@ -71,10 +71,11 @@ CAT_COLOR = {"megastone": "#a98bff", "zcrystal": "#ffd23c", "form": "#5fd3c6", "
 # "tmticket" (1.13.1) 은 랭크 시즌 보상인 기술머신 뽑기권 - 타입 확정은 쓰기 전에 타입을 묻는다.
 # "deco" (버전 2) 는 꾸미기 - /api/deco/equip 으로 씌우고 뺀다. "decopick" 은 참가 묶음 선택권 (묶음을 고른다).
 # "lure" · "burn" (2.1.1) 은 타입 스프레이 · 버닝 부스터 (풀숲), "rename" 은 닉네임 변경권.
+# "place" (시즌 7) 는 바탕화면 도구 - 낡은낚싯대(연못) · 고라파덕물뿌리개(화단)를 꺼내고 넣는다 (place_tool).
 USABLE = ("ev", "iv", "level", "stone", "noevolve", "held", "shiny", "ticket", "form", "tmticket", "deco", "decopick",
-          "lure", "burn", "rename", "arche")       # 테라피스는 2.5.1 부터 지니는 도구 ("held") - 따로 쓰는 길이 없다
+          "lure", "burn", "rename", "arche", "place")   # 테라피스는 2.5.1 부터 지니는 도구 ("held") - 따로 쓰는 길이 없다
 # **대상 포켓몬이 없는 도구.** 고를 것이 없으니 목록을 띄우지 않고 바로 쓴다.
-NO_TARGET = ("ticket", "tmticket", "decopick", "lure", "burn", "rename", "arche")
+NO_TARGET = ("ticket", "tmticket", "decopick", "lure", "burn", "rename", "arche", "place")
 # **되돌릴 수 없는 도구** (은색 · 금색병뚜껑, 이로치사탕). 앞 도구에서 골라져 있던 포켓몬을 이어받지 않고, 저절로
 # 고르지도 않는다 - 이 도구를 고른 뒤 사용자가 직접 누른 포켓몬에게만 쓴다. 쓰기 전에 대상 이름을 적어 한 번 묻는다.
 # (게시판 #704: 가방을 열면 맨 앞 가디안나이트와 함께 가디안이 골라지고, 금색병뚜껑으로 바꿔도 그대로 남아 가디안에게 갔다)
@@ -134,6 +135,21 @@ def use_item(api, item_id, pid, stat, hour, form="", tm_type="", name=""):
     if name:
         body["name"] = name
     return api._call("POST", "/api/bag/use", body)
+
+
+def place_tool(app, place):
+    """바탕화면 도구를 썼다 (서버가 받았다) - 'pond' 면 연못, 'garden' 이면 화단을 꺼내거나 넣어 둔다
+    (fishing · garden 의 use_tool). 가방에 띄울 글 (모르는 것 · 앱에 그 기능이 없으면 None - 서버 글을 그대로 쓴다)."""
+    name = {"pond": "fishing", "garden": "garden"}.get(place)
+    ctl = getattr(app, name, None) if name else None
+    fn = getattr(ctl, "use_tool", None)
+    if not callable(fn):
+        return None
+    try:
+        return fn()
+    except Exception as e:                                  # noqa: BLE001
+        config.log("바탕화면 도구 실패 (%s): %r" % (place, e))
+        return None
 
 
 def form_targets(item, mon):
@@ -291,6 +307,9 @@ def item_desc(item):
         return out
     if kind == "rename":
         return RENAME_TEXT + "\n\n" + RENAME_NOTE
+    if kind == "place":
+        # 바탕화면 도구 (시즌 7): 쓰면 연못 · 화단을 꺼내고, 다시 쓰면 넣어 둔다 (place_tool). 없어지지 않는다.
+        return item.get("desc") or "바탕화면에 꺼내 두는 도구다. 다시 쓰면 넣어 둔다."
     if kind == "arche":
         # 아르케의 여섯 봉인 (2.4.0): 설명은 서버가 비공개 일지에서 채운다 (desc). '쓰기' 는 쓴 시각을 남길 뿐이다.
         return (item.get("desc") or "고대 아르케 왕국의 유물이다.") + "\n\n아르케의 발굴품. 쓰면 무언가에 쓰일지도 모른다."
@@ -2028,6 +2047,11 @@ class BagWindow(object):
                 wild = getattr(self.app, "wild", None)
                 if wild is not None:
                     wild.check()
+            if not err and kind == "place":
+                # 바탕화면 도구: 서버는 시즌만 봤다 - 꺼내고 넣는 것은 여기서 (가방을 닫았어도). 글은 바뀐 뒤의 것으로
+                said = place_tool(self.app, (r or {}).get("place") or eff.get("place"))
+                if said:
+                    r = dict(r or {}, message=said)
             if not self.alive:
                 return
             if err:

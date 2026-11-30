@@ -361,6 +361,76 @@ def _now_iso():
         microsecond=0).isoformat()
 
 
+# ---------------------------------------------------------------- 바탕화면 도구 (시즌 7)
+# 연못(낚시) · 화단(열매 텃밭)은 이 도구를 가방에서 써야 바탕화면에 나온다 (11/30 사용자 요청 - 시즌이 열리자마자 저절로
+# 뜨면 이질감이 든다). 꺼내고 넣는 것은 앱이 한다 (이 PC 의 바탕화면 · 자리 - item_routes._use_place 는 시즌만 본다).
+#
+# 계정마다 **평생 한 번** 선물함(gift)으로 준다 - 낚시 · 텃밭 카드를 읽을 때(/api/me · GET /api/fish · /api/garden) 그
+# 기능이 열려 있으면. 받았다는 표시는 user_reward 의 kind 'tool' 줄이다 (칭호 · 명패 목록은 kind 로 걸러서 이 줄을 안
+# 본다 - season.owned · achievements). 그 줄을 먼저 넣고(ON CONFLICT DO NOTHING) 들어갔을 때만 선물을 넣는다: 두 요청이
+# 겹쳐도 한 번, 나중에 도구가 없어져도(운영자가 지움 · 무슨 일이 있어도) 다시 주지 않는다. 선물을 못 넣었으면 표시를
+# 지워 다음 카드 때 다시 본다 (아예 못 받으면 연못을 영영 못 꺼낸다).
+DESK_TOOLS = (("OLDROD", "fishing"), ("SPRAYDUCK", "garden"))     # (도구, 그것을 여는 모듈)
+TOOL_KIND = "tool"
+TOOL_PLACE = {"OLDROD": "작은 연못", "SPRAYDUCK": "열매 화단"}     # 받침이 있다 - 아래 글이 '이' 를 붙인다
+_tools_seen = set()            # (uid, 도구) - 줬다는 것을 이 프로세스가 확인했다. /api/me(90초)마다 DB 를 묻지 않게
+
+
+def _tool_open(mod):
+    if mod == "fishing":
+        from . import fishing as m
+    else:
+        from . import garden as m
+    return m.is_open()
+
+
+def tool_gift_text(ids):
+    """선물 알림의 (제목, 메시지) - 이번에 같이 넣는 도구들 (첫 선물의 글이 창에 뜬다 - ui_bag.gift_notes)."""
+    ids = [i for i in ids if i in TOOL_PLACE]
+    names = [name_of(i) for i in ids]
+    if len(ids) >= 2:
+        title = "낚시터 · 텃밭 도구가 왔습니다"
+        body = "가방(기타)의 %s를 쓰면 바탕화면에 %s이, %s를 쓰면 %s이 나옵니다." % (
+            names[0], TOOL_PLACE[ids[0]], names[1], TOOL_PLACE[ids[1]])
+    else:
+        title = "%s 도구가 왔습니다" % ("낚시터" if ids and ids[0] == "OLDROD" else "텃밭")
+        body = "가방(기타)의 %s를 쓰면 바탕화면에 %s이 나옵니다." % (names[0], TOOL_PLACE[ids[0]]) if ids else ""
+    return title, body + " 한 번 더 쓰면 넣어 두고, 끌어서 옮길 수 있습니다."
+
+
+def give_desk_tools(uid, now=None):
+    """열린 기능의 바탕화면 도구를 아직 안 줬으면 선물함에 넣는다 (계정마다 한 번). 새로 넣은 도구 id 목록.
+
+    카드가 부른다 (fishing.card · garden.card) - /api/me 는 선물을 카드보다 먼저 받으므로(gift_claim) 다음 동기화에 뜬다."""
+    want = [iid for iid, mod in DESK_TOOLS if (uid, iid) not in _tools_seen and get(iid) and _tool_open(mod)]
+    if not want:
+        return []
+    now = now or _now_iso()
+    new = []
+    for iid in want:
+        # 읽기를 먼저 - 이미 준 사람(거의 모두)에게는 쓰기 잠금을 잡지 않는다 (arche.give_gift 와 같다)
+        if db.q1("SELECT 1 FROM user_reward WHERE user_id=? AND kind=? AND rid=?", (uid, TOOL_KIND, iid)) is None:
+            cur = db.run("INSERT INTO user_reward (user_id, kind, rid, season, got_at) VALUES (?,?,?,0,?)"
+                         " ON CONFLICT(user_id, kind, rid) DO NOTHING", (uid, TOOL_KIND, iid, now))
+            if getattr(cur, "rowcount", 1) > 0:
+                new.append(iid)
+                continue
+        _tools_seen.add((uid, iid))         # 이미 줬다 (다른 요청이 방금 줬어도)
+    if not new:
+        return []
+    title, msg = tool_gift_text(new)
+    for k, iid in enumerate(new):
+        try:
+            db.run("INSERT INTO gift (user_id, kind, item_id, count, title, message, created_at)"
+                   " VALUES (?,?,?,?,?,?,?)", (uid, "item", iid, 1, title, msg, now))
+        except Exception:
+            for back in new[k:]:            # 이것과 아직 못 넣은 것의 표시를 지운다 (다음 카드에서 다시)
+                db.run("DELETE FROM user_reward WHERE user_id=? AND kind=? AND rid=?", (uid, TOOL_KIND, back))
+            raise
+        _tools_seen.add((uid, iid))
+    return new
+
+
 def mark_seen(uid, species, caught, now):
     db.run("INSERT INTO seen (user_id, species, caught, first_at) VALUES (?,?,?,?)"
            " ON CONFLICT(user_id, species) DO UPDATE SET caught = MAX(caught, ?)",

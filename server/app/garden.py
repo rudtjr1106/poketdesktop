@@ -152,9 +152,16 @@ def _card(st, now):
 
 
 def card(uid, now=None):
-    """텃밭 카드 (GET /api/garden · /api/me 의 garden). 열리기 전이면 None - 앱은 화단을 안 띄운다."""
+    """텃밭 카드 (GET /api/garden · /api/me 의 garden). 열리기 전이면 None - 앱은 화단을 안 띄운다.
+
+    열렸으면 화단을 꺼낼 고라파덕물뿌리개(와 낚싯대)를 아직 안 줬을 때 선물함에 넣는다 - 계정마다 한 번
+    (items.give_desk_tools). 앱은 그 도구를 가방에서 써야 화단을 띄운다. 거기서 터져도 카드는 준다."""
     if not is_open():
         return None
+    try:
+        items.give_desk_tools(uid)
+    except Exception as e:                                  # noqa: BLE001
+        print("[garden] 도구 선물 실패 %s: %r" % (uid, e))
     now = now or _now()
     return _card(_load(uid, now), now)
 

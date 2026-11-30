@@ -8,7 +8,9 @@
 API 계약(design-notes/2026-11-26-garden-plan.md 'API 계약') 모양의 카드 · 응답을 준다. 단계 · 남은 초 · 물 · 천장은
 서버가 셈하므로 여기서는 '카드대로 그리는가 · 눌렀을 때 무엇을 부르는가' 만 본다. (Task 2 Step 1 의 열여섯 가지)
 
-  1. 카드가 열리면 화단 하나가 연못 '기본' 자리 + 연못 너비 + 64px 에, 바닥에 맞춰. 연못을 옮기거나 숨겨도 그 자리
+  1. 카드가 열려도 가방의 고라파덕물뿌리개를 쓰기 전에는 화단이 없다 (옛 showGarden True 가 있어도 - 11/30 요청).
+     쓰면 화단 하나가 연못 '기본' 자리 + 연못 너비 + 64px 에, 바닥에 맞춰. 다시 쓰면 넣어 둔다. 연못을 옮기거나 숨겨도
+     그 자리. 누른 채 끌면 옮겨지고(gardenPos) 안 끌고 떼면 그 화분을 누른 것 (맥 길: 단추 · 커서를 묻는다)
   2. 영역이 좁으면(200x150) 연못 위 줄
   3. 빈 화분 → 심을 열매 메뉴 (4/8/16시간 머리줄 · 묶음마다 5줄 · 많은 순 · 미끼 표시) → garden_plant
   4. 자라는 화분 → garden_water 한 번 (물뿌리개)       5. 익은 화분 → garden_harvest(True) → '+4 오랭열매 · 다시 심음'
@@ -18,7 +20,7 @@ API 계약(design-notes/2026-11-26-garden-plan.md 'API 계약') 모양의 카드
  11. 먹이 응답에 evolve 가 있으면 진화 연출 (가방의 진화 도구와 같은 길 - app.show_evolutions)
  12. show_friend(view) → 내 화단 숨고 친구 화단 흐리게, 누르면 visit_water; None → 내 화단
  13. play_water · spot                                14. 풀숲 · 알이 연못과 화단을 둘 다 피한다
- 15. 설정 · 트레이 '텃밭 보이기' · 처음 값이 showPond 를 따름 · 안내 셋 순서
+ 15. 설정 · 트레이 '텃밭 보이기' (물뿌리개를 한 번 쓴 뒤에만) · 안내 셋 순서
  16. 정리 뒤 남는 창 · after 없음, 그리는 중 예외 없음
 """
 import os
@@ -157,6 +159,16 @@ class FakeApi(object):
         self.garden_reply = None     # GET /api/garden 이 이것을 답한다 (None 이면 지금 카드) - 동작 전 줄을 읽은 서버
         self.garden_delay = 0.0      # GET 이 답하기까지 (그사이 거두기 · 먹이 답이 먼저 온다)
         self.harvest_delay = 0.0
+        self.use_err = None          # 다음 가방 쓰기 한 번이 낼 오류 (400 - 시즌이 안 열림)
+
+    def use_item(self, item_id, pid=0, stat="", hour=-1, form="", tm_type="", name=""):
+        """POST /api/bag/use - 바탕화면 도구는 시즌만 보고 place 를 돌려준다 (item_routes._use_place)."""
+        self.calls.append(("use", item_id))
+        if self.use_err is not None:
+            e, self.use_err = self.use_err, None
+            raise e
+        place = {"OLDROD": "pond", "SPRAYDUCK": "garden"}[item_id]
+        return {"ok": True, "keep": True, "place": place, "message": "꺼내 들었다.", "bag": {item_id: 1}, "money": 0}
 
     def _maybe_err(self):
         if self.err is not None:
@@ -377,8 +389,44 @@ def put(app, c):
 
 
 def press(root, p, slot):
+    """그 화분을 누르고 뗀다 (끌지 않음). 내 화단은 뗄 때, 친구 화단은 누를 때 받는다 (garden.on_down)."""
     p.label.event_generate("<Button-1>", x=ART.pot_x(slot), y=ART.SOIL_Y * ART.SCALE)
+    p.label.event_generate("<ButtonRelease-1>", x=ART.pot_x(slot), y=ART.SOIL_Y * ART.SCALE)
     settle(root, 0.05)
+
+
+DUCK = {"id": "SPRAYDUCK", "kr": "고라파덕물뿌리개", "cat": "misc", "effect": {"kind": "place", "place": "garden"},
+        "desc": "물을 주는 도구. 가방에서 쓰면 바탕화면에 열매 화단(텃밭)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다."}
+
+
+class BagStub(object):
+    """가방 창의 '쓰기' (ui_bag.BagWindow._use_no_target) 를 창 없이 부르는 껍데기."""
+
+    def __init__(self, app):
+        self.app, self.root, self.alive = app, app.root, True
+        self._pending = None
+        self.reloads = 0
+        self.said = []
+        self.use_btn = type("B", (), {"configure": lambda s, **k: None})()
+
+    def say(self, text, color=None, fg=None):
+        self.said.append(text)
+
+    def reload(self, quiet=False):
+        self.reloads += 1
+
+    def _refresh_button(self):
+        pass
+
+
+def use_duck(root, app):
+    """가방에서 고라파덕물뿌리개를 쓴다 (서버 답 → place_tool → garden.use_tool). 가방이 띄울 글."""
+    from poketdesktop import ui_bag as BAG
+    bag = BagStub(app)
+    BAG.BagWindow._use_no_target(bag, DUCK)
+    pump(root, lambda: bag._pending is not None or len(bag.said) > 1, 3)
+    settle(root, 0.1)
+    return bag._pending[0] if bag._pending else (bag.said[-1] if bag.said else None)
 
 
 class Spy(object):
@@ -475,21 +523,39 @@ def art_part():
 # ---------------------------------------------------------------- 1. 자리
 def place_part(root, ov, app):
     print("=== 1. 화단이 뜬다 · 자리 ===")
+    from poketdesktop import tray as TR
     gd = app.garden
     s = app.settings
-    s["showPond"], s["showGarden"], s["pondHints"] = False, None, 2
-    gd.note(gcard())
-    settle(root)
-    chk("낚시터를 끈 사람은 처음에 텃밭도 꺼진 채 (showGarden 이 showPond 를 따른다)",
-        gd.planter is None and s["showGarden"] is False, s["showGarden"])
-    s["showPond"], s["showGarden"] = None, None
+    tray = type("T", (), {"call": lambda self, fn, *a: fn(*a)})()
+    s["showPond"], s["showGarden"], s["pondHints"] = True, True, 2     # 시험판에서 굳은 옛 값 - 이것으로는 안 뜬다
     s["showGrass"] = True
     gd.note(gcard())
-    settle(root)
+    settle(root, 0.3)
+    chk("시즌이 열려도(카드 open) 물뿌리개를 안 썼으면 화단이 없다 (옛 showGarden True 가 있어도)",
+        gd.open and gd.planter is None and gd.rect() is None, (gd.open, gd.planter))
+    chk("  트레이에 '텃밭 보이기' 가 아직 없다 · 값을 굳혀 두지 않는다", TR.garden_items(tray, app) == []
+        and s.get("gardenOut") is None and config.load_settings().get("gardenOut") is None)
+    chk("config.show_garden 은 gardenOut 만 본다 (낚시터 · 옛 열쇠를 안 따른다)",
+        config.show_garden({"showGarden": True, "showPond": True, "pondOut": True}) is False
+        and config.show_garden({"gardenOut": True, "pondOut": False}) is True
+        and not config.garden_used({"showGarden": True}) and config.garden_used({"gardenOut": False}))
+    app.api.use_err = Err(400, "열매 텃밭은 시즌 7에 열립니다.")
+    said = use_duck(root, app)
+    chk("서버가 거절하면 그 글 · 화단은 그대로 없다", said == "열매 텃밭은 시즌 7에 열립니다." and gd.planter is None
+        and s.get("gardenOut") is None, said)
+    said = use_duck(root, app)
+    chk("고라파덕물뿌리개를 쓰면 화단이 뜬다 · 가방 글", gd.planter is not None and said == GD.TOOL_OUT
+        and ("use", "SPRAYDUCK") in app.api.calls, said)
+    chk("  꺼냈다고 저장 (gardenOut True) · 트레이 줄이 생긴다 (켜짐)", config.load_settings().get("gardenOut") is True
+        and len(TR.garden_items(tray, app)) == 1 and TR.garden_items(tray, app)[0].checked() is True)
+    chk("  연못은 따로다 (낡은낚싯대를 안 썼으면 연못은 없다)", app.fishing.pond is None)
+    said = use_duck(root, app)
+    chk("다시 쓰면 넣어 둔다 (화분은 그대로 자란다는 글)", gd.planter is None and said == GD.TOOL_IN
+        and config.load_settings().get("gardenOut") is False, said)
+    said = use_duck(root, app)
     p = gd.planter
-    chk("낚시터를 켠 사람(풀숲 켬 → 낚시터 켬)은 화단이 뜬다 · 그 값으로 굳힌다",
-        p is not None and s["showGarden"] is True and config.load_settings().get("showGarden") is True,
-        s.get("showGarden"))
+    chk("또 쓰면 다시 꺼낸다", p is not None and said == GD.TOOL_OUT, said)
+    s["pondOut"] = True                           # 낡은낚싯대도 썼다 (연못 자리와 견준다)
     app.fishing.note(fcard())
     settle(root)
     pw, ph = FART.size()
@@ -847,11 +913,117 @@ def menu_part(root, ov, app):
     win = p.win
     gd.hide_garden()
     settle(root)
-    chk("숨기면 창이 없다 · 설정에 저장 (showGarden False)", gd.planter is None and not win.winfo_exists()
-        and config.load_settings().get("showGarden") is False)
+    chk("숨기면 창이 없다 · 설정에 저장 (gardenOut False - 넣어 둠)", gd.planter is None and not win.winfo_exists()
+        and config.load_settings().get("gardenOut") is False)
     app.set_show_garden(True)
     settle(root)
     chk("다시 켜면 돌아온다", gd.planter is not None)
+
+
+# ---------------------------------------------------------------- 끌어서 옮기기
+def drag_part(root, ov, app):
+    """포켓몬처럼 누른 채 끌어 옮긴다 (11/30 사용자 요청). 사이에 이벤트 고리를 안 돌린다 - 맥의 단추 묻기가 끼지 않게."""
+    print("=== 끌어서 옮기기 (포켓몬처럼) ===")
+    gd = app.garden
+    c = gcard([growing(0, stage=1, wet=0, needs=True), pot(1), growing(2, "LUMBERRY", stage=2, wet=0, needs=True)])
+    put(app, c)
+    app.api.water_r = {"watered": 2, "card": c}
+    app.settings["gardenPos"] = None
+    gd.reposition()
+    settle(root, 0.2)
+    p = gd.planter
+    x0, y0 = p.x, p.y
+
+    def ev(kind, rx, ry):
+        p.label.event_generate(kind, x=int(rx - p.x), y=int(ry - p.y), rootx=int(rx), rooty=int(ry), when="now")
+
+    chk("화단 창이 누름 · 끌기 · 뗌을 받는다", all(s in p.label.bind() for s in
+                                         ("<Button-1>", "<B1-Motion>", "<ButtonRelease-1>")), p.label.bind())
+    sx, sy = p.x + ART.pot_x(0), p.y + ART.SOIL_Y * ART.SCALE
+    n_water, n_bag = app.api.n("water"), app.api.n("bag")
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 4, sy - 3)
+    chk("문턱(5px) 안에서는 안 움직인다", (p.x, p.y) == (x0, y0) and not gd.drag.moved, (p.x, p.y))
+    ev("<B1-Motion>", sx - 200, sy - 120)
+    chk("넘으면 화단이 커서를 따라간다 (잡은 자리 그대로)", (p.x, p.y) == (x0 - 200, y0 - 120), ((p.x, p.y), (x0, y0)))
+    ev("<ButtonRelease-1>", sx - 200, sy - 120)
+    settle(root, 0.3)
+    chk("놓아도 물 · 심기를 안 한다", app.api.n("water") == n_water and app.api.n("bag") == n_bag,
+        (app.api.n("water") - n_water, app.api.n("bag") - n_bag))
+    pos = config.load_settings().get("gardenPos")
+    chk("놓은 자리를 영역 안 비율로 저장 (gardenPos - 메뉴 옮기기와 같은 칸)", pos == gd._ratio(p.x, p.y, p.fw, p.fh), pos)
+    chk("  창도 그 자리", pump(root, lambda: abs(p.win.winfo_x() - p.x) <= 1 and abs(p.win.winfo_y() - p.y) <= 1),
+        (p.win.winfo_x(), p.win.winfo_y(), p.x, p.y))
+    at = (p.x, p.y)
+    settle(root, 1.3)
+    chk("  제자리로 튕겨 가지 않는다", (p.x, p.y) == at, ((p.x, p.y), at))
+
+    sx, sy = p.x + ART.pot_x(2), p.y + ART.SOIL_Y * ART.SCALE
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 2, sy + 2)
+    ev("<ButtonRelease-1>", sx + 2, sy + 2)
+    chk("손이 조금 떨려도(문턱 안) 떼면 누른 그 화분에 물 · 안 움직인다",
+        pump(root, lambda: app.api.n("water") == n_water + 1) and (p.x, p.y) == at, app.api.calls[-2:])
+    pump(root, lambda: gd._req is None and p.look[1] == "idle", 4)
+    with Spy() as spy:
+        sx = p.x + ART.pot_x(1)
+        ev("<Button-1>", sx, sy)
+        ev("<ButtonRelease-1>", sx, sy)
+        chk("빈 화분은 뗄 때 심을 열매 메뉴", pump(root, lambda: len(spy.opened) == 1, 3), app.api.calls[-2:])
+        U.close_all()
+        settle(root)
+
+    use_duck(root, app)
+    use_duck(root, app)
+    p = gd.planter
+    chk("넣었다 다시 꺼내면 마지막에 끌어 둔 자리", p is not None and abs(p.x - at[0]) <= 1 and abs(p.y - at[1]) <= 1,
+        (p and (p.x, p.y), at))
+    sx, sy = p.x + 30, p.y + 20
+    ev("<Button-1>", sx, sy)
+    ev("<B1-Motion>", sx + 40, sy)
+    app.set_show_garden(False)
+    chk("잡은 채 숨기면 놓는다 (남는 예약 없음)", not gd.drag.active() and "drag" not in gd._jobs)
+    app.set_show_garden(True)
+    settle(root, 0.2)
+    p = gd.planter
+
+    if PLAT.NEEDS_HIT_TRACKING:
+        print("=== 맥: '뗐다' · '움직였다' 를 잃어도 ===")
+        state = {"down": 1, "at": None}
+        real_down = PLAT.mouse_buttons_down
+        PLAT.mouse_buttons_down = lambda: state["down"]
+        gd._pointer = lambda: state["at"]
+        try:
+            at = (p.x, p.y)
+            sx, sy = p.x + ART.pot_x(0), p.y + ART.SOIL_Y * ART.SCALE
+            state["at"] = (sx, sy)
+            n_water = app.api.n("water")
+            ev("<Button-1>", sx, sy)
+            state["at"] = (sx + 90, sy - 40)
+            chk("맥: '움직였다' 를 못 받아도 커서를 물어 따라간다",
+                pump(root, lambda: (p.x, p.y) == (at[0] + 90, at[1] - 40), 2), ((p.x, p.y), at))
+            state["down"] = 0
+            chk("맥: '뗐다' 를 못 받아도 단추가 없으면 놓는다 · 저장 · 물 안 줌",
+                pump(root, lambda: not gd.drag.active(), 2) and app.api.n("water") == n_water
+                and config.load_settings().get("gardenPos") == gd._ratio(p.x, p.y, p.fw, p.fh),
+                (gd.drag.active(), app.api.n("water") - n_water))
+            state["down"] = 1
+            sx, sy = p.x + ART.pot_x(0), p.y + ART.SOIL_Y * ART.SCALE
+            state["at"] = (sx, sy)
+            ev("<Button-1>", sx, sy)
+            settle(root, 0.15)
+            chk("맥: 누르고 있는 동안은 아직 물을 안 준다", gd.drag.active() and app.api.n("water") == n_water)
+            state["down"] = 0
+            chk("  '뗐다' 를 못 받아도 단추가 없으면 그 화분에 물", pump(root, lambda: app.api.n("water") == n_water + 1, 2)
+                and not gd.drag.active(), app.api.n("water") - n_water)
+        finally:
+            PLAT.mouse_buttons_down = real_down
+            del gd._pointer
+        pump(root, lambda: p.look[1] == "idle", 4)
+    app.api.water_r = None
+    app.settings["gardenPos"] = None
+    gd.reposition()
+    settle(root, 0.2)
 
 
 # ---------------------------------------------------------------- 10~11. 먹이
@@ -1036,6 +1208,13 @@ def friend_part(root, ov, app):
     settle(root, 0.2)
     chk("이미 받았으면(why done) 서버를 안 부르고 그 까닭", app.api.n("visit_water") == n + 1
         and app.said("오늘은 이미 물을 받았어요"), app.api.n("visit_water") - n)
+    at = (p.x, p.y)
+    p.label.event_generate("<Button-1>", x=30, y=20, rootx=p.x + 30, rooty=p.y + 20, when="now")
+    p.label.event_generate("<B1-Motion>", x=130, y=20, rootx=p.x + 130, rooty=p.y + 20, when="now")
+    p.label.event_generate("<ButtonRelease-1>", x=130, y=20, rootx=p.x + 130, rooty=p.y + 20, when="now")
+    settle(root, 0.1)
+    chk("  친구 화단은 끌어도 안 옮겨진다 (누르는 순간 받는다)", (p.x, p.y) == at and not gd.drag.active(),
+        ((p.x, p.y), at))
     chk("  마우스 올림도 그 까닭", gd.tip_text(1) == "오늘은 이미 물을 받았어요", gd.tip_text(1))
 
     print("=== 친구 화단 오른쪽 클릭: 손님 펫 메뉴와 같은 글 (검토 14 · 3 · 15) ===")
@@ -1152,6 +1331,15 @@ def settings_part(root, ov, app):
     chk("설정(기본): 열리기 전엔 줄이 없다", "텃밭 보이기" not in labels, labels)
     sw.close()
     gd.open = True
+    was = app.settings.get("gardenOut")
+    app.settings["gardenOut"] = None             # 열렸지만 이 PC 에서 아직 물뿌리개를 안 썼다
+    sw = ST.SettingsWindow(app)
+    settle(root)
+    labels = [w.cget("text") for w in walk(sw.win) if isinstance(w, tk.Checkbutton)]
+    chk("설정(기본) · 트레이: 열렸어도 물뿌리개를 안 썼으면 줄이 없다", "텃밭 보이기" not in labels
+        and TR.garden_items(tray, app) == [], labels)
+    sw.close()
+    app.settings["gardenOut"] = was
     items = TR.garden_items(tray, app)
     chk("트레이: 열리면 '텃밭 보이기' (켜짐 표시)", len(items) == 1 and items[0].text == "텃밭 보이기"
         and items[0].checked() is True)
@@ -1169,11 +1357,16 @@ def settings_part(root, ov, app):
     items[0].action()
     settle(root)
     chk("트레이에서 끄면 화단이 걷히고 저장 · 설정 창 표시도 맞춘다", gd.planter is None
-        and config.load_settings()["showGarden"] is False and sw.garden.get() is False)
+        and config.load_settings()["gardenOut"] is False and sw.garden.get() is False)
     sw.garden.set(True)
     sw._toggle_garden("showGarden", sw.garden)
     settle(root)
-    chk("설정 창에서 켜면 바로 뜬다", gd.planter is not None and config.load_settings()["showGarden"] is True)
+    chk("설정 창에서 켜면 바로 뜬다", gd.planter is not None and config.load_settings()["gardenOut"] is True)
+    said = use_duck(root, app)
+    chk("  물뿌리개로 넣어 두면 열린 설정 창 표시도 꺼짐", gd.planter is None and said == GD.TOOL_IN
+        and sw.garden.get() is False)
+    use_duck(root, app)
+    chk("  다시 꺼내면 켜짐", gd.planter is not None and sw.garden.get() is True)
     sw.close()
     app.settings_win = None
     dw = DPS.SettingsWindow(app)
@@ -1190,17 +1383,14 @@ def settings_part(root, ov, app):
     chk("  DP 에서 다시 켜면 뜬다", gd.planter is not None and row["get"]() is True)
     dw.close()
     settle(root)
-    chk("기본값으로 되돌리기에도 안내 단계(gardenHints)는 남긴다",
-        '"lastBait", "pondHints", "gardenHints"' in open(ST.__file__, encoding="utf-8").read())
+    stsrc = open(ST.__file__, encoding="utf-8").read()
+    chk("기본값으로 되돌리기에도 안내 단계(gardenHints) · 꺼내 둔 것(pondOut · gardenOut)은 남긴다",
+        '"lastBait", "pondHints", "gardenHints"' in stsrc and '"pondOut", "gardenOut",' in stsrc)
 
     print("=== 처음 값 · 안내 셋 ===")
-    chk("config.show_garden: 안 정했으면 낚시터 보이기를 따른다",
-        config.show_garden({"showGarden": None, "showPond": False}) is False
-        and config.show_garden({"showGarden": None, "showPond": None, "showGrass": True}) is True
-        and config.show_garden({"showGarden": True, "showPond": False}) is True)
-    chk("기본 설정에 showGarden None · gardenPos None · gardenHints 0",
-        config.DEFAULTS.get("showGarden", 1) is None and config.DEFAULTS.get("gardenPos", 1) is None
-        and config.DEFAULTS.get("gardenHints") == 0)
+    chk("기본 설정에 gardenOut None (안 꺼냄) · gardenPos None · gardenHints 0 · 옛 showGarden 없음",
+        config.DEFAULTS.get("gardenOut", 1) is None and config.DEFAULTS.get("gardenPos", 1) is None
+        and config.DEFAULTS.get("gardenHints") == 0 and "showGarden" not in config.DEFAULTS)
     from poketdesktop.visit import Bubble as VI_Bubble
     s = app.settings
     fz = app.fishing
@@ -1352,6 +1542,7 @@ def main():
         plant_part(root, ov, app)
         look_part(root, ov, app)
         menu_part(root, ov, app)
+        drag_part(root, ov, app)
         feed_part(root, ov, app)
         windows_part(root, ov, app)
         race_part(root, ov, app)

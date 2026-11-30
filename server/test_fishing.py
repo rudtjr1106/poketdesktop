@@ -49,6 +49,7 @@ from fastapi import HTTPException                            # noqa: E402
 from app import battle_routes as BR                          # noqa: E402
 from app import auth, config, db, deps, fishing, items, main, season   # noqa: E402
 from app import fishing_routes as FR                         # noqa: E402
+from app import item_routes as IR                           # noqa: E402
 from app import housekeep, visit                             # noqa: E402
 
 OK = FAIL = 0
@@ -531,6 +532,137 @@ def test_closed_before_season():
             visit.push = real_push
         db.run("DELETE FROM fish_state WHERE user_id=?", (uid,))
         db.run("DELETE FROM wild WHERE user_id=?", (uid,))
+        # 바탕화면 도구 (11/30): 열리기 전에는 주지도 · 쓰지도 않는다
+        items._tools_seen.clear()
+        main._me_data(me_ctx(uid))
+        me = main._me_data(me_ctx(uid))
+        chk("열리기 전: 낡은낚싯대 · 물뿌리개를 안 준다 (선물 · 표시 · 가방 모두 없음)",
+            tool_gifts(uid) == [] and tool_marks(uid) == [] and items.bag_count(uid, "OLDROD") == 0
+            and not any(g.get("item") in ("OLDROD", "SPRAYDUCK") for g in me.get("gifts") or []), tool_gifts(uid))
+        items.bag_add(uid, "OLDROD", 1)                     # (어떻게든) 들고 있어도
+        st = http_status(IR.use, IR.UseIn(item="OLDROD"), ctx(uid))
+        chk("열리기 전: 낡은낚싯대 쓰기는 400 · 가방 그대로", st == 400 and items.bag_count(uid, "OLDROD") == 1, st)
+        items.bag_take(uid, "OLDROD", 1)
+
+
+def tool_gifts(uid):
+    return [r["item_id"] for r in db.q("SELECT item_id FROM gift WHERE user_id=? AND item_id IN ('OLDROD','SPRAYDUCK')"
+                                       " ORDER BY id", (uid,))]
+
+
+def tool_marks(uid):
+    return sorted(r["rid"] for r in db.q("SELECT rid FROM user_reward WHERE user_id=? AND kind='tool'", (uid,)))
+
+
+def test_desk_tools():
+    """연못 · 화단은 가방의 도구를 써야 나온다 (11/30 사용자 요청). 도구는 계정마다 한 번 선물함으로 - 카드를 읽을 때."""
+    print("\n=== 바탕화면 도구 (낡은낚싯대 · 고라파덕물뿌리개) - 계정마다 한 번 ===")
+    cat = items.catalog()
+    rod, duck = cat.get("OLDROD") or {}, cat.get("SPRAYDUCK") or {}
+    chk("items.json: 낡은낚싯대 · 고라파덕물뿌리개 (place pond · garden, 못 팜 · 못 삼 · 상점에서 숨김)",
+        rod.get("kr") == "낡은낚싯대" and rod.get("effect") == {"kind": "place", "place": "pond"}
+        and duck.get("kr") == "고라파덕물뿌리개" and duck.get("effect") == {"kind": "place", "place": "garden"}
+        and all(i.get("sell") == 0 and i.get("buyable") is False and i.get("custom") is True for i in (rod, duck)),
+        (rod, duck))
+    chk("  드랍표에 없다", not any(i in ("OLDROD", "SPRAYDUCK") for i, _w in items.data()["dropTable"]))
+    pub = dict((x["id"], x) for x in items.public_list())
+    chk("  가방 목록(public_list)에 실린다 · 상점 값 없음", pub.get("OLDROD", {}).get("buyable") is False
+        and pub.get("SPRAYDUCK", {}).get("effect", {}).get("kind") == "place")
+    sprite = os.path.join(HERE, "data", "item_sprites")
+    chk("  아이콘 그림이 있다 (item_sprites/OLDROD.png · SPRAYDUCK.png)",
+        os.path.exists(os.path.join(sprite, "OLDROD.png")) and os.path.exists(os.path.join(sprite, "SPRAYDUCK.png")))
+
+    uid = angler()
+    items._tools_seen.clear()
+    chk("카드를 읽기 전에는 아무것도 없다", tool_gifts(uid) == [] and tool_marks(uid) == [])
+    c = fishing.card(uid)
+    chk("카드는 그대로 (open)", isinstance(c, dict) and c.get("open") is True, c)
+    chk("낚시 카드를 읽으면 두 도구가 선물함에 (텃밭도 열렸다)", sorted(tool_gifts(uid)) == ["OLDROD", "SPRAYDUCK"],
+        tool_gifts(uid))
+    chk("  받은 표시 (user_reward kind 'tool')", tool_marks(uid) == ["OLDROD", "SPRAYDUCK"], tool_marks(uid))
+    g = db.q1("SELECT title, message FROM gift WHERE user_id=? AND item_id='OLDROD'", (uid,))
+    chk("  선물 글이 쓰는 법을 알려 준다", g and "낡은낚싯대" in g["message"] and "고라파덕물뿌리개" in g["message"]
+        and "끌어서 옮길" in g["message"], g and dict(g))
+    chk("  칭호 · 명패 목록에는 안 섞인다 (season.owned)", season.owned(uid) == ([], []), season.owned(uid))
+    fishing.card(uid)
+    items._tools_seen.clear()                                 # 서버를 다시 켠 것처럼 (이 프로세스의 기억 없이)
+    fishing.card(uid)
+    from app import garden as GD
+    GD.card(uid)
+    chk("다시 읽어도 · 서버를 다시 켜도 · 텃밭 카드로 읽어도 한 번만", sorted(tool_gifts(uid)) == ["OLDROD", "SPRAYDUCK"],
+        tool_gifts(uid))
+    me = main._me_data(me_ctx(uid))
+    got = sorted(x.get("item") for x in me.get("gifts") or [] if x.get("item") in ("OLDROD", "SPRAYDUCK"))
+    chk("/api/me 가 선물로 준다 (알림 창) · 가방에 하나씩", got == ["OLDROD", "SPRAYDUCK"]
+        and items.bag_count(uid, "OLDROD") == 1 and items.bag_count(uid, "SPRAYDUCK") == 1, got)
+    me = main._me_data(me_ctx(uid))
+    chk("  다음 동기화에는 또 안 준다", not me.get("gifts") and items.bag_count(uid, "OLDROD") == 1, me.get("gifts"))
+    items.bag_take(uid, "OLDROD", 1)
+    items._tools_seen.clear()
+    fishing.card(uid)
+    main._me_data(me_ctx(uid))
+    chk("도구를 잃어도 다시 주지 않는다 (계정마다 평생 한 번)", items.bag_count(uid, "OLDROD") == 0
+        and len(tool_gifts(uid)) == 2, (items.bag_count(uid, "OLDROD"), tool_gifts(uid)))
+    items.bag_add(uid, "OLDROD", 1)
+
+    # 겹친 요청 (이 프로세스의 기억 없이 여덟 갈래) - 그래도 한 번
+    uid2 = angler()
+    items._tools_seen.clear()
+    ths = [threading.Thread(target=fishing.card, args=(uid2,)) for _ in range(8)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    chk("동시에 여덟 번 읽어도 도구마다 선물 하나", sorted(tool_gifts(uid2)) == ["OLDROD", "SPRAYDUCK"], tool_gifts(uid2))
+
+    # 선물을 못 넣었으면 표시를 지워 다음에 다시 (아예 못 받으면 연못을 영영 못 꺼낸다) · 카드는 그대로
+    uid3 = angler()
+    items._tools_seen.clear()
+    real_run = db.run
+
+    def broken(sql, *a, **k):
+        if sql.startswith("INSERT INTO gift"):
+            raise RuntimeError("디스크 가득")
+        return real_run(sql, *a, **k)
+    db.run = broken
+    try:
+        c3 = fishing.card(uid3)
+    finally:
+        db.run = real_run
+    chk("선물 넣기가 터져도 카드는 준다 · 표시는 남기지 않는다", isinstance(c3, dict) and c3.get("open")
+        and tool_marks(uid3) == [] and tool_gifts(uid3) == [], (c3, tool_marks(uid3)))
+    fishing.card(uid3)
+    chk("  다음 카드에서 다시 준다", sorted(tool_gifts(uid3)) == ["OLDROD", "SPRAYDUCK"], tool_gifts(uid3))
+
+    # 쓰기: 대상 없음 · 안 없어짐 · 어느 것인지 (앱이 꺼내고 넣는다)
+    c = ctx(uid)
+    r = IR.use(IR.UseIn(item="OLDROD"), c)
+    chk("낡은낚싯대 쓰기 -> place 'pond' · keep · 가방 그대로", r.get("ok") and r.get("keep") and r.get("place") == "pond"
+        and items.bag_count(uid, "OLDROD") == 1 and "bag" in r, r)
+    r = IR.use(IR.UseIn(item="SPRAYDUCK"), c)
+    chk("고라파덕물뿌리개 쓰기 -> place 'garden' · 가방 그대로", r.get("place") == "garden"
+        and items.bag_count(uid, "SPRAYDUCK") == 1, r)
+    IR.use(IR.UseIn(item="OLDROD"), c)
+    chk("  몇 번을 써도 그대로 (넣었다 꺼냈다)", items.bag_count(uid, "OLDROD") == 1)
+    nobody = angler()
+    chk("없으면 400", http_status(IR.use, IR.UseIn(item="OLDROD"), ctx(nobody)) == 400)
+    chk("못 판다 (400 · 가방 그대로)", http_status(IR.sell, IR.SellIn(item="OLDROD", count=1), c) == 400
+        and items.bag_count(uid, "OLDROD") == 1)
+    from app import garden as GD
+    real = config.GARDEN_FROM
+    config.GARDEN_FROM = season.SEASON + 1
+    try:
+        st = http_status(IR.use, IR.UseIn(item="SPRAYDUCK"), c)
+        uid4 = angler()
+        items._tools_seen.clear()
+        fishing.card(uid4)
+        only = tool_gifts(uid4)
+        g4 = db.q1("SELECT title, message FROM gift WHERE user_id=? AND item_id='OLDROD'", (uid4,))
+    finally:
+        config.GARDEN_FROM = real
+    chk("텃밭이 안 열렸으면 물뿌리개 쓰기는 400", st == 400, st)
+    chk("  낚시만 열렸으면 낡은낚싯대만 준다 (글도 그것만)", only == ["OLDROD"] and g4
+        and "고라파덕" not in g4["message"], (only, g4 and dict(g4)))
 
 
 def test_cast():
@@ -1201,6 +1333,7 @@ def task2():
         test_week_boundary()
         test_settle_once()
         test_push_once()
+        test_desk_tools()
 
 
 def main_():

@@ -288,6 +288,13 @@ def use(body: UseIn, me=Depends(deps.current)):
         out.update(_wallet(uid))
         return out
 
+    # 바탕화면 도구 (시즌 7: 낡은낚싯대 · 고라파덕물뿌리개) - 대상이 없고 없어지지 않는다. 연못 · 화단을 꺼내고 넣는 것은
+    # 앱이 한다 (이 PC 의 바탕화면 · 자리) - 여기서는 그 기능이 열렸나만 보고 어느 것인지(place) 돌려준다
+    if kind == "place":
+        out = _use_place(uid, it, eff)
+        out.update(_wallet(uid))
+        return out
+
     # 풀숲 부스트 · 닉네임 변경권 (2.1.1) - 이것도 대상이 없다
     if kind in ("lure", "burn", "rename"):
         out = {"lure": _use_lure, "burn": _use_burn, "rename": _use_rename}[kind](uid, it, eff, body)
@@ -428,6 +435,22 @@ def tm_left(uid):
 def _left_kr(secs):
     m = int((secs + 59) // 60)
     return ("%d시간 %d분" % (m // 60, m % 60) if m % 60 else "%d시간" % (m // 60)) if m >= 60 else "%d분" % m
+
+
+def _use_place(uid, it, eff):
+    """바탕화면 도구 (시즌 7). place 'pond' 는 낚시, 'garden' 은 열매 텃밭 - 열리기 전이면 400 (그 글).
+    가방에서 빼지 않는다 (keep). 앱이 답의 place 를 보고 연못 · 화단을 꺼내거나 넣고 글을 고친다 (ui_bag)."""
+    place = eff.get("place")
+    if place == "pond":
+        from . import fishing as mod
+    elif place == "garden":
+        from . import garden as mod
+    else:
+        raise HTTPException(400, "%s은(는) 아직 쓸 수 없습니다." % it["kr"])
+    if not mod.is_open():
+        raise HTTPException(400, mod.closed_text())
+    return {"ok": True, "keep": True, "place": place,
+            "message": korean.natural("%s을(를) 꺼내 들었다." % it["kr"])}
 
 
 def _use_lure(uid, it, eff, body):

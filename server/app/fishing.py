@@ -151,8 +151,18 @@ def card(uid, user_row=None, now=None):
     """낚시 카드 (GET /api/fish · /api/me 의 fish). 열리기 전이면 None. user_row 는 볼 목록(볼 수)에 쓴다."""
     if not is_open():
         return None
+    give_tools(uid)
     now = now or _now()
     return _card(uid, _row(uid), now, user_row)
+
+
+def give_tools(uid):
+    """연못을 꺼낼 낡은낚싯대(와 열렸으면 텃밭의 물뿌리개)를 아직 안 줬으면 선물함에 - 계정마다 한 번
+    (items.give_desk_tools). 앱은 그 도구를 가방에서 써야 연못을 띄운다. 여기서 터져도 카드는 준다 (동기화가 안 멈추게)."""
+    try:
+        items.give_desk_tools(uid)
+    except Exception as e:                                  # noqa: BLE001
+        print("[fishing] 도구 선물 실패 %s: %r" % (uid, e))
 
 
 def _card(uid, row, now, user_row=None):

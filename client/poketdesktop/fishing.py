@@ -10,8 +10,13 @@
        연못 옆에 띄우고, 그 뒤로는 풀숲 야생과 똑같다 (배틀 · 볼 · 60초 뒤 도망)
 
 콕콕 · 쭉 · 완벽한 챔질 판정은 **서버가 요청이 닿은 시각으로** 한다. 앱은 카드대로 보여 주기만 한다.
-누름은 **뗄 때가 아니라 누를 때** 받는다 - 맥은 앱이 비활성일 때 '뗐다' 를 잃는다 (app._unstick).
+입질 중(콕콕 · 쭉 · 여유)의 누름은 **뗄 때가 아니라 누를 때** 받는다 - 늦으면 안 되고, 맥은 앱이 비활성일 때 '뗐다' 를
+잃는다 (app._unstick). 입질 중이 아니면 누른 채 끌어 연못을 옮긴다 (포켓몬과 같은 5px 문턱) - 안 끌고 떼면 그때 던진다.
+맥은 '뗐다' · '움직였다' 를 잃을 수 있어 잡은 동안 눌린 단추와 커서를 직접 묻는다 (알 · 포켓몬 끌기와 같다).
 입질 시각을 앱에 미리 알려 주지 않는다 - 알면 '짧게 나올 때까지 던졌다 거두기' 를 할 수 있다 (설계 '피할 것').
+
+바탕화면 도구 (11/30 사용자 요청): 연못은 가방의 낡은낚싯대(서버가 계정마다 한 번 선물로 준다)를 써야 나온다 - 시즌이
+열리자마자 저절로 뜨면 이질감. 다시 쓰면 넣어 둔다 (use_tool). 꺼냈나는 이 PC 의 설정 pondOut (config.show_pond).
 """
 import time
 import tkinter as tk
@@ -43,6 +48,9 @@ MENU_MOVE = "낚시터 옮기기"
 MENU_RECORDS = "낚시 기록"
 MENU_HIDE = "낚시터 숨기기"
 NO_BAIT = "미끼 없이"
+TOOL_OUT = "바탕화면에 낚시터를 꺼냈다! 연못을 누르면 찌를 던지고, 누른 채 끌면 옮길 수 있다."
+TOOL_IN = "낚시터를 넣어 두었다. 낡은낚싯대를 다시 쓰면 꺼낸다."
+TOOL_LATER = " (지금은 쉬는 중이라 돌아오면 보인다)"
 
 GOLD = "#ffd447"
 WARN = "#ffd447"
@@ -52,6 +60,119 @@ WHITE = "#ffffff"
 
 BAIT_ROWS = 14               # 미끼 메뉴에 적는 열매 수 (많은 순)
 BUNDLE_GAP = 12              # 탐험 보따리와 연못 사이
+DRAG_START = 5               # 누른 채 이만큼(px) 움직여야 끌기 - 그 안이면 그냥 누름 (overlay.DRAG_START 와 같다)
+DRAG_POLL_MS = 25            # 맥: 잡은 동안 눌린 단추 · 커서를 묻는 간격 (Tk 이 '뗐다' · '움직였다' 를 잃을 때)
+
+
+def clamp_into(ov, x, y, w, h):
+    """창 (w x h) 의 왼쪽 위 (x, y) 를 활동 영역 안으로 (여백 areaMargin). 연못 · 화단 옮기기가 같이 쓴다."""
+    x1, y1, x2, y2 = ov.area()
+    m = ov.settings["areaMargin"]
+    return (int(max(x1 + m, min(int(x), x2 - w - m))), int(max(y1 + m, min(int(y), y2 - h - m))))
+
+
+class Drag(object):
+    """연못 · 화단을 누른 채 끌어 옮기기 (포켓몬 끌기 overlay.Pet.grab · drag_to 와 같은 느낌).
+
+    누르면 잡아 두고, DRAG_START px 넘게 움직이면 창이 커서를 따라간다. 떼면 끌었으면 놓고(on_drop), 안 끌었으면
+    그냥 누름(on_click)이다. 맥은 앱이 비활성일 때 Tk 이 '뗐다' · '움직였다' 를 빠뜨려서, 잡은 동안 DRAG_POLL_MS 마다
+    눌린 단추(PLAT.mouse_buttons_down)와 커서를 직접 묻는다 - 단추가 없으면 뗀 것이다 (알 eggs_ui 와 같다). 윈도우는
+    단추를 못 물어서(늘 0) Tk 의 <B1-Motion> · <ButtonRelease-1> 만 쓴다.
+
+    부르는 쪽(ctl)이 갖출 것: app · _after · _cancel · drag_win() (지금 창: x · y · fw · fh · move) ·
+    drag_done(x, y) (놓았다 - 자리를 기억) · drag_click(ev) (그냥 눌렀다).
+    """
+
+    def __init__(self, ctl):
+        self.ctl = ctl
+        self.grab = None            # (누른 화면 x, y, 창 안 x, y, 누른 이벤트)
+        self.moved = False
+
+    def down(self, e):
+        """잡는다. 화면 좌표가 없는 누름(검사가 만든 이벤트)은 창 자리 + 창 안 좌표로 셈한다."""
+        self.end()
+        p = self.ctl.drag_win()
+        if p is None:
+            return False
+        px, py = _root_xy(e, p)
+        self.grab = (px, py, px - p.x, py - p.y, _Press(e, px, py))
+        self.moved = False
+        if PLAT.NEEDS_HIT_TRACKING:
+            self.ctl._after("drag", DRAG_POLL_MS, self.poll)
+        return True
+
+    def to(self, px, py):
+        """커서가 (px, py) 로 갔다. 문턱을 넘었으면 창이 따라간다 (영역 안에서만). 옮겼으면 True."""
+        g, p = self.grab, self.ctl.drag_win()
+        if g is None or p is None:
+            return False
+        if not self.moved:
+            if abs(px - g[0]) < DRAG_START and abs(py - g[1]) < DRAG_START:
+                return False
+            self.moved = True
+            self.ctl.hide_tip()
+        p.move(*clamp_into(self.ctl.app.overlay, px - g[2], py - g[3], p.fw, p.fh))
+        return True
+
+    def poll(self):
+        """맥: 잡은 동안 단추 · 커서를 직접 본다. 단추가 없으면 뗀 것이다."""
+        if self.grab is None:
+            return
+        if not PLAT.mouse_buttons_down():
+            return self.up()
+        try:
+            px, py = self.ctl._pointer()
+        except Exception:                                   # noqa: BLE001
+            px = None
+        if px is not None:
+            self.to(px, py)
+        self.ctl._after("drag", DRAG_POLL_MS, self.poll)
+
+    def up(self, e=None):
+        """뗐다. 끌었으면 놓고, 안 끌었으면 그냥 누름 (누른 그 자리의 이벤트로). 잡은 게 없으면 아무것도 안 한다
+        (맥은 '뗐다' 가 Tk 과 poll 둘로 올 수 있다)."""
+        g, moved = self.grab, self.moved
+        self.end()
+        if g is None or self.ctl.drag_win() is None:
+            return
+        if moved:
+            p = self.ctl.drag_win()
+            self.ctl.drag_done(p.x, p.y)
+        else:
+            self.ctl.drag_click(g[4])
+
+    def end(self):
+        """잡은 것을 그냥 놓는다 (걷기 · 멈춤 · 정리). 자리를 기억하지도 누르지도 않는다."""
+        self.grab = None
+        self.moved = False
+        self.ctl._cancel("drag")
+
+    def active(self):
+        return self.grab is not None
+
+
+class _Press(object):
+    """뗄 때 '그냥 누름' 으로 넘길 누른 순간의 자리 (Tk 이벤트는 그 뒤에 다시 쓰면 값이 바뀔 수 있다)."""
+
+    def __init__(self, e, x_root, y_root):
+        self.x = getattr(e, "x", None)
+        self.y = getattr(e, "y", None)
+        self.x_root = x_root
+        self.y_root = y_root
+
+
+def _root_xy(e, p):
+    """누름의 화면 좌표. 검사가 만든 이벤트는 화면 좌표가 0 일 수 있다 - 그때는 창 자리 + 창 안 좌표."""
+    try:
+        px, py = int(getattr(e, "x_root", 0) or 0), int(getattr(e, "y_root", 0) or 0)
+    except (TypeError, ValueError):
+        px = py = 0
+    if not px and not py:
+        try:
+            px, py = int(p.x + int(getattr(e, "x", 0) or 0)), int(p.y + int(getattr(e, "y", 0) or 0))
+        except (TypeError, ValueError):
+            px, py = int(p.x), int(p.y)
+    return px, py
 
 
 # ---------------------------------------------------------------- 글 · 셈
@@ -143,7 +264,10 @@ class Pond(object):
         # 맥은 상태마다 그림을 따로 만들면 클릭 자리(알파 합)가 그때그때 달라진다 - 처음에 전부 만들어 둔다
         for s in ART.STATES:
             self.photos[s] = self.view.frames(list(ART.frames(s, self.key)), self.key)
-        self.label.bind("<Button-1>", ctl.on_press)
+        # 누름 · 끌기 · 뗌 (FishingController.on_down - 입질 중이면 누르는 순간 챔질, 아니면 끌어서 옮기거나 떼면 던지기)
+        self.label.bind("<Button-1>", ctl.on_down)
+        self.label.bind("<B1-Motion>", ctl.on_drag)
+        self.label.bind("<ButtonRelease-1>", ctl.on_up)
         PLAT.bind_right(self.label, ctl.on_menu)
         self.label.bind("<Enter>", lambda e: ctl.show_tip())
         self.label.bind("<Leave>", lambda e: ctl.hide_tip())
@@ -222,6 +346,8 @@ class FishingController(object):
         self._splash = 0
         self._reel_hidden = False  # 숨기며 줄을 거두기로 했다 (던지는 요청이 오가는 중이면 그 답 뒤에)
         self._home = None          # 연못을 마지막으로 놓은 제자리 (x, y) - 영역이 바뀌었나 견준다
+        self.drag = Drag(self)     # 누른 채 끌어 옮기기
+        self._press_phase = None   # 누를 때의 phase - 떼는 사이 입질이 열렸으면 그 뗌을 챔질로 읽지 않는다
 
     # ---------------------------------------------------------------- 타이머
     def _after(self, name, ms, fn):
@@ -293,6 +419,30 @@ class FishingController(object):
         if not on:
             self._reel_if_hidden()
 
+    def use_tool(self):
+        """가방의 낡은낚싯대를 썼다 (서버가 받았다) - 연못을 꺼내거나(처음이면 기본 자리, 아니면 마지막에 둔 자리)
+        넣어 둔다. '낚시터 숨기기' · 설정 · 트레이와 같은 길(app.set_show_pond)이라 셋이 늘 같은 값을 본다. 가방에 띄울 글."""
+        on = not config.show_pond(self.app.settings)
+        fn = getattr(self.app, "set_show_pond", None)
+        if fn is not None:
+            fn(on)
+        else:
+            self.app.settings["pondOut"] = on
+            config.save_settings(self.app.settings)
+            self.set_visible(on)
+        sw = getattr(self.app, "settings_win", None)
+        if sw is not None:                       # 설정 창이 열려 있으면 표시도 맞춘다 (app.toggle_pond 와 같다)
+            try:
+                sw.show_pond()
+            except Exception:                               # noqa: BLE001
+                pass
+        if not on:
+            return TOOL_IN
+        if not self.open or self.card is None:
+            self.refresh()                       # 카드가 아직 없다 (방금 열렸다) - 물어서 띄운다
+            return TOOL_OUT
+        return TOOL_OUT + ("" if self.visible() else TOOL_LATER)
+
     def _reel_if_hidden(self):
         """숨기며 거두기로 한 줄을 거둔다. 요청이 오가는 중이면(던지는 중 …) 그 답이 _apply 로 온 뒤 다시 본다."""
         if not self._reel_hidden or self._req is not None:
@@ -307,6 +457,7 @@ class FishingController(object):
         for name in list(self._jobs):
             self._cancel(name)
         self._end_move()
+        self.drag.end()
         self.hide_tip()
         if self.pond is not None:
             self.pond.destroy()
@@ -358,7 +509,7 @@ class FishingController(object):
         """영역이 app._area_changed 없이 바뀌었으면 따라간다 - 모니터를 뺌 · 해상도/배율 · 작업 표시줄을 옮기거나
         자동 숨김 (overlay.area() 가 작업 영역에서 셈한다). 틱에서 1초에 한 번 - area() 는 잠깐 기억해 둔 값이라 가볍다."""
         p = self.pond
-        if p is None or self.moving is not None:
+        if p is None or self.moving is not None or self.drag.active():
             return
         if self.home(p.fw, p.fh) != self._home:
             self.reposition()
@@ -428,19 +579,10 @@ class FishingController(object):
         self._cancel("tick", "hint")
         self.hide_tip()
         self._end_move()
+        self.drag.end()
         if self.pond is not None:
             self.pond.destroy()
             self.pond = None
-
-    def _freeze_setting(self):
-        """'낚시터 보이기' 의 처음 값은 그때의 '풀숲 보이기' 를 따른다 - 풀숲을 끈 사람에게 갑자기 연못이 생기지 않게."""
-        s = self.app.settings
-        if s.get("showPond") is None:
-            s["showPond"] = bool(s.get("showGrass", True))
-            try:
-                config.save_settings(s)
-            except Exception:                               # noqa: BLE001
-                pass
 
     # ---------------------------------------------------------------- 카드
     def refresh(self):
@@ -478,8 +620,7 @@ class FishingController(object):
             self._sync_pond()
             return
         self.open = True
-        self._freeze_setting()
-        self._sync_pond()
+        self._sync_pond()            # 낡은낚싯대로 꺼내 두었을 때만 선다 (config.show_pond - 처음 값을 굳히던 것은 없앴다)
         st = self.card.get("state") or "idle"
         if st == "bite":
             if self.phase not in ("nibble", "strike"):
@@ -630,9 +771,48 @@ class FishingController(object):
     def _end_bite(self):
         self._cancel("nibble", "strike", "late")
 
-    # ---------------------------------------------------------------- 누르기
+    # ---------------------------------------------------------------- 누르기 · 끌기
+    def on_down(self, e=None):
+        """<Button-1>. 입질 중(콕콕 · 쭉 · 여유)이면 **누르는 그 순간** 챔질 - 끌기를 받지 않는다 (늦으면 놓치고, 맥이
+        '뗐다' 를 잃어도 챔질과 헷갈리지 않게). 아니면 잡아 둔다: 끌면 옮기고, 안 끌고 떼면 그때 누름(on_press)."""
+        if self.moving is not None or self.pond is None:
+            return
+        if self.phase in ("nibble", "strike", "late"):
+            self.drag.end()
+            return self.on_press(e)
+        self.hide_tip()
+        self._press_phase = self.phase
+        if not self.drag.down(e):
+            self.on_press(e)
+
+    def on_drag(self, e):
+        """<B1-Motion> - 잡은 동안 커서를 따라간다 (문턱 DRAG_START 를 넘은 뒤)."""
+        if self.drag.active():
+            self.drag.to(e.x_root, e.y_root)
+
+    def on_up(self, e=None):
+        """<ButtonRelease-1> - 끌었으면 놓고, 안 끌었으면 누름 (맥은 Drag.poll 이 먼저 올 수 있다 - 그러면 아무것도 안 한다)."""
+        self.drag.up(e)
+
+    def drag_win(self):
+        return self.pond
+
+    def _pointer(self):
+        return self.app.root.winfo_pointerxy()
+
+    def drag_click(self, ev):
+        """끌지 않고 뗐다 - 누름. 누르는 사이 입질이 열렸으면(cast -> 콕콕) 던지려던 누름을 챔질로 보내지 않는다."""
+        if self.phase != self._press_phase:
+            return
+        self.on_press(ev)
+
+    def drag_done(self, x, y):
+        """끌어서 놓았다 - 그 자리를 영역 안 비율로 기억한다 (메뉴 '낚시터 옮기기' 와 같은 칸 pondPos)."""
+        self._remember(x, y)
+
     def on_press(self, e=None):
-        """연못을 눌렀다 (<Button-1> - 뗌이 아니라 누름). 상태에 따라 던지기 · 챔질."""
+        """연못을 눌렀다 (뗌이 아니라 누름 - on_down 이 입질 중이면 바로, 아니면 끌지 않고 뗀 뒤에 부른다).
+        상태에 따라 던지기 · 챔질."""
         if self.moving is not None or self._req is not None:
             return
         self.hide_tip()
@@ -957,7 +1137,7 @@ class FishingController(object):
         self.hide_tip()
         p = self.pond
         text = self.tip_text() if p is not None else ""
-        if not text or self.moving is not None:
+        if not text or self.moving is not None or self.drag.active():
             return
         try:
             w = tk.Toplevel(self.app.root)
@@ -1012,6 +1192,7 @@ class FishingController(object):
             return self._end_move()
         if self.pond is None or self._menu_loading or self.app.api is None:
             return
+        self.drag.end()
         self.hide_tip()
         x, y = e.x_root, e.y_root
         self._menu_loading = True
@@ -1084,21 +1265,23 @@ class FishingController(object):
             fn(self.app)
 
     def hide_pond(self):
-        """낚시터 숨기기 - 설정 '낚시터 보이기' 를 끈다 (설정 · 트레이에서 다시 켠다)."""
+        """낚시터 숨기기 - 넣어 둔다 (pondOut False). 낡은낚싯대를 다시 쓰거나 설정 · 트레이 '낚시터 보이기' 로 꺼낸다."""
         fn = getattr(self.app, "set_show_pond", None)
         if fn is not None:
             fn(False)
             return
-        self.app.settings["showPond"] = False
+        self.app.settings["pondOut"] = False
         config.save_settings(self.app.settings)
         self.set_visible(False)
 
     # ---------------------------------------------------------------- 옮기기
     def start_move(self):
-        """옮기기: 영역을 덮고 놓을 곳을 한 번 누르게 한다. 끌기는 맥에서 놓는 순간을 잃어 챔질과 헷갈린다 (설계)."""
+        """메뉴 '낚시터 옮기기': 영역을 덮고 놓을 곳을 한 번 누르게 한다. 연못은 누른 채 끌어도 옮겨진다 (Drag) - 이것은
+        끌기가 잘 안 되는 때(트랙패드 · 앱이 비활성인 맥 …)를 위한 길로 남겨 둔다."""
         if self.pond is None:
             return
         self._end_move()
+        self.drag.end()
         self.hide_tip()
         x1, y1, x2, y2 = self.app.overlay.area()
         try:
@@ -1147,13 +1330,16 @@ class FishingController(object):
         p = self.pond
         if p is None:
             return
-        ov = self.app.overlay
-        x1, y1, x2, y2 = ov.area()
-        m = ov.settings["areaMargin"]
-        nx = max(x1 + m, min(int(x) - p.fw // 2, x2 - p.fw - m))
-        ny = max(y1 + m, min(int(y) - p.fh // 2, y2 - p.fh - m))
+        nx, ny = clamp_into(self.app.overlay, int(x) - p.fw // 2, int(y) - p.fh // 2, p.fw, p.fh)
         p.move(nx, ny)
-        self.app.settings["pondPos"] = self._ratio(nx, ny, p.fw, p.fh)
+        self._remember(nx, ny)
+
+    def _remember(self, x, y):
+        """연못을 (x, y) 에 놓았다 - 영역 안 비율로 기억한다 (pondPos). 끌어 놓기 · 메뉴 옮기기가 같이 쓴다."""
+        p = self.pond
+        if p is None:
+            return
+        self.app.settings["pondPos"] = self._ratio(x, y, p.fw, p.fh)
         config.save_settings(self.app.settings)
         # 비율을 넷째 자리로 줄여 기억해서 제자리가 1px 다를 수 있다 - 그것을 영역이 바뀐 것으로 읽지 않게
         self._home = self.home(p.fw, p.fh)

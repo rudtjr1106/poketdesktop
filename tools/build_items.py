@@ -183,6 +183,11 @@ EXTRA = [
     {"id": "ARCHESAND", "ident": "arche-sand", "custom": True, "kr": "아르케 모래시계", "en": "Arche Hourglass", "cat": "misc", "cost": 0, "sell": 0, "buyable": False, "desc": "아주 오래된 모래시계. 안의 모래가 반짝인다.", "effect": {"kind": "arche"}},
     {"id": "ARCHECROWN", "ident": "arche-crown", "custom": True, "kr": "아르케 왕관 조각", "en": "Arche Crown", "cat": "misc", "cost": 0, "sell": 0, "buyable": False, "desc": "부서진 왕관의 한 조각.", "effect": {"kind": "arche"}},
     {"id": "ARCHELAMP", "ident": "arche-lamp", "custom": True, "kr": "아르케 등불", "en": "Arche Lamp", "cat": "misc", "cost": 0, "sell": 0, "buyable": False, "desc": "꺼지지 않는 작은 등불.", "effect": {"kind": "arche"}},
+    # 바탕화면 도구 (시즌 7, 11/30 사용자 요청): 연못 · 화단은 이것을 가방에서 써야 바탕화면에 나온다 (다시 쓰면 넣어 둔다).
+    # 계정마다 한 번 선물함으로 준다 (items.give_desk_tools). 상점 · 드랍 · 판매 없음, 써도 안 없어진다 (item_routes._use_place).
+    # 본가 이름(낡은낚싯대 · 고라파덕물뿌리개)을 빌렸지만 하는 일은 우리 것이라 custom. 아이콘은 직접 그렸다 (item_sprites).
+    {"id": "OLDROD", "ident": "old-rod", "custom": True, "kr": "낡은낚싯대", "en": "Old Rod", "cat": "misc", "cost": 0, "sell": 0, "buyable": False, "desc": "낡고 조잡한 낚싯대. 가방에서 쓰면 바탕화면에 작은 연못(낚시터)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다. 써도 없어지지 않는다.", "effect": {"kind": "place", "place": "pond"}},
+    {"id": "SPRAYDUCK", "ident": "sprayduck", "custom": True, "kr": "고라파덕물뿌리개", "en": "Sprayduck", "cat": "misc", "cost": 0, "sell": 0, "buyable": False, "desc": "물을 주는 도구. 가방에서 쓰면 바탕화면에 열매 화단(텃밭)을 꺼내 놓고, 한 번 더 쓰면 넣어 둔다. 써도 없어지지 않는다.", "effect": {"kind": "place", "place": "garden"}},
 ]
 
 

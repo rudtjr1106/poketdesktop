@@ -51,6 +51,7 @@ from fastapi import HTTPException                            # noqa: E402
 
 from app import config, db, deps, garden, housekeep, items, main, season, social, visit   # noqa: E402
 from app import garden_routes as GR                          # noqa: E402
+from app import item_routes as IR                           # noqa: E402
 
 OK = FAIL = 0
 UTC = datetime.timezone.utc
@@ -215,6 +216,14 @@ def test_closed():
             and db.q1("SELECT happiness FROM pokemon WHERE id=?", (pid,))["happiness"] == 100
             and db.q1("SELECT COUNT(*) c FROM garden_pot WHERE user_id=?", (uid,))["c"] == 0)
         chk("garden.card 는 None", garden.card(uid) is None)
+        items._tools_seen.clear()
+        chk("  고라파덕물뿌리개를 안 준다 (선물 · 표시 없음)",
+            db.q1("SELECT COUNT(*) c FROM gift WHERE user_id=? AND item_id='SPRAYDUCK'", (uid,))["c"] == 0
+            and db.q1("SELECT COUNT(*) c FROM user_reward WHERE user_id=? AND kind='tool'", (uid,))["c"] == 0)
+        items.bag_add(uid, "SPRAYDUCK", 1)
+        chk("  들고 있어도 쓰기는 400 (텃밭은 시즌 %d에)" % config.GARDEN_FROM,
+            http_status(IR.use, IR.UseIn(item="SPRAYDUCK"), c) == 400 and bag(uid, "SPRAYDUCK") == 1)
+        items.bag_take(uid, "SPRAYDUCK", 1)
         me = main._me_data(me_ctx(uid))
         chk("/api/me 의 garden 은 None (칸은 있다)", "garden" in me and me["garden"] is None, me.get("garden"))
         # 놀러 가 있어도 - 물 주기 404 (why closed), 손님 view 의 garden 은 None
@@ -867,6 +876,30 @@ def test_prune():
     chk("housekeep 이 한 시간마다 garden.prune 을 부른다", "garden.prune()" in inspect.getsource(housekeep._loop))
 
 
+def test_desk_tool():
+    """화단은 가방의 고라파덕물뿌리개를 써야 나온다 (11/30 사용자 요청) - 도구는 계정마다 한 번, 텃밭 카드를 읽을 때."""
+    print("\n=== 바탕화면 도구: 고라파덕물뿌리개 - 텃밭 카드가 한 번 준다 ===")
+    uid = mkuser()
+    items._tools_seen.clear()
+    c = garden.card(uid)
+    gifts = [r["item_id"] for r in db.q("SELECT item_id FROM gift WHERE user_id=? AND item_id IN ('OLDROD','SPRAYDUCK')",
+                                        (uid,))]
+    chk("텃밭 카드를 읽으면 물뿌리개(와 낚싯대)가 선물함에 · 카드는 그대로", isinstance(c, dict) and c.get("open")
+        and sorted(gifts) == ["OLDROD", "SPRAYDUCK"], (gifts, c))
+    items._tools_seen.clear()
+    garden.card(uid)
+    GR.garden_card(ctx(uid))
+    n = db.q1("SELECT COUNT(*) c FROM gift WHERE user_id=? AND item_id='SPRAYDUCK'", (uid,))["c"]
+    chk("  다시 읽어도 (GET /api/garden 도) 한 번만", n == 1, n)
+    main._me_data(me_ctx(uid))
+    chk("/api/me 가 가방에 넣는다", bag(uid, "SPRAYDUCK") == 1, bag(uid, "SPRAYDUCK"))
+    r = IR.use(IR.UseIn(item="SPRAYDUCK"), ctx(uid))
+    chk("쓰면 place 'garden' · keep · 가방 그대로", r.get("place") == "garden" and r.get("keep")
+        and bag(uid, "SPRAYDUCK") == 1, r)
+    chk("팔 수 없다", http_status(IR.sell, IR.SellIn(item="SPRAYDUCK", count=1), ctx(uid)) == 400
+        and bag(uid, "SPRAYDUCK") == 1)
+
+
 def main_():
     db.init()
     test_closed()
@@ -883,6 +916,7 @@ def main_():
         test_feed()
         test_me_card_error()
         test_prune()
+        test_desk_tool()
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))
     return 1 if FAIL else 0
 

@@ -81,16 +81,18 @@ DEFAULTS = {
     # 싶은 사람이 있다. 그 사람에게 야생은 하던 일을 끊는 방해다.
     # 끄면 풀숲이 돋지 않고 서버에 물어보지도 않는다.
     "showGrass": True,
-    # 낚시터(연못, 2026-11-26 다음 시즌)를 띄울지. None 이면 아직 안 정했다 - 서버가 낚시를 처음 열 때
-    # 그때의 showGrass 값으로 굳힌다 (풀숲을 끈 사람에게 갑자기 연못이 생기지 않게, fishing._freeze_setting).
-    "showPond": None,
+    # 낚시터(연못, 시즌 7)를 바탕화면에 꺼내 두었나. None 이면 이 PC 에서 아직 한 번도 안 꺼냈다 - 가방의 낡은낚싯대를
+    # 써야 나온다 (11/30 사용자 요청: 시즌이 열리자마자 저절로 뜨면 이질감). True 꺼냄 · False 넣어 둠 (도구를 다시 쓰거나
+    # 연못 메뉴 '낚시터 숨기기' · 설정 · 트레이 '낚시터 보이기'). 예전 열쇠 showPond 는 보지 않는다 - 시험판에서 굳은
+    # 값이 도구를 안 쓴 사람에게 연못을 띄우면 안 된다.
+    "pondOut": None,
     # 옮겨 둔 연못 자리 [fx, fy] - 영역 안 비율 (영역이 바뀌어도 같은 쪽에). None 이면 탐험 보따리 오른쪽.
     "pondPos": None,
     # 처음 안내 말풍선을 어디까지 했나 (0 아직 · 1 '연못을 눌러…' · 2 '찌가 쏙 잠기면…')
     "pondHints": 0,
-    # 열매 텃밭(화단, 2026-11-26 다음 시즌)을 띄울지. None 이면 아직 안 정했다 - 서버가 텃밭을 처음 열 때 그때의
-    # '낚시터 보이기' 로 굳힌다 (연못을 끈 사람에게 갑자기 화단이 생기지 않게, garden._freeze_setting).
-    "showGarden": None,
+    # 열매 텃밭(화단, 시즌 7)을 바탕화면에 꺼내 두었나. None 이면 이 PC 에서 아직 안 꺼냈다 - 가방의 고라파덕물뿌리개를
+    # 써야 나온다 (pondOut 과 같은 까닭). True 꺼냄 · False 넣어 둠. 예전 열쇠 showGarden 은 보지 않는다.
+    "gardenOut": None,
     # 옮겨 둔 화단 자리 [fx, fy] - 영역 안 비율. None 이면 연못 기본 자리 오른쪽 (낚인 포켓몬 자리 다음).
     "gardenPos": None,
     # 처음 안내를 어디까지 했나 (0 아직 · 1 '화분을 눌러…' · 2 '단계마다 물을…' · 3 '다 익었어요!…')
@@ -237,21 +239,23 @@ PET_OPACITY_MIN = 1
 
 
 def show_pond(settings):
-    """낚시터를 띄우나. 아직 안 정했으면(None) 풀숲 보이기를 따른다."""
-    s = settings or {}
-    v = s.get("showPond")
-    if v is None:
-        return bool(s.get("showGrass", True))
-    return bool(v)
+    """낚시터를 띄우나 - 가방의 낡은낚싯대로 꺼내 둔 동안만 (pondOut). 안 꺼냈으면(None) 띄우지 않는다."""
+    return (settings or {}).get("pondOut") is True
+
+
+def pond_used(settings):
+    """이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈나 - 그 뒤에야 설정 · 트레이에 '낚시터 보이기' 가 생긴다."""
+    return (settings or {}).get("pondOut") is not None
 
 
 def show_garden(settings):
-    """텃밭(화단)을 띄우나. 아직 안 정했으면(None) 낚시터 보이기를 따른다 (그것도 안 정했으면 풀숲 보이기)."""
-    s = settings or {}
-    v = s.get("showGarden")
-    if v is None:
-        return show_pond(s)
-    return bool(v)
+    """텃밭(화단)을 띄우나 - 가방의 고라파덕물뿌리개로 꺼내 둔 동안만 (gardenOut)."""
+    return (settings or {}).get("gardenOut") is True
+
+
+def garden_used(settings):
+    """이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈나 - 그 뒤에야 설정 · 트레이에 '텃밭 보이기' 가 생긴다."""
+    return (settings or {}).get("gardenOut") is not None
 
 
 def hide_pref(settings):

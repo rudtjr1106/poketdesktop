@@ -35,7 +35,7 @@ from common import sprite_fix as SF        # noqa: E402
 from common import tint as TINT            # noqa: E402
 from . import (achievements, airraid, arche, arche_routes, auth, avatar, battle_routes, board, board_routes, boosts, champion, mega, config, db, deco_routes, deps, eggs,  # noqa: E402
                expedition, fishing, fishing_routes, focus, garden, garden_routes, item_routes, olympics, walkpts,
-               errors, friendly, halloween, housekeep, items, live, live_routes, migrations, mypage, party, pvp, pvp_routes,
+               errors, friendly, halloween, housekeep, items, live, live_routes, migrations, mypage, party, pvp, pvp_routes, pvp2_routes,
                raid, raid_routes, season,
                guild, guild_routes, guild_war_routes, guild_ws, internal_routes,
                boss_routes, gym_routes, social, social_routes, stats, tm_routes, tms, troubles, visit, walk)
@@ -44,6 +44,7 @@ app = FastAPI(title="poketdesktop", version=config.VERSION)
 app.include_router(battle_routes.router)
 app.include_router(item_routes.router)
 app.include_router(pvp_routes.router)
+app.include_router(pvp2_routes.router)       # 2:2 랭크 (시즌 7)
 app.include_router(social_routes.router)
 app.include_router(tm_routes.router)
 app.include_router(gym_routes.router)
@@ -1426,6 +1427,12 @@ def _me_data(ctx):
     # 받았습니다" 라고 알리면서 화면의 소지금은 받기 전 값이 된다 -
     # 다음 sync 까지 90초 동안 어긋나 있다.
     _arche_gift(uid)                    # 아르케 장 선물을 선물함에 넣는다 (2.4.0) - 바로 아래에서 같이 받는다
+    try:
+        # 시즌 7 바탕화면 도구 (낡은낚싯대 · 고라파덕물뿌리개): 한 번만 선물함에 - 여기서 넣어야 이 동기화에서 바로 받는다
+        # (낚시 · 텃밭 카드를 읽을 때도 넣지만 그건 선물을 나눠 준 뒤라 다음 동기화까지 기다린다)
+        items.give_desk_tools(uid)
+    except Exception as e:                                  # noqa: BLE001
+        print("[desk-tools] %s: %r" % (uid, e))
     gifts = items.gift_claim(uid)
     if gifts:
         fresh = db.q1("SELECT balls, money FROM users WHERE id=?", (uid,))

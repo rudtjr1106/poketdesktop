@@ -10,7 +10,11 @@
 
 단계 · 남은 초 · 물 · 하루 천장은 **서버가 읽을 때 시계로 센다** (앱이 꺼져 있어도 자란다, 시계 조작이 안 통한다).
 앱은 카드대로 그리고, 어느 화분이든 단계가 바뀌는 때(nextIn)에 다시 묻는다.
-누름은 뗄 때가 아니라 누를 때 받는다 - 맥은 앱이 비활성일 때 '뗐다' 를 잃는다 (낚시와 같다).
+내 화단은 누른 채 끌면 옮겨지고(포켓몬과 같은 5px 문턱), 안 끌고 떼면 그때 심기 · 물 · 거두기 (fishing.Drag - 맥은
+잡은 동안 눌린 단추와 커서를 직접 묻는다). 친구 화단은 옮기지 않으니 누르는 순간 받는다.
+
+바탕화면 도구 (11/30 사용자 요청): 화단은 가방의 고라파덕물뿌리개(서버가 계정마다 한 번 선물로 준다)를 써야 나온다.
+다시 쓰면 넣어 둔다 (use_tool). 꺼냈나는 이 PC 의 설정 gardenOut (config.show_garden).
 """
 import math
 import time
@@ -55,6 +59,9 @@ SAY_NOT_RIPE = "아직 익은 화분이 없어요"
 SAY_SEED_BACK = "씨앗을 돌려받았어요"
 SAY_PULLED = "뽑았어요"
 SAY_GAVE = "친구 화분에 물을 줬어요"
+TOOL_OUT = "바탕화면에 열매 화단을 꺼냈다! 화분을 누르면 열매를 심고, 누른 채 끌면 옮길 수 있다."
+TOOL_IN = "화단을 넣어 두었다. 화분은 그대로 자란다. 고라파덕물뿌리개를 다시 쓰면 꺼낸다."
+TOOL_LATER = " (지금은 쉬는 중이라 돌아오면 보인다)"
 BAIT_MARK = " · 미끼"
 NO_BERRY = "가진 지닌 열매가 없습니다"
 GROUP_KR = {4: "4시간", 8: "8시간", 16: "16시간"}
@@ -172,7 +179,10 @@ class Planter(object):
         bg = PLAT.transparent_window(self.win, "#%02x%02x%02x" % self.key)
         self.view = PLAT.SpriteView(self.win, bg, self.fw, self.fh, cursor="hand2")
         self.label = self.view.widget
-        self.label.bind("<Button-1>", ctl.on_press)
+        # 누름 · 끌기 · 뗌 (GardenController.on_down - 끌면 옮기고, 안 끌고 떼면 그 화분을 누른 것)
+        self.label.bind("<Button-1>", ctl.on_down)
+        self.label.bind("<B1-Motion>", ctl.on_drag)
+        self.label.bind("<ButtonRelease-1>", ctl.on_up)
         PLAT.bind_right(self.label, ctl.on_menu)
         self.label.bind("<Enter>", ctl.on_hover)
         self.label.bind("<Motion>", ctl.on_hover)
@@ -262,6 +272,7 @@ class GardenController(object):
         self._tip_slot = None
         self._friend_tap = 0.0
         self._feeding = set()
+        self.drag = FI.Drag(self)  # 누른 채 끌어 옮기기 (내 화단만)
 
     # ---------------------------------------------------------------- 타이머
     def _after(self, name, ms, fn):
@@ -310,6 +321,30 @@ class GardenController(object):
         self._sync()
         self._paint()
 
+    def use_tool(self):
+        """가방의 고라파덕물뿌리개를 썼다 (서버가 받았다) - 화단을 꺼내거나(처음이면 기본 자리, 아니면 마지막에 둔 자리)
+        넣어 둔다. '텃밭 숨기기' · 설정 · 트레이와 같은 길(app.set_show_garden). 가방에 띄울 글."""
+        on = not config.show_garden(self.app.settings)
+        fn = getattr(self.app, "set_show_garden", None)
+        if fn is not None:
+            fn(on)
+        else:
+            self.app.settings["gardenOut"] = on
+            config.save_settings(self.app.settings)
+            self.set_visible(on)
+        sw = getattr(self.app, "settings_win", None)
+        if sw is not None:                       # 설정 창이 열려 있으면 표시도 맞춘다 (app.toggle_garden 과 같다)
+            try:
+                sw.show_garden()
+            except Exception:                               # noqa: BLE001
+                pass
+        if not on:
+            return TOOL_IN
+        if not self.open or self.card is None:
+            self.refresh()                       # 카드가 아직 없다 (방금 열렸다) - 물어서 띄운다
+            return TOOL_OUT
+        return TOOL_OUT + ("" if self.mode == "mine" else TOOL_LATER)
+
     def clear(self):
         """로그아웃 · 세션 끊김 · 종료. 창 · 타이머를 전부 치우고 처음으로 (다음 카드가 오면 다시 뜬다)."""
         self._epoch += 1                 # 이미 보낸 요청의 답은 버린다
@@ -317,6 +352,7 @@ class GardenController(object):
         for name in list(self._jobs):
             self._cancel(name)
         self._end_move()
+        self.drag.end()
         self.hide_tip()
         if self.planter is not None:
             self.planter.destroy()
@@ -404,7 +440,7 @@ class GardenController(object):
     def _follow_area(self):
         """영역이 app._area_changed 없이 바뀌었으면 따라간다 (모니터를 뺌 · 해상도 · 작업 표시줄 - 연못과 같다)."""
         p = self.planter
-        if p is None or self.moving is not None:
+        if p is None or self.moving is not None or self.drag.active():
             return
         if self.home(p.fw, p.fh) != self._home:
             self.reposition()
@@ -474,6 +510,7 @@ class GardenController(object):
             self._cancel("tick", "hint")
             self.hide_tip()
             self._end_move()
+            self.drag.end()
             if self.planter is not None:
                 self.planter.destroy()
                 self.planter = None
@@ -483,6 +520,7 @@ class GardenController(object):
         if want != self.mode:
             self.hide_tip()
             self._end_move()
+            self.drag.end()
             self._anim = 0
         self.mode = want
         if self.planter is None:
@@ -505,16 +543,6 @@ class GardenController(object):
                 self._after("hint", self.HINT_RETRY_MS, self._try_hint)     # 쉬는 사이 미뤄 둔 안내 (심기 · 익음)
             elif done < 1:
                 self._after("hint", self.HINT_MS, self._first_hint)
-
-    def _freeze_setting(self):
-        """'텃밭 보이기' 의 처음 값은 그때의 '낚시터 보이기' 를 따른다 - 연못을 끈 사람에게 갑자기 화단이 생기지 않게."""
-        s = self.app.settings
-        if s.get("showGarden") is None:
-            s["showGarden"] = config.show_pond(s)
-            try:
-                config.save_settings(s)
-            except Exception:                               # noqa: BLE001
-                pass
 
     # ---------------------------------------------------------------- 카드
     def refresh(self):
@@ -556,8 +584,7 @@ class GardenController(object):
             self._sync()
             return
         self.open = True
-        self._freeze_setting()
-        self._sync()
+        self._sync()                 # 물뿌리개로 꺼내 두었을 때만 선다 (config.show_garden - 처음 값을 굳히던 것은 없앴다)
         nxt = self.card.get("nextIn")
         if nxt is not None:
             # 어느 화분이든 단계가 바뀌는 때에 다시 묻는다 (앱이 단계를 셈하지 않는다 - 서버 시계만 믿는다)
@@ -602,8 +629,44 @@ class GardenController(object):
             x, y = p.x + ART.pot_x(slot), p.y + p.fh // 2
         return x, y
 
+    def on_down(self, e=None):
+        """<Button-1>. 친구 화단이면 누르는 순간 (옮기지 않는다). 내 화단이면 잡아 둔다: 끌면 옮기고, 안 끌고 떼면
+        그때 그 화분을 누른 것 (on_press - 누른 자리의 x 로 화분을 고른다)."""
+        if self.moving is not None or self.planter is None:
+            return
+        if self.mode != "mine":
+            self.drag.end()
+            return self.on_press(e)
+        self.hide_tip()
+        if not self.drag.down(e):
+            self.on_press(e)
+
+    def on_drag(self, e):
+        """<B1-Motion> - 잡은 동안 커서를 따라간다 (문턱 FI.DRAG_START 를 넘은 뒤)."""
+        if self.drag.active():
+            self.drag.to(e.x_root, e.y_root)
+
+    def on_up(self, e=None):
+        """<ButtonRelease-1> - 끌었으면 놓고, 안 끌었으면 누름 (맥은 Drag.poll 이 먼저 올 수 있다)."""
+        self.drag.up(e)
+
+    def drag_win(self):
+        return self.planter if self.mode == "mine" else None
+
+    def _pointer(self):
+        return self.app.root.winfo_pointerxy()
+
+    def drag_click(self, ev):
+        """끌지 않고 뗐다 - 누른 그 자리의 화분을 누른 것."""
+        self.on_press(ev)
+
+    def drag_done(self, x, y):
+        """끌어서 놓았다 - 그 자리를 영역 안 비율로 기억한다 (메뉴 '텃밭 옮기기' 와 같은 칸 gardenPos)."""
+        self._remember(x, y)
+
     def on_press(self, e=None):
-        """화단을 눌렀다 (<Button-1> - 뗌이 아니라 누름). 그 화분 상태에 따라 심기 메뉴 · 물 · 거두기."""
+        """화단을 눌렀다 (on_down 이 친구 화단이면 바로, 내 화단이면 끌지 않고 뗀 뒤에 부른다).
+        그 화분 상태에 따라 심기 메뉴 · 물 · 거두기."""
         if self.moving is not None or self.planter is None:
             return
         self.hide_tip()
@@ -1025,8 +1088,8 @@ class GardenController(object):
         return t
 
     def on_hover(self, e):
-        """마우스 올림 · 움직임 - 그 화분 글 (옆 화분으로 옮기면 바꾼다)."""
-        if self.moving is not None or self.planter is None:
+        """마우스 올림 · 움직임 - 그 화분 글 (옆 화분으로 옮기면 바꾼다). 잡고 있는 동안은 안 띄운다."""
+        if self.moving is not None or self.planter is None or self.drag.active():
             return
         slot = self._slot_of(e)
         if slot == self._tip_slot and self.tip is not None:
@@ -1037,7 +1100,7 @@ class GardenController(object):
         self.hide_tip()
         p = self.planter
         text = self.tip_text(slot) if p is not None else ""
-        if not text or self.moving is not None:
+        if not text or self.moving is not None or self.drag.active():
             return
         try:
             w = tk.Toplevel(self.app.root)
@@ -1146,6 +1209,7 @@ class GardenController(object):
             return self._end_move()
         if self.planter is None or self.app.api is None:
             return
+        self.drag.end()
         self.hide_tip()
         slot = self._slot_of(e)
         x, y = self._at(e, slot)
@@ -1202,21 +1266,24 @@ class GardenController(object):
             m.grab_release()
 
     def hide_garden(self):
-        """텃밭 숨기기 - 설정 '텃밭 보이기' 를 끈다 (설정 · 트레이에서 다시 켠다). 화분은 그대로 자란다."""
+        """텃밭 숨기기 - 넣어 둔다 (gardenOut False). 물뿌리개를 다시 쓰거나 설정 · 트레이 '텃밭 보이기' 로 꺼낸다.
+        화분은 그대로 자란다."""
         fn = getattr(self.app, "set_show_garden", None)
         if fn is not None:
             fn(False)
             return
-        self.app.settings["showGarden"] = False
+        self.app.settings["gardenOut"] = False
         config.save_settings(self.app.settings)
         self.set_visible(False)
 
     # ---------------------------------------------------------------- 옮기기
     def start_move(self):
-        """옮기기: 영역을 덮고 놓을 곳을 한 번 누르게 한다 (연못과 같은 방식 - 맥에서 끌기는 놓는 순간을 잃는다)."""
+        """메뉴 '텃밭 옮기기': 영역을 덮고 놓을 곳을 한 번 누르게 한다. 화단은 누른 채 끌어도 옮겨진다 (FI.Drag) - 이것은
+        끌기가 잘 안 되는 때를 위한 길로 남겨 둔다 (연못과 같다)."""
         if self.planter is None or self.mode != "mine":
             return
         self._end_move()
+        self.drag.end()
         self.hide_tip()
         x1, y1, x2, y2 = self.app.overlay.area()
         try:
@@ -1265,13 +1332,16 @@ class GardenController(object):
         p = self.planter
         if p is None:
             return
-        ov = self.app.overlay
-        x1, y1, x2, y2 = ov.area()
-        m = ov.settings["areaMargin"]
-        nx = max(x1 + m, min(int(x) - p.fw // 2, x2 - p.fw - m))
-        ny = max(y1 + m, min(int(y) - p.fh // 2, y2 - p.fh - m))
+        nx, ny = FI.clamp_into(self.app.overlay, int(x) - p.fw // 2, int(y) - p.fh // 2, p.fw, p.fh)
         p.move(nx, ny)
-        self.app.settings["gardenPos"] = self._ratio(nx, ny, p.fw, p.fh)
+        self._remember(nx, ny)
+
+    def _remember(self, x, y):
+        """화단을 (x, y) 에 놓았다 - 영역 안 비율로 기억한다 (gardenPos). 끌어 놓기 · 메뉴 옮기기가 같이 쓴다."""
+        p = self.planter
+        if p is None:
+            return
+        self.app.settings["gardenPos"] = self._ratio(x, y, p.fw, p.fh)
         config.save_settings(self.app.settings)
         # 비율을 넷째 자리로 줄여 기억해서 제자리가 1px 다를 수 있다 - 그것을 영역이 바뀐 것으로 읽지 않게
         self._home = self.home(p.fw, p.fh)
