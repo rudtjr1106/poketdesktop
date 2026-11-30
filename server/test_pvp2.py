@@ -192,6 +192,42 @@ def main():
     pvp2.run_match(a, c)
     chk("  30분 안에 만난 사람은 안 뽑는다 (남은 사람이 없으면 None)", pvp2.find_opponent(a) is None)
 
+    print("=== 검토에서 나온 것 (11/30) ===")
+    db.run("DELETE FROM friend_block")
+    db.run("DELETE FROM battle_record")
+    pvp2.run_match(b, c)
+    chk("2:2 판은 1:1 의 같은 상대 쿨타임 · 건너뛰기에 안 든다", c not in pvp._recent_foes(b)
+        and c not in pvp._last_met(b, 60 * 24) and "30분" not in (pvp.can_fight(b, c, "random") or ""),
+        (pvp._recent_foes(b), pvp.can_fight(b, c, "random")))
+    n_double = db.q1("SELECT COUNT(*) n FROM battle_record WHERE user_id=? AND kind='double'", (b,))["n"]
+    pvp.clear_records(b)
+    chk("1:1 전적 지우기는 2:2 전적(과 그 쿨타임)을 안 지운다", n_double > 0 and db.q1(
+        "SELECT COUNT(*) n FROM battle_record WHERE user_id=? AND kind='double'", (b,))["n"] == n_double)
+    d_ids = mkuser("라온", TEAMS[2])[1]
+    d = db.q1("SELECT user_id FROM pokemon WHERE id=?", (d_ids[0],))["user_id"]
+    pvp2.set_team(d, d_ids[:4])
+    db.run("UPDATE pokemon SET on_desktop=0 WHERE id=?", (d_ids[1],))
+    from app import expedition
+    try:
+        expedition.send(d, d_ids[1], expedition.X.PLACES[0]["id"], expedition.X.HOURS[0])
+        sent = True
+    except Exception as e:                                  # noqa: BLE001
+        sent = "2:2" not in str(getattr(e, "detail", e))
+    chk("2:2 팀에 든 포켓몬은 탐험에 못 보낸다", sent is False, sent)
+    db.run("INSERT INTO expedition (user_id, pokemon_id, state, place, hours, started_at, ends_at, grade, score)"
+           " VALUES (?,?, 'out', 'forest', 1, ?, ?, 'C', 1)", (d, d_ids[2], pvp._iso(), pvp._iso()))
+    chk("  (이미 나가 있으면) 그 포켓몬은 2:2 에 안 나간다 · 걸 수도 없다", d_ids[2] not in [m["id"] for m in pvp2.team(d)]
+        and pvp2.can_start(d) is not None, ([m["id"] for m in pvp2.team(d)], pvp2.can_start(d)))
+    out = pvp2.run_match(a, b)
+    ev = pvp.unpack(db.q1("SELECT log FROM pvp_match WHERE id=?", (out["matchId"],))["log"])
+    chk("다시 보기 글에 진짜 이름이 들어간다 (A · B 가 아니다)", any("나래" in (e.get("text") or "") for e in ev)
+        and not any(" B 님" in (e.get("text") or "") or (e.get("text") or "").startswith("B 님") for e in ev),
+        [e.get("text") for e in ev if e.get("t") in ("intro", "over")])
+    db.run("UPDATE rank2_stat SET rp=?, peak_rp=? WHERE user_id=?", (777, 777, b))
+    db.run("UPDATE rank_stat SET rp=0 WHERE user_id=?", (b,))
+    v = pvp.match_view(a, out["matchId"])
+    chk("2:2 다시 보기 이름표의 티어는 2:2 RP 로", v["foe"].get("tier") == season.tier_of(777), v["foe"].get("tier"))
+
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
 

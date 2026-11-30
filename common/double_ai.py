@@ -869,7 +869,8 @@ def choose(db, who, rng=None):
     return picks
 
 
-def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb=None, max_turns=MAX_TURNS):
+def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb=None, max_turns=MAX_TURNS,
+             names=("A", "B")):
     """랭크 더블 한 판을 끝까지 돈다 (양쪽 다 이 AI). mon 은 이미 레벨을 맞춘 것 (편마다 넷, 앞의 둘이 먼저 나간다).
 
     keystone · zring · tera_orb = {"me": a 가 가졌나, "foe": b 가 가졌나} (party_battle.simulate 와 같은 꼴).
@@ -877,7 +878,8 @@ def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb
     일 목록은 **a 시점** (who me/foe, 자리 a0..b1 - DoubleBattle 이 내는 그대로). 맨 앞에 teams, 맨 끝에 match.
     """
     seed = random.randrange(1 << 30) if seed is None else int(seed)
-    db = D.DoubleBattle(dex, (1, "A", a_mons), (2, "B", b_mons), rng=random.Random(seed), max_turns=max_turns)
+    # names = (a, b) 트레이너 이름 - 저장되는 글('○○ 님이 이겼다!')에 들어간다 (서버가 진짜 닉네임을 준다, 검토 11/30)
+    db = D.DoubleBattle(dex, (1, names[0], a_mons), (2, names[1], b_mons), rng=random.Random(seed), max_turns=max_turns)
     db.keystone["me"] = bool((keystone or {}).get("me"))
     db.keystone["foe"] = bool((keystone or {}).get("foe"))
     db.zring = {"me": bool((zring or {}).get("me")), "foe": bool((zring or {}).get("foe"))}

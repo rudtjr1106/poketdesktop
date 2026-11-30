@@ -300,6 +300,8 @@ def send(uid, pid, place_id, hours, now=None):
         raise HTTPException(409, "이미 탐험에 나가 있습니다.")
     if db.q1("SELECT pos FROM rank_team WHERE user_id=? AND pokemon_id=?", (uid, int(pid))) is not None:
         raise HTTPException(409, "랭크 팀에 든 포켓몬은 보낼 수 없습니다. 랭크 팀에서 먼저 빼 주세요.")
+    if db.q1("SELECT pos FROM rank2_team WHERE user_id=? AND pokemon_id=?", (uid, int(pid))) is not None:
+        raise HTTPException(409, "2:2 랭크 팀에 든 포켓몬은 보낼 수 없습니다. 2:2 팀에서 먼저 빼 주세요.")
     if len(_rows(uid)) >= X.SLOTS:
         raise HTTPException(409, "탐험 칸이 꽉 찼습니다 (%d칸). 돌아온 보따리를 먼저 받아 주세요." % X.SLOTS)
     grow_row = _grow_row(uid, pid)

@@ -415,6 +415,12 @@ def give_desk_tools(uid, now=None):
             if getattr(cur, "rowcount", 1) > 0:
                 new.append(iid)
                 continue
+        elif bag_count(uid, iid) <= 0 and db.q1("SELECT 1 FROM gift WHERE user_id=? AND kind='item' AND item_id=?",
+                                                (uid, iid)) is None:
+            # '줬다' 표시만 있고 도구가 가방에도 선물함에도 없다 (표시를 쓴 뒤 선물을 넣다 끊긴 경우 - 검토 11/30). 이 도구는
+            # 팔거나 쓸 수 없어 없어질 길이 없으니, 없으면 잃은 것이다 - 다시 넣는다. 안 넣으면 그 사람은 연못 · 화단을 못 꺼낸다.
+            new.append(iid)
+            continue
         _tools_seen.add((uid, iid))         # 이미 줬다 (다른 요청이 방금 줬어도)
     if not new:
         return []

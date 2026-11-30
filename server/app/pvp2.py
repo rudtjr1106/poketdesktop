@@ -70,8 +70,11 @@ def team_source(uid):
 
 
 def team(uid):
-    """2:2 랭크에서 실제로 싸우는 팀 (레벨은 아직 안 자른 것)."""
-    return pvp.restrict(team_source(uid))[0][:TEAM_SIZE]
+    """2:2 랭크에서 실제로 싸우는 팀 (레벨은 아직 안 자른 것). 탐험에 나가 있는 포켓몬은 빠진다 (검토 11/30 -
+    탐험이 2:2 팀을 막기 전에 보낸 것 · 다른 길로 나간 것이 있어도 싸우지 않게)."""
+    from . import expedition
+    away = expedition.away_ids(uid)
+    return [m for m in pvp.restrict(team_source(uid))[0] if m.get("id") not in away][:TEAM_SIZE]
 
 
 def set_team(uid, ids):
@@ -241,14 +244,14 @@ def run_match(a_uid, b_uid, seed=None, practice=None):
     seed = random.randrange(1 << 30) if seed is None else int(seed)
     from . import gimmick, mega
     from common import double_ai as DA         # (판을 걸 때만 부른다 - 서버가 뜰 때 더블 AI 를 안 읽는다)
-    out = DA.simulate(dex, a_mons, b_mons, seed=seed,
+    a_name, b_name = pvp._name(a_uid), pvp._name(b_uid)
+    out = DA.simulate(dex, a_mons, b_mons, seed=seed, names=(a_name, b_name),
                       keystone={"me": mega.has_keystone(a_uid), "foe": mega.has_keystone(b_uid)},
                       zring=gimmick.flags(a_uid, b_uid), tera_orb=gimmick.orbs(a_uid, b_uid),
                       max_turns=MAX_TURNS)
     res_a = {"me": "win", "foe": "lose", "draw": "draw"}[out["winner"]]
     res_b = {"win": "lose", "lose": "win", "draw": "draw"}[res_a]
     winner_id = a_uid if res_a == "win" else (b_uid if res_a == "lose" else None)
-    a_name, b_name = pvp._name(a_uid), pvp._name(b_uid)
     row_a, row_b = stat_row(a_uid), stat_row(b_uid)
     money_a = pvp._rating_row(a_uid)
     pay_a, day, used_a = pvp._reward_for(a_uid, money_a, "random", res_a, practice)

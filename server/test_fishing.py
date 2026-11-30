@@ -584,6 +584,18 @@ def test_desk_tools():
     chk("  선물 글이 쓰는 법을 알려 준다", g and "낡은낚싯대" in g["message"] and "고라파덕물뿌리개" in g["message"]
         and "끌어서 옮길" in g["message"], g and dict(g))
     chk("  칭호 · 명패 목록에는 안 섞인다 (season.owned)", season.owned(uid) == ([], []), season.owned(uid))
+    # 검토 (11/30): '줬다' 표시만 남고 선물이 사라졌으면 (표시를 쓴 뒤 선물을 넣다 끊김) 다시 넣는다
+    lost = angler()
+    items._tools_seen.clear()
+    fishing.card(lost)
+    db.run("DELETE FROM gift WHERE user_id=? AND item_id='OLDROD'", (lost,))
+    items._tools_seen.clear()                   # (서버가 다시 떴다)
+    fishing.card(lost)
+    chk("표시만 있고 가방 · 선물함에 없는 도구는 다시 넣는다", tool_gifts(lost).count("OLDROD") == 1
+        and tool_marks(lost) == ["OLDROD", "SPRAYDUCK"], (tool_gifts(lost), tool_marks(lost)))
+    items._tools_seen.clear()
+    fishing.card(lost)
+    chk("  선물함에 있으면 더 넣지 않는다", tool_gifts(lost).count("OLDROD") == 1, tool_gifts(lost))
     fishing.card(uid)
     items._tools_seen.clear()                                 # 서버를 다시 켠 것처럼 (이 프로세스의 기억 없이)
     fishing.card(uid)

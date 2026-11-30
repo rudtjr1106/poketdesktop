@@ -836,8 +836,9 @@ def _last_met(uid, minutes, practice=True, today_only=False):
     if today_only:
         since = max(since, _day_start())
     cut = _iso(since)
+    # 2:2 랭크 판(kind 'double', 시즌 7)은 1:1 의 쿨타임 · 건너뛰기에 안 넣는다 - 2:2 는 pvp2._met 이 따로 센다
     rows = db.q("SELECT foe_id, MAX(ended_at) last FROM battle_record"
-                " WHERE user_id=? AND ended_at > ? AND foe_id IS NOT NULL"
+                " WHERE user_id=? AND ended_at > ? AND foe_id IS NOT NULL AND kind<>'double'"
                 + ("" if practice else " AND practice=0") +
                 " GROUP BY foe_id", (uid, cut))
     return dict((r["foe_id"], r["last"]) for r in rows)
@@ -1187,6 +1188,10 @@ def match_view(uid, mid):
     # 칭호·명패·티어는 **지금** 값이다(판 때의 값을 따로 남기지 않는다).
     # 투기장 이름표에 붙는 장식이라 지난 판을 다시 볼 때 지금 것이 떠도 된다.
     d = season.deco(foe_id)
+    if m["kind"] == "double":
+        # 2:2 다시 보기의 이름표에는 2:2 티어 (1:1 티어가 아니다)
+        from . import pvp2
+        d = dict(d, **season.tier_public(season.tier_of(pvp2.stat_row(foe_id)["rp"] or 0)))
     for k in ("title", "frame", "frameColor", "tier", "tierKr"):
         if d.get(k):
             foe[k] = d[k]
@@ -1311,10 +1316,11 @@ def clear_records(uid, rid=None):
 
     지운 줄 수를 돌려준다.
     """
+    # 1:1 전적 화면의 지우기다 - 2:2 판(kind 'double')은 남긴다 (2:2 의 쿨타임 · 같은 상대 막이가 이 줄로 센다)
     if rid is not None:
-        return db.run("DELETE FROM battle_record WHERE id=? AND user_id=?",
+        return db.run("DELETE FROM battle_record WHERE id=? AND user_id=? AND kind<>'double'",
                       (rid, uid)).rowcount
-    return db.run("DELETE FROM battle_record WHERE user_id=?", (uid,)).rowcount
+    return db.run("DELETE FROM battle_record WHERE user_id=? AND kind<>'double'", (uid,)).rowcount
 
 
 def summary(uid):
