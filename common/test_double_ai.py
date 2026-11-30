@@ -14,6 +14,8 @@
   · 수읽기(SEARCH): 끄면 어림 셈 그대로 · 셈 상한을 다 쓰면 어림 셈 · 진짜 판을 안 건드린다 · 형세 평가의 부호.
     수읽기 대 어림 셈 맞대결 · 멍청해 보이는 수는 tools/double_ai_eval.py 가 잰다 (오래 걸린다).
   · 아군이 안 막는데 지진을 쓰지 않는다 · 나온 첫 턴에 속이기 · 방어를 두 턴 내리 안 쓴다.
+  · 두 사람이 한 편 (2:2 랭크, 12/1): 편마다 넷씩 여덟으로 끝까지 · 고른 것은 엔진이 다 받는다 (바꾸기 · 쓰러진 자리는 그
+    자리 주인의 것만) · teams 의 trainers · 일의 tr · 같은 시드면 같은 판 · left 는 편 전체.
 """
 import hashlib
 import json
@@ -408,6 +410,63 @@ def crafted():
     AI.STRICT = False
 
 
+def multi_checks(games):
+    print("\n== 두 사람이 한 편 (2:2 랭크, 12/1): 편마다 넷씩 여덟으로 %d판 (셋에 하나는 수읽기)" % games)
+    AI.STRICT = True
+    before = dict(AI.STATS)
+    broke, turns = [], 0
+    for g in range(games):
+        rng = random.Random(8100 + g)
+        t = [strong_team(rng) if g % 2 else random_team(rng) for _ in range(4)]
+        gm = {"keystone": {"me": [True, False], "foe": [True, True]}, "zring": {"me": [False, True], "foe": [True, False]},
+              "tera_orb": {"me": [True, True], "foe": [False, True]}} if g % 2 == 0 else {}
+        try:
+            res = AI.simulate(DEX, [t[0], t[1]], [t[2], t[3]], seed=g, names=(("가", "다"), ("나", "라")),
+                              search=(g % 3 == 0), **gm)
+            ev = res["events"]
+            tr = ev[0].get("trainers") or {}
+            assert ev[0]["t"] == "teams" and len(ev[0]["me"]) == 8 and len(ev[0]["foe"]) == 8, "teams 8 · 8"
+            assert [x["slots"] for x in tr["me"]] == [[0, 1, 2, 3], [4, 5, 6, 7]] and \
+                [x["name"] for x in tr["foe"]] == ["나", "라"], ("trainers", tr)
+            for e in ev:
+                if e.get("t") == "switch":
+                    assert e["slot"] in tr["me" if e["at"][0] == "a" else "foe"][e["tr"]]["slots"], ("주인", e)
+            assert ev[-1]["t"] == "match" and 0 <= res["left"]["me"] <= 8 and 0 <= res["left"]["foe"] <= 8
+            assert (res["winner"] != "me" or res["left"]["me"] > 0) and (res["winner"] != "foe" or res["left"]["foe"] > 0)
+            turns += res["turns"]
+        except Exception as e:                                # noqa: BLE001
+            import traceback
+            broke.append((g, repr(e)[:160], traceback.format_exc().strip().splitlines()[-3][-120:]))
+    fb = AI.STATS["fallback"] - before["fallback"]
+    err = sum(AI.STATS[k] - before[k] for k in ("error", "sim_error", "search_error"))
+    chk("전부 끝까지 간다 · AI 가 고른 것은 엔진이 다 받는다 (STRICT) · 내보낸 포켓몬은 늘 그 자리 주인의 것",
+        not broke and fb == 0 and err == 0, (broke[:3], fb, err))
+    print("       평균 %.1f턴" % (turns / float(max(1, games))))
+
+    rng = random.Random(8200)
+    t = [strong_team(rng) for _ in range(4)]
+    r1 = AI.simulate(DEX, [t[0], t[1]], [t[2], t[3]], seed=3, names=(("가", "다"), ("나", "라")))
+    r2 = AI.simulate(DEX, json.loads(json.dumps([t[0], t[1]])), json.loads(json.dumps([t[2], t[3]])), seed=3,
+                     names=(("가", "다"), ("나", "라")))
+    chk("  같은 시드 · 같은 팀이면 같은 판", json.dumps(r1["events"], sort_keys=True) == json.dumps(r2["events"], sort_keys=True))
+    over = [e for e in r1["events"] if e.get("t") == "over"]
+    chk("  이긴 글은 편의 두 사람", over and (r1["winner"] == "draw" or
+                                     ("가 · 다" if r1["winner"] == "me" else "나 · 라") in over[-1]["text"]), over[-1:])
+
+    db = D.DoubleBattle(DEX, [(1, "가", [bulky(), bulky("BLISSEY")]), (3, "다", [bulky("GOLEM"), bulky("MILTANK")])],
+                        [(2, "나", [bulky(), bulky()]), (4, "라", [bulky(), bulky()])], rng=random.Random(4), max_turns=60)
+    db.start()
+    db.mon("a", 1).hp = 1
+    db.choose("a", "picks", AI.choose(db, "a", random.Random(1), search=False))
+    db.choose("b", "picks", [{"pos": 0, "kind": "move", "move": "TACKLE", "target": "foe1"},
+                             {"pos": 1, "kind": "move", "move": "TACKLE", "target": "foe1"}])
+    db.resolve()
+    got = AI.choose(db, "a", random.Random(1), search=True, budget=AI.Budget()) if db.phase() == "switch" else None
+    chk("  쓰러진 짝의 자리는 짝의 남은 포켓몬으로 (첫 사람의 것은 안 고른다)", db.side("a").need == [1]
+        and got == [{"pos": 1, "kind": "switch", "slot": 3}], (db.side("a").need, got))
+    AI.STRICT = False
+
+
 def go_ai(db):
     for who in ("a", "b"):
         if db.can_act(who):
@@ -425,6 +484,7 @@ def main():
     deterministic()
     soak(60 if quick else 320)
     versus(20 if quick else 100)
+    multi_checks(6 if quick else 30)
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
 

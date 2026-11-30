@@ -1136,14 +1136,32 @@ def fight_status(uid):
 
 
 # ---------------------------------------------------------------- 조회
+# 안 본 대전 (a · b 와 2:2 의 짝 a2 · 둘째 상대 b2). 넷 다 (칸, 봤나) 색인이 있어 색인만 읽는다 (db.MIGRATION_INDEXES)
+_UNSEEN = "(a_id=? AND a_seen=0) OR (b_id=? AND b_seen=0) OR (a2_id=? AND a2_seen=0) OR (b2_id=? AND b2_seen=0)"
+
+
 def unseen(uid, limit=10):
-    """내가 아직 안 본 대전. 상대가 걸어와서 생긴 것도 여기 들어온다."""
+    """내가 아직 안 본 대전. 상대가 걸어와서 생긴 것도 여기 들어온다 (2:2 에 짝 · 상대로 불려 간 판도)."""
     rows = db.q(
-        "SELECT id, kind, a_id, b_id, a_name, b_name, winner, created_at"
-        " FROM pvp_match WHERE (a_id=? AND a_seen=0) OR (b_id=? AND b_seen=0)"
-        " ORDER BY id DESC LIMIT ?", (uid, uid, limit))
+        "SELECT id, kind, a_id, b_id, a_name, b_name, a2_id, a2_name, b2_id, b2_name, winner, created_at"
+        " FROM pvp_match WHERE " + _UNSEEN +
+        " ORDER BY id DESC LIMIT ?", (uid, uid, uid, uid, limit))
     out = []
     for m in rows:
+        if m["a2_id"] is not None:
+            # 2:2 랭크 (두 사람씩): 상대는 둘을 이은 이름, 이긴 판은 편으로 (winner 는 그 편 첫 사람)
+            side_a = uid in (m["a_id"], m["a2_id"])
+            ids = (m["a_id"], m["a2_id"]) if side_a else (m["b_id"], m["b2_id"])
+            out.append({
+                "id": m["id"], "kind": m["kind"],
+                "foe": " · ".join((m["b_name"], m["b2_name"]) if side_a else (m["a_name"], m["a2_name"])),
+                "foeId": m["b_id"] if side_a else m["a_id"],
+                "partner": (m["a2_name"] if uid == m["a_id"] else m["a_name"]) if side_a
+                else (m["b2_name"] if uid == m["b_id"] else m["b_name"]),
+                "attacked": uid == m["a_id"],
+                "result": ("draw" if m["winner"] is None else "win" if m["winner"] in ids else "lose"),
+                "at": m["created_at"]})
+            continue
         mine_is_a = m["a_id"] == uid
         out.append({
             "id": m["id"], "kind": m["kind"],
@@ -1159,15 +1177,17 @@ def unseen(uid, limit=10):
 
 
 def unseen_count(uid):
-    r = db.q1("SELECT COUNT(*) c FROM pvp_match"
-              " WHERE (a_id=? AND a_seen=0) OR (b_id=? AND b_seen=0)",
-              (uid, uid))
+    r = db.q1("SELECT COUNT(*) c FROM pvp_match WHERE " + _UNSEEN, (uid, uid, uid, uid))
     return r["c"] if r else 0
 
 
 def match_view(uid, mid):
     """재생에 필요한 것을 돌려준다. 내가 낀 판만 볼 수 있다."""
     m = db.q1("SELECT * FROM pvp_match WHERE id=?", (mid,))
+    if m and m["kind"] == "double" and m["a2_id"] is not None:
+        # 2:2 랭크 (두 사람씩, 12/1): 넷 다 볼 수 있다 - 시점 · 이름표는 pvp2 가 만든다
+        from . import pvp2
+        return pvp2.match_view(uid, m)
     if not m or uid not in (m["a_id"], m["b_id"]):
         return None
     mine_is_a = uid == m["a_id"]
@@ -1205,9 +1225,9 @@ def match_view(uid, mid):
             foe["guild"] = g
     except Exception:                                       # noqa: BLE001
         pass
-    rec = db.q1("SELECT rp_delta, rp, practice FROM battle_record WHERE match_id=?"
+    rec = db.q1("SELECT rp_delta, rp, practice, started FROM battle_record WHERE match_id=?"
                 " AND user_id=?", (mid, uid))
-    return {
+    out = {
         "id": m["id"], "kind": m["kind"], "result": result,
         "turns": m["turns"], "events": events,
         "me": {"name": m["a_name"] if mine_is_a else m["b_name"]},
@@ -1221,18 +1241,26 @@ def match_view(uid, mid):
         # 연습판 (하루 20판 뒤): 결과 화면이 '연습판 · 점수 변화 없음' 을 적는다
         "practice": bool(rec["practice"]) if rec else False,
     }
+    if m["kind"] == "double":
+        # 2:2 다시 보기: 내가 건 판인가 (걸려온 판은 '불려 간 판 · RP 변화 없음' - 화면이 rpDelta 로 짐작하지 않게)
+        out["started"] = bool(rec["started"]) if rec else mine_is_a
+    return out
 
 
 def mark_seen(uid, mid):
     """다 봤다고 표시. 양쪽이 다 보면 로그를 지워도 된다."""
     col = None
-    m = db.q1("SELECT a_id, b_id FROM pvp_match WHERE id=?", (mid,))
+    m = db.q1("SELECT a_id, b_id, a2_id, b2_id FROM pvp_match WHERE id=?", (mid,))
     if not m:
         return False
     if uid == m["a_id"]:
         col = "a_seen"
     elif uid == m["b_id"]:
         col = "b_seen"
+    elif m["a2_id"] is not None and uid == m["a2_id"]:
+        col = "a2_seen"                     # 2:2 랭크: 건 사람의 짝
+    elif m["b2_id"] is not None and uid == m["b2_id"]:
+        col = "b2_seen"                     # 2:2 랭크: 둘째 상대
     else:
         return False
     db.run("UPDATE pvp_match SET %s=1 WHERE id=?" % col, (mid,))
@@ -1290,6 +1318,9 @@ def records(uid, limit=30, fmt="single"):
                     "canFight": (fid is not None and why.get(fid) is None),
                     "whyNot": why.get(fid) if fid is not None
                               else "상대가 누구인지 남아 있지 않습니다."})
+        if double:
+            # 2:2 랭크 (두 사람씩, 12/1): foe 는 상대 둘을 이은 이름 ('B1 · B2'), partner 는 내 짝 (한 사람씩 붙은 옛 판은 None)
+            out[-1]["partner"] = r["partner_name"]
     return out
 
 
@@ -1398,8 +1429,9 @@ def prune(days=KEEP_DAYS, practice_days=PRACTICE_KEEP_DAYS):
     연습판 로그는 봤든 안 봤든 practice_days 가 지나면 치운다 (PRACTICE_KEEP_DAYS).
     """
     cut = _iso(_now() - datetime.timedelta(days=days))
+    # 2:2 의 짝 · 둘째 상대(a2 · b2)도 다 봐야 치운다 - 한 사람씩 붙은 판은 그 칸이 1 이다
     db.run("DELETE FROM pvp_match WHERE created_at < ?"
-           " AND a_seen=1 AND b_seen=1", (cut,))
+           " AND a_seen=1 AND b_seen=1 AND a2_seen=1 AND b2_seen=1", (cut,))
     db.run("DELETE FROM pvp_match WHERE practice=1 AND created_at < ?",
            (_iso(_now() - datetime.timedelta(days=practice_days)),))
     # 주인 없는 판도 같이 치운다.

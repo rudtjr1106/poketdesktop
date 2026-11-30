@@ -22,8 +22,26 @@ ui_live_double 과 같은 배치. b 가 봐도 자기 0번이 같은 자리다):
 **판이 길어도 끝까지 볼 만해야 한다.** 더블은 한 턴에 기술이 넷이라 같은 간격으로 틀면 싱글의 두 배가
 넘는다. 그래서 (1) 엔진의 잔말(효과가 굉장했다 · 고르는 중 ...)은 기다리지 않고 넘기고, (2) 간격은 Arena 의
 _pace 와 같은 틀로 줄이고, (3) 기술 연출은 시계를 빨리 돌려(fx_clock) 최대 FX_SPEED_MAX 배로 당긴다.
+
+**편마다 두 사람** (2.6.0, 시즌 7 - "실제 사람도 2:2"): 한 편 = 두 사람, 사람마다 자기 2:2 팀 네 마리 (한 편에
+여덟, 모두 열여섯). 사람마다 자리 하나를 맡는다 - 0번 사람이 me0 · foe0, 1번 사람이 me1 · foe1 에서 시작하고,
+쓰러지면 **그 포켓몬 주인의 팀에서만** 다음이 나온다. 한 사람이 다 쓰러지면 그 자리는 빈 채로 같은 편 혼자 싸운다.
+판은 서버가 계산하고 여기서는 다시 볼 뿐이다. 보는 사람은 건 사람 · 같은 편 · 상대 누구든 된다 (서버가 보는
+사람 쪽으로 뒤집어 준다). 무엇이 다른지:
+
+    명단        teams 에 trainers {me: [사람, 사람], foe: [...]} (사람 = {name, slots}) - 대전 view 의 trainers 는
+                보는 사람 칸에 you, 장식(칭호 · 명패 · 티어 · 길드)까지 싣는다 (trainers_of)
+    소집 · 입장  반원을 위아래 두 무리로 나눈다: 0번 사람(자리 0 = 뒷줄)의 네 마리가 위, 1번 사람(자리 1 = 앞줄)의
+                네 마리가 아래 (multi_seat). 무리마다 그 사람 이름을 한 번 적는다 - 보는 사람 자신은 '나' (_name_plates)
+    대결        switch · recall 에 tr (그 편 안의 주인 번호). 나오는 포켓몬은 주인의 무리에서 걸어 나오고, 자리
+                이름표 맨 위에 주인 이름을 작게 그 사람 빛깔로 (Plate.owner)
+    결과        같은 편 이름까지 적는다. RP 는 버튼을 누른 사람만 바뀐다 - 불려 간 사람은 'RP 변화 없음'
+
+trainers 가 없는 옛 더블 판(편마다 한 사람, 네 마리)은 예전 그대로 재생한다.
 """
+import math
 import time
+import tkinter.font as tkfont
 import traceback
 
 from . import arena as A
@@ -41,6 +59,9 @@ BACK_ROW = ("me0", "foe1")            # 뒷줄 (화면 위쪽) - 이름표를 �
 STEP_GAP = 110                        # 교체 · 물러나기 · 자리 바꾸기 뒤 (걷는 동안 다음 교체가 같이 걷는다)
 # 일 재생(소집 · 입장 · 결과 · 해산 빼고)을 이 안에. 넘치면 줄인다 (_pace). 앞뒤 연출까지 더하면 50초 안쪽.
 TARGET_SECONDS = 38
+# 편마다 두 사람(열여섯 마리)인 판. 쓰러뜨릴 것이 두 배라 일도 두 배 가까이 된다 - 38초에 맞추면 MIN_SCALE 에
+# 걸려 빨리 감기만 보인다. 조금 늘려 잡는다 (소집 · 입장 · 결과 · 해산 8초쯤을 더해도 1분 안쪽).
+TARGET_SECONDS_MULTI = 50
 MIN_SCALE = 0.3                       # 아무리 길어도 이 아래로는 안 줄인다
 MIN_GAP = 60                          # 아무리 줄여도 이만큼은 쉰다
 # 일 하나가 (줄이기 전에) 걸리는 시간의 어림 (ms) - 실제로 재 본 값 (11턴 판: 기술 평균 1.28초, 맞음 0.47초 ...)
@@ -60,9 +81,77 @@ STATUS_KR = {"burn": "화상", "paralysis": "마비", "poison": "독", "toxic": 
 STAGE_KR = {"atk": "공격", "def": "방어", "spa": "특공", "spd": "특방", "spe": "스피드",
             "acc": "명중", "eva": "회피"}
 
+# ---- 편마다 두 사람 (2.6.0) ----
+GROUP_N = 4                           # 한 사람 몫 (2:2 팀 네 마리). 모자라면 무리의 끝(반원 끝)부터 채운다
+MULTI_SPREAD = 1.2                    # 여덟 마리가 서는 반원의 벌어짐 (라디안, 위아래로 약 69도)
+MULTI_GAP = 0.25                      # 위 무리와 아래 무리 사이에 비우는 몫 (반원의 -1~1 중 가운데 ±이만큼)
+# 사람 빛깔 - 무리 이름표의 테두리 · 자리 이름표의 주인 글씨 · 테두리. 보는 사람과 같은 편은 푸른 쪽, 상대는 붉은 쪽
+YOU_COLOR = "#7fd7ff"
+MATE_COLOR = "#9be37b"
+FOE_COLORS = ("#ff9a9a", "#ffc46b")
+PULLED_TEXT = "불려 간 판 · RP 변화 없음"      # 버튼을 누른 사람만 RP 가 바뀐다
+
 
 def side_of(key):
     return "me" if str(key).startswith("me") else "foe"
+
+
+def trainers_of(view):
+    """편마다 두 사람인 판(2.6.0)이면 {"me": [사람, 사람], "foe": [사람, 사람]}, 옛 판(편마다 한 사람)이면 None.
+
+    사람 = {name, slots(그 사람 포켓몬의 명단 번호), you?(보는 사람), title · frameColor · tierKr · guild ...}.
+    명단(teams)의 trainers 가 바탕이고, 대전 view 의 trainers(you · 장식이 있다)를 같은 차례로 덮는다. 한쪽에만
+    있어도 된다. 어느 편이든 두 사람 이상이어야 두 사람 판으로 친다.
+    """
+    view = view or {}
+    teams = next((e for e in (view.get("events") or []) if isinstance(e, dict) and e.get("t") == "teams"), {})
+    tv, te = view.get("trainers") or {}, teams.get("trainers") or {}
+    if not isinstance(tv, dict) or not isinstance(te, dict):
+        return None
+    out = {}
+    for side in ("me", "foe"):
+        base = [dict(t) for t in (te.get(side) or []) if isinstance(t, dict)]
+        over = [t for t in (tv.get(side) or []) if isinstance(t, dict)]
+        rows = []
+        for i in range(max(len(base), len(over))):
+            row = dict(base[i]) if i < len(base) else {}
+            row.update(over[i] if i < len(over) else {})
+            if not row.get("slots") and i < len(base):
+                row["slots"] = base[i].get("slots")            # (view 쪽이 slots 를 빠뜨려도 명단 것을)
+            row["slots"] = [s for s in (row.get("slots") or []) if isinstance(s, int)]
+            rows.append(row)
+        out[side] = rows
+    if not any(len(out[s]) >= 2 for s in out):
+        return None
+    return out
+
+
+def multi_seat(ring, side, g, j, n=GROUP_N):
+    """편마다 두 사람인 판의 소집 자리 (발밑). g = 그 편 안의 사람 번호, j = 그 사람 몫 안의 차례, n = 그 사람 몫.
+
+    반원(arena_layout.seat_point 와 같은 링 · 같은 눌림)을 위아래 둘로 나눈다. 0번 사람은 위 무리, 1번 사람은 아래
+    무리 - 0번이 맡는 자리 0 은 뒷줄(위), 1번의 자리 1 은 앞줄(아래)이라 저마다 자기 자리에서 가까운 쪽에 모인다.
+    무리 안은 반원의 끝(위 무리는 맨 위, 아래 무리는 맨 아래 - 링 가운데에 가장 가까운 자리)부터 j 차례로, 두 무리가
+    위아래로 거울처럼 선다. 먼저 나가는 j=0 의 자리가 끝이라, 싸우는 동안 그 자리가 비어 앞줄 이름표(발밑)가 아래
+    무리 끝 도트의 머리를 덮지 않는다. 몫이 넷보다 적어도 넷 자리로 재고 끝부터 채운다 (사람마다 같은 자리).
+    가운데(MULTI_GAP)를 비워 두 무리가 갈라져 보이게 한다. 가운데선에서 떨어지는 것 · 화면 밖으로 안 나가게 당기는
+    것은 seat_point 와 같다. 다만 좁은 화면이라고 반원을 더 벌리지는 않는다 (spread_for) - 여덟이면 거의 늘 끝까지
+    벌어져서, 양 끝 자리가 가운데선으로 몰려 내 위 무리와 상대 위 무리가 맞붙었다. 좁으면 무리 안에서 겹치는 것을
+    받아들인다 (어느 편 누구의 것인지는 무리가 갈라져 있어야 보인다).
+
+        기본 무대(r 209, 도트 48): 무리 안 이웃끼리 42px 넘게, 두 무리 사이 72px, 맨 위 자리는 가운데에서 76px
+    """
+    n = max(GROUP_N, int(n or 0))
+    r, rf = ring["r"], ring["r"] * L.RING_FLATTEN
+    sp = MULTI_SPREAD
+    k = max(0, min(n - 1, int(j))) / float(n - 1)
+    t = (-1.0 + (1.0 - MULTI_GAP) * k) if not g else (1.0 - (1.0 - MULTI_GAP) * k)
+    dx = max(math.cos(t * sp) * r, min(r * 0.5, ring["h"] * 0.45))
+    cx = ring["cx"] + (dx if side == "foe" else -dx)
+    sy = ring["cy"] + math.sin(t * sp) * rf
+    x1, y1, x2, y2 = ring["rect"]
+    s = ring["sprite"]
+    return max(x1 + s / 2.0, min(cx, x2 - s / 2.0)), max(y1 + s, min(sy, y2))
 
 
 def duel_spots(ring):
@@ -104,9 +193,11 @@ def fix_roster(view, has_sprite=None):
     teams = dict(evs[ti])
     first = {"me": {}, "foe": {}}
     for e in evs:
-        if isinstance(e, dict) and e.get("t") == "switch" and e.get("who") in first \
-                and isinstance(e.get("slot"), int):
-            first[e["who"]].setdefault(e["slot"], e.get("mon") or {})
+        if not (isinstance(e, dict) and e.get("t") == "switch" and isinstance(e.get("slot"), int)):
+            continue
+        who = e.get("who") if e.get("who") in first else (side_of(e["at"]) if e.get("at") else None)
+        if who in first:
+            first[who].setdefault(e["slot"], e.get("mon") or {})
     for side in ("me", "foe"):
         roster = [dict(m or {}) for m in (teams.get(side) or [])]
         for slot, mon in first[side].items():
@@ -126,25 +217,36 @@ class Plate(object):
     뒷줄은 머리 위, 앞줄은 발밑에 붙는다 - 두 줄이 위아래로 붙어 서서, 앞줄 이름표를 머리 위에 달면 뒷줄
     도트의 발을 덮는다. 체력 막대는 fx_layer.HpBar 처럼 스르륵 줄고 같은 색 신호를 쓴다.
     도형은 한 번 만들고 자리만 옮긴다 (프레임마다 새로 만들지 않는다).
+
+    편마다 두 사람인 판(2.6.0)은 맨 위에 작은 줄이 하나 더 있다 - 그 포켓몬 주인의 이름('나' · 같은 편 · 상대)을
+    그 사람 빛깔로, 테두리도 그 빛깔로 (owner). 옛 판은 owner 가 없어 예전 모양 그대로다.
+    폭 · 높이는 글꼴로 잰다 - 숨긴 글자는 bbox 가 비어서, 처음 붙을 때(숨긴 채 set) 크기를 못 쟀다.
     """
 
     PAD = 4
     BAR_H = 4
     MIN_W = 84
+    EDGE = "#2a3040"
 
     def __init__(self, layer, below):
         self.layer = layer
         self.below = below
         self.ratio = self.shown = 1.0
         self.name = self.hp = ""
+        self.owner = None                   # (글, 빛깔) - 편마다 두 사람인 판의 주인. 없으면 줄이 없다
+        self.oh = 0                         # 주인 줄의 높이 (없으면 0)
         self.size = (self.MIN_W, 24)
         self.on = False
         cv = layer.cv
-        font = (U.FAMILY, U.pt(8), "bold")
+        self.fonts = {"name": (U.FAMILY, U.pt(8), "bold"), "hp": (U.FAMILY, U.pt(8)),
+                      "owner": (U.FAMILY, U.pt(7), "bold")}
         self.items = {
-            "bg": cv.create_rectangle(0, 0, 0, 0, fill="#11141c", outline="#2a3040", state="hidden"),
-            "name": cv.create_text(0, 0, anchor="nw", text="", fill="#f2f4fb", font=font, state="hidden"),
-            "hp": cv.create_text(0, 0, anchor="ne", text="", fill="#c9cfdf", font=(U.FAMILY, U.pt(8)),
+            "bg": cv.create_rectangle(0, 0, 0, 0, fill="#11141c", outline=self.EDGE, state="hidden"),
+            "owner": cv.create_text(0, 0, anchor="nw", text="", fill="#c9cfdf", font=self.fonts["owner"],
+                                    state="hidden"),
+            "name": cv.create_text(0, 0, anchor="nw", text="", fill="#f2f4fb", font=self.fonts["name"],
+                                   state="hidden"),
+            "hp": cv.create_text(0, 0, anchor="ne", text="", fill="#c9cfdf", font=self.fonts["hp"],
                                  state="hidden"),
             "bar_bg": cv.create_rectangle(0, 0, 0, 0, fill="#2a3147", outline="", state="hidden"),
             "bar": cv.create_rectangle(0, 0, 0, 0, fill="#4cd964", outline="", state="hidden"),
@@ -154,18 +256,37 @@ class Plate(object):
     def color(r):
         return "#4cd964" if r > 0.5 else "#ffcc33" if r > 0.2 else "#ff4d4d"
 
-    def set(self, name, hp, ratio):
+    def _measure(self, which, text):
+        """(폭, 줄 높이) - 글꼴로 잰다. 못 재면 어림."""
+        try:
+            cache = self.__dict__.setdefault("_fobj", {})
+            f = cache.get(which)
+            if f is None:
+                f = cache[which] = tkfont.Font(root=self.layer.cv, font=self.fonts[which])
+            return f.measure(text or ""), f.metrics("linespace")
+        except Exception:                                   # noqa: BLE001
+            return 7 * len(text or ""), 12
+
+    def set(self, name, hp, ratio, owner=None):
         cv = self.layer.cv
-        if name != self.name or hp != self.hp:
-            self.name, self.hp = name, hp
+        owner = (str(owner[0]), owner[1]) if owner and owner[0] else None
+        if name != self.name or hp != self.hp or owner != self.owner:
+            self.name, self.hp, self.owner = name, hp, owner
             try:
                 cv.itemconfigure(self.items["name"], text=name)
                 cv.itemconfigure(self.items["hp"], text=hp)
-                nb, hb = cv.bbox(self.items["name"]), cv.bbox(self.items["hp"])
-                nw = (nb[2] - nb[0]) if nb else 40
-                hw = (hb[2] - hb[0]) if hb else 30
-                th = max((nb[3] - nb[1]) if nb else 12, (hb[3] - hb[1]) if hb else 12)
-                self.size = (max(self.MIN_W, nw + hw + 10 + 2 * self.PAD), th + 3 + self.BAR_H + 2 * self.PAD)
+                cv.itemconfigure(self.items["owner"], text=owner[0] if owner else "",
+                                 fill=owner[1] if owner else "#c9cfdf")
+                cv.itemconfigure(self.items["bg"], outline=owner[1] if owner else self.EDGE)
+                if self.on:
+                    cv.itemconfigure(self.items["owner"], state="normal" if owner else "hidden")
+                nw, nh = self._measure("name", name)
+                hw, hh = self._measure("hp", hp)
+                ow, oh = self._measure("owner", owner[0]) if owner else (0, 0)
+                th = max(nh, hh)
+                self.oh = (oh + 1) if owner else 0
+                self.size = (max(self.MIN_W, nw + hw + 10 + 2 * self.PAD, ow + 2 * self.PAD),
+                             self.oh + th + 3 + self.BAR_H + 2 * self.PAD)
                 self.th = th
             except Exception:                               # noqa: BLE001
                 pass
@@ -195,13 +316,14 @@ class Plate(object):
         except Exception:                               # noqa: BLE001
             pass
         y0 = (yf + 3) if self.below else (yt - h - 8)
-        p, th = self.PAD, getattr(self, "th", 12)
+        p, th, oh = self.PAD, getattr(self, "th", 12), self.oh
         it = self.items
         try:
             cv.coords(it["bg"], x0, y0, x0 + w, y0 + h)
-            cv.coords(it["name"], x0 + p, y0 + p)
-            cv.coords(it["hp"], x0 + w - p, y0 + p)
-            by = y0 + p + th + 2
+            cv.coords(it["owner"], x0 + p, y0 + p - 1)
+            cv.coords(it["name"], x0 + p, y0 + p + oh)
+            cv.coords(it["hp"], x0 + w - p, y0 + p + oh)
+            by = y0 + p + oh + th + 2
             cv.coords(it["bar_bg"], x0 + p, by, x0 + w - p, by + self.BAR_H)
             fill = (w - 2 * p) * self.shown
             cv.coords(it["bar"], x0 + p, by, x0 + p + max(0.0, fill), by + self.BAR_H)
@@ -210,6 +332,7 @@ class Plate(object):
             if not self.on:
                 for k in ("bg", "name", "hp", "bar_bg"):
                     cv.itemconfigure(it[k], state="normal")
+                cv.itemconfigure(it["owner"], state="normal" if self.owner else "hidden")
                 self.on = True
         except Exception:                               # noqa: BLE001
             pass
@@ -292,6 +415,10 @@ class ArenaDouble(A.Arena):
         self._waiters = []                                # 다 설 때까지 기다리는 일
         self._walk_no = 0
         self._last_move = None                            # 방금 나온 기술 (효과가 없다 의 대상 찾기)
+        # 편마다 두 사람인 판 (2.6.0). 옛 판(편마다 한 사람)은 None - 그때는 아래 둘도 안 쓴다
+        self.trainers = trainers_of(self.view)
+        self.owner_at = dict((k, None) for k in KEYS)     # 자리 -> 그 자리 포켓몬 주인 (그 편 안의 사람 번호)
+        self.tr_seen = {}                                 # (편, 명단 번호) -> 주인 번호 (switch · recall 의 tr)
 
     @staticmethod
     def _sprite_check(app):
@@ -314,23 +441,225 @@ class ArenaDouble(A.Arena):
         if not self.closed and getattr(self, "ring", None):
             self.spots = duel_spots(self.ring)
 
+    # ---------------- 편마다 두 사람 (2.6.0) ----------------
+    def you(self):
+        """내 편(me) 두 사람 중 보는 사람의 번호. view 의 trainers 가 you 를 단다 - 없으면 이름으로, 그것도 없으면 0."""
+        rows = (self.trainers or {}).get("me") or []
+        g = next((i for i, t in enumerate(rows) if t.get("you")), None)
+        if g is None:
+            mine = (self.view.get("me") or {}).get("name")
+            g = next((i for i, t in enumerate(rows) if mine and t.get("name") == mine), 0)
+        return g
+
+    def owner_of(self, side, slot, tr=None):
+        """그 편 명단 번호 slot 의 주인 (그 편 안의 사람 번호). 옛 판이거나 모르면 None.
+        switch · recall 의 tr 이 먼저, 그다음 본 적 있는 tr, 그다음 명단의 slots."""
+        rows = (self.trainers or {}).get(side) or []
+        if not rows:
+            return None
+        if isinstance(tr, int) and not isinstance(tr, bool) and 0 <= tr < len(rows):
+            return tr
+        if (side, slot) in self.tr_seen:
+            return self.tr_seen[(side, slot)]
+        return next((g for g, t in enumerate(rows) if slot in (t.get("slots") or [])), None)
+
+    def owner_color(self, side, g):
+        if side == "me":
+            return YOU_COLOR if g == self.you() else MATE_COLOR
+        return FOE_COLORS[(g or 0) % len(FOE_COLORS)]
+
+    def owner_name(self, side, g):
+        """자리 이름표의 주인 글: 보는 사람은 '나', 아니면 그 사람 이름."""
+        if side == "me" and g == self.you():
+            return "나"
+        rows = (self.trainers or {}).get(side) or []
+        return ((rows[g] if g is not None and 0 <= g < len(rows) else {}).get("name")) or "?"
+
+    def group_text(self, side, g):
+        """무리 이름표의 글: 보는 사람은 '나', 아니면 '[길드] 이름 · 티어' (있는 것만)."""
+        if side == "me" and g == self.you():
+            return "나"
+        rows = (self.trainers or {}).get(side) or []
+        p = rows[g] if 0 <= g < len(rows) else {}
+        text = p.get("name") or "?"
+        if p.get("guild"):
+            text = "[%s] %s" % (p["guild"], text)
+        if p.get("tierKr"):
+            text = "%s · %s" % (text, p["tierKr"])
+        return text
+
+    def owner_tag(self, key):
+        """그 자리 이름표 맨 위의 (주인 글, 빛깔). 옛 판이거나 빈 자리 · 모르는 주인이면 None. (검사도 본다)"""
+        g = self.owner_at.get(key)
+        if not self.trainers or g is None or not self.mon_at.get(key):
+            return None
+        side = side_of(key)
+        return self.owner_name(side, g), self.owner_color(side, g)
+
+    def _group_pos(self, side, slot):
+        """(사람 번호, 그 사람 몫 안의 차례, 몫) - multi_seat 에 넘길 것. 옛 판 · 그 편이 한 사람뿐이면 None."""
+        rows = (self.trainers or {}).get(side) or []
+        if len(rows) < 2 or not isinstance(slot, int):
+            return None
+        g = self.owner_of(side, slot)
+        slots = list(rows[g].get("slots") or []) if g is not None and 0 <= g < len(rows) else []
+        if g is None:
+            g = 0 if slot < GROUP_N else 1          # 명단 slots 에 없는 번호 (어긋난 자료) - 앞 넷 · 뒤 넷으로 어림
+        j = slots.index(slot) if slot in slots else slot % GROUP_N
+        return min(1, g), j, len(slots)
+
+    def _seat_of(self, side, i):
+        """소집 자리 (물러난 포켓몬이 돌아가는 자리도). 두 사람 판은 주인의 무리 안 (multi_seat), 옛 판은 Arena 그대로."""
+        pos = self._group_pos(side, i) if self.trainers else None
+        if pos is None:
+            return A.Arena._seat_of(self, side, i)
+        return multi_seat(self.ring, side, *pos)
+
+    def _entry_of(self, side, slot):
+        """화면 밖 등장 지점 - 자기 소집 자리와 같은 높이에서 옆으로 (arena_layout.entry_point 와 같은 약속)."""
+        _sx, sy = self._seat_of(side, slot)
+        x1, _y1, x2, _y2 = self.ring["rect"]
+        return ((x2 + 90.0) if side == "foe" else (x1 - 90.0)), sy
+
+    def _slot_of_pet(self, pet):
+        """내 쪽 도트의 명단 번호. 명단대로 새로 세운 도트는 붙인 번호(-2000-i), 바탕화면 도트는 목록 차례."""
+        pid = getattr(pet, "id", None)
+        if pet in self.made_mine and isinstance(pid, int) and pid <= -2000:
+            return -2000 - pid
+        return self.mine.index(pet) if pet in self.mine else 0
+
+    @staticmethod
+    def _arena_mon(pid, mon):
+        """Overlay.make 에 넘길 도트 자료 (Arena._enter_foes · _my_side 와 같은 꼴)."""
+        return {"id": pid, "num": mon.get("num"), "shiny": bool(mon.get("shiny")), "tint": mon.get("tint"),
+                "info": {"name": mon.get("name"), "species": mon.get("species"), "level": mon.get("level"),
+                         "types": []}}
+
+    def _my_side(self, ov, roster):
+        """Arena 그대로 세우고, 두 사람 판이면 새로 세운 도트를 자기 무리 높이의 화면 밖으로 옮겨 둔다."""
+        A.Arena._my_side(self, ov, roster)
+        if not self.trainers:
+            return
+        for p in self.made_mine:
+            ex, ey = self._entry_of("me", self._slot_of_pet(p))
+            p.x, p.y = L.feet_to_topleft(ex, ey, p.fw, p.fh)
+            p.place()
+
+    def _gather(self):
+        """소집. 두 사람 판은 저마다 주인의 무리로 (위 = 0번 사람, 아래 = 1번 사람)."""
+        if not self.trainers:
+            return A.Arena._gather(self)
+        for p in self.mine:
+            sx, sy = self._seat_of("me", self._slot_of_pet(p))
+            self._walk(p, sx, sy, A.GATHER_MS)
+        self.after(A.GATHER_MS + 120, self._enter_foes)
+
+    def _enter_foes(self):
+        """입장 (Arena._enter_foes 와 같은 걸음 - 한 마리씩 만든다). 두 사람 판은 저마다 주인의 무리로."""
+        if not self.trainers:
+            return A.Arena._enter_foes(self)
+        ov = self.app.overlay
+        if self.closed or not ov:
+            return
+        team = self.roster["foe"]
+
+        def one(i):
+            if self.closed or i >= len(team):
+                return self.after(A.ENTER_MS, self._greet)
+            try:
+                pet = ov.make(self._arena_mon(-1000 - i, team[i]), cls=A.ArenaPet)
+            except Exception as e:                          # noqa: BLE001
+                config.log("상대 도트 실패: %s / %s" % (e, traceback.format_exc()))
+                pet = None
+            if pet is not None:
+                ov.extra.append(pet)
+                self.foes.append(pet)
+                ex, ey = self._entry_of("foe", i)
+                pet.x, pet.y = L.feet_to_topleft(ex, ey, pet.fw, pet.fh)
+                pet.place()
+                if self.layer:
+                    self.layer.raise_above()        # (새 창 위로 레이어를 - Arena._enter_foes 와 같은 까닭)
+                sx, sy = self._seat_of("foe", i)
+                self._walk(pet, sx, sy, A.ENTER_MS)
+            self.after(A.ENTER_GAP, lambda: one(i + 1))
+        one(0)
+
+    def group_label_at(self, side, g):
+        """무리 이름표의 발밑 (x, y, anchor) - 화면 좌표. 위 무리는 맨 위 도트의 머리 위, 아래 무리는 맨 아래 발밑.
+        그 사람 포켓몬이 명단에 하나도 없으면 None. (검사도 본다)"""
+        rows = (self.trainers or {}).get(side) or []
+        n = len(self.roster.get(side) or [])
+        slots = [s for s in ((rows[g] if 0 <= g < len(rows) else {}).get("slots") or []) if 0 <= s < n]
+        if not slots:
+            return None
+        pts = [self._seat_of(side, s) for s in slots]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        x = (min(xs) + max(xs)) / 2.0
+        if g == 0:
+            return x, min(ys) - self.ring["sprite"] - 6, "s"
+        return x, max(ys) + 6, "n"
+
+    def _name_plates(self):
+        """누구와 싸우는지. 옛 판은 Arena 그대로 (상대 이름표 하나), 두 사람 판은 무리마다 그 사람 이름을 한 번씩 -
+        보는 사람 자신은 '나'. 테두리는 그 사람 빛깔 (자리 이름표의 주인 글씨와 같은 빛깔), 글씨는 명패가 있으면 그 색."""
+        if not self.trainers:
+            return A.Arena._name_plates(self)
+        for side in ("me", "foe"):
+            for g, person in enumerate(((self.trainers or {}).get(side) or [])[:2]):
+                at = self.group_label_at(side, g)
+                if at is None:
+                    continue
+                edge = self.owner_color(side, g)
+                mine = side == "me" and g == self.you()
+                self._group_label(at[0], at[1], self.group_text(side, g),
+                                  edge if mine else (person.get("frameColor") or edge), edge, at[2])
+
+    def _group_label(self, sx, sy, text, color, edge, anchor):
+        """무리 이름표 하나 (Arena._plate 와 같은 판 - 테두리만 사람 빛깔). 레이어 밖으로 나가면 안으로 민다."""
+        cv = self.cv
+        if cv is None:
+            return
+        x, y = self.to_local(sx, sy)
+        t = cv.create_text(x, y, text=text, fill=color, anchor=anchor, justify="center",
+                           font=(U.FAMILY, U.pt(9), "bold"))
+        bx = cv.bbox(t)
+        if not bx:
+            self.plates.append(t)
+            return
+        pad = 6
+        try:
+            cw, ch = int(cv.cget("width")), int(cv.cget("height"))
+            dx = max(pad + 2 - bx[0], min(0, cw - pad - 2 - bx[2]))
+            dy = max(5 - bx[1], min(0, ch - 5 - bx[3]))
+            if dx or dy:
+                cv.move(t, dx, dy)
+                bx = cv.bbox(t) or bx
+        except Exception:                                   # noqa: BLE001
+            pass
+        r = cv.create_rectangle(bx[0] - pad, bx[1] - 3, bx[2] + pad, bx[3] + 3, fill="#11141c", outline=edge,
+                                width=2)
+        cv.tag_lower(r, t)
+        self.plates.extend([r, t])
+
     def _pace(self):
         """Arena._pace 와 같은 틀 (판이 길면 줄인다). 다만 간격만이 아니라 **연출까지 어림해서** 줄인다.
 
         Arena 는 간격(EV_GAP)만 세고 연출은 뺀다. 더블은 기술이 많아서 그렇게 세면 11턴짜리가 75초가 걸렸다
         (기술 연출이 절반). 그래서 일마다 걸리는 시간을 어림해(EST_MS) 합이 TARGET_SECONDS 를 넘으면 그만큼
         간격 · 흔들림 · 걸음을 줄이고, 기술 연출은 같은 몫만큼 시계를 빨리 돌린다 (fx_speed = 1 / scale).
+        편마다 두 사람인 판(열여섯 마리)은 목표가 TARGET_SECONDS_MULTI 다.
         """
-        est = 0.0
-        for e in self.queue:
-            if not self._noise(e):
-                est += EST_MS.get(e.get("t"), EST_FLOAT_MS)
-        want = TARGET_SECONDS * 1000.0
+        self.est_ms = est = self.estimate_ms()
+        want = (TARGET_SECONDS_MULTI if self.trainers else TARGET_SECONDS) * 1000.0
         self.scale = max(MIN_SCALE, min(1.0, want / est)) if est > want else 1.0
         self.gap = max(MIN_GAP, int(A.EV_GAP * self.scale))
         self.fx_speed = FX_SPEED or max(1.0, min(FX_SPEED_MAX, 1.0 / self.scale))
         if est * self.scale > want * QUICK_OVER:
             self._mark_quick()
+
+    def estimate_ms(self):
+        """일 재생이 (줄이기 전에) 걸릴 어림 (ms) - 잔말은 빼고 EST_MS 로 센다. (검사 · 판 길이 재기도 본다)"""
+        return sum(float(EST_MS.get(e.get("t"), EST_FLOAT_MS)) for e in self.queue if not self._noise(e))
 
     def _mark_quick(self):
         """가장 줄여도 너무 긴 판 (40턴 넘게 몸통박치기만 하는 판 - 93초가 걸렸다): **흔한 기술은 연출 없이** 간다.
@@ -655,8 +984,10 @@ class ArenaDouble(A.Arena):
             name = "%s  %s" % (name, st)
         hp, mx = max(0, int(info.get("hp") or 0)), int(info.get("maxhp") or 0) or 1
         ratio = hp / float(mx)
-        # 내 쪽은 숫자, 상대는 몇 % (실시간 더블 창과 같다)
-        text = ("%d/%d" % (hp, mx)) if side_of(key) == "me" else ("%d%%" % int(round(ratio * 100)))
+        # 내 쪽은 숫자, 상대는 몇 % (실시간 더블 창과 같다). 두 사람 판이면 **내 포켓몬만** 숫자 - 같은 편 짝의 것은
+        # 상대처럼 % (서버도 짝의 포켓몬은 상대 것처럼 줄여서 준다 - double_battle.view_log 의 mine)
+        own = side_of(key) == "me" and (not self.trainers or self.owner_at.get(key) in (None, self.you()))
+        text = ("%d/%d" % (hp, mx)) if own else ("%d%%" % int(round(ratio * 100)))
         return name, text, ratio
 
     def _plate_set(self, key, snap=False):
@@ -670,7 +1001,7 @@ class ArenaDouble(A.Arena):
             return
         if plate is None:
             plate = self.plates_at[key] = Plate(self.layer, below=key not in BACK_ROW)
-        plate.set(*got)
+        plate.set(*got, owner=self.owner_tag(key))
         if snap:
             plate.snap()
         self._place_plate(key, plate)        # 다음 틱을 기다리지 않고 바로 (나오는 순간부터 이름표가 붙어 있다)
@@ -700,6 +1031,7 @@ class ArenaDouble(A.Arena):
             return done(0)
         side = side_of(key)
         slot = ev.get("slot") if isinstance(ev.get("slot"), int) else None
+        self._saw_owner(side, slot, ev)
         cur = self._live(key)
         new = self._pet_for(side, slot)
         if cur is not None and cur is not new and (self.mon_at.get(key) or {}).get("hp") == 0:
@@ -718,6 +1050,8 @@ class ArenaDouble(A.Arena):
                 "hp": mon.get("hp", base.get("hp")), "maxhp": mon.get("maxhp") or base.get("maxhp"),
                 "status": mon.get("status")}
         self.active[key], self.slot[key], self.mon_at[key] = new, slot, info
+        # 두 사람 판: 이 자리는 이제 이 포켓몬 주인의 것 (이름표 맨 위 줄). 옛 판은 None 그대로
+        self.owner_at[key] = self.owner_of(side, slot, ev.get("tr")) if slot is not None else None
         if slot is not None:
             self.hp_by_slot[(side, slot)] = [info["hp"], info["maxhp"]]
         self._plate_set(key, snap=True)
@@ -731,12 +1065,21 @@ class ArenaDouble(A.Arena):
         if key not in KEYS:
             return done(0)
         pet = self._live(key)
+        self._saw_owner(side_of(key), self.slot.get(key), ev)
         self.hiding.forget(key)
         if pet is not None:
             self._to_seat(key, pet, self.slot.get(key))
         self.active[key], self.slot[key], self.mon_at[key] = None, None, None
+        self.owner_at[key] = None
         self._plate_set(key)
         return done(int(STEP_GAP * self.scale))
+
+    def _saw_owner(self, side, slot, ev):
+        """switch · recall 의 tr (두 사람 판의 주인 번호)을 기억한다 - 물러날 때 돌아갈 무리 (_seat_of)."""
+        tr = ev.get("tr")
+        if self.trainers and isinstance(slot, int) and isinstance(tr, int) and not isinstance(tr, bool) \
+                and 0 <= tr < len(self.trainers.get(side) or []):
+            self.tr_seen[(side, slot)] = tr
 
     def _on_swap(self, ev, done):
         """사이드체인지: 두 자리의 포켓몬이 맞바꿔 선다. 쓴 쪽은 이제 to 자리에 있다."""
@@ -745,7 +1088,7 @@ class ArenaDouble(A.Arena):
             return done(0)
         self.hiding.forget(a)
         self.hiding.forget(b)
-        for d in (self.active, self.slot, self.mon_at):
+        for d in (self.active, self.slot, self.mon_at, self.owner_at):      # (주인도 포켓몬을 따라간다)
             d[a], d[b] = d[b], d[a]
         for k in (a, b):
             self._plate_set(k, snap=True)
@@ -770,6 +1113,7 @@ class ArenaDouble(A.Arena):
 
         def gone():
             self.active[key], self.slot[key], self.mon_at[key] = None, None, None
+            self.owner_at[key] = None
             self._plate_set(key)
             done()
         if pet is None:
@@ -884,32 +1228,68 @@ class ArenaDouble(A.Arena):
 
     # ---------------- 끝 ----------------
     def _finish(self):
-        """결과 (Arena._finish 와 같은 알림 한 줄 + 머리 위 글씨). '더블배틀' 이라고 적고 레벨 상한도 적는다."""
+        """결과 (Arena._finish 와 같은 알림 한 줄 + 머리 위 글씨). '더블배틀' 이라고 적고 레벨 상한도 적는다.
+        두 사람 판은 같은 편 이름도 적고, 불려 간 사람(같은 편 · 상대로 뽑힌 사람)은 RP 가 그대로라고 적는다."""
         if self.closed:
             return
         self.hiding.forget_all()
         res = self.view.get("result")
         msg = {"win": "이겼습니다!", "lose": "졌습니다...",
                "draw": "비겼습니다."}.get(res, "대전이 끝났습니다.")
-        foe = (self.view.get("foe") or {}).get("name") or "상대"
-        bits = []
-        if self.view.get("reward"):
-            bits.append("%s원" % format(self.view["reward"], ","))
-        if self.view.get("rpDelta"):
-            bits.append("RP %+d" % self.view["rpDelta"])
-        if self.view.get("practice"):
-            bits.append("연습판 · 점수 변화 없음")
-        if self.view.get("levelCap"):
-            bits.append("Lv.%d 상한" % self.view["levelCap"])
         try:
-            self.app.notify("%s 와(과)의 더블배틀 — %s%s"
-                            % (foe, msg, ("  (" + " · ".join(bits) + ")") if bits else ""))
+            self.app.notify(self.result_text())
         except Exception as e:                              # noqa: BLE001
             config.log("투기장(더블) 결과 알림 실패: %s" % e)
-        center = self._live("me0") or self._live("me1") or (self.mine[0] if self.mine else None)
+        mine = [k for k in ("me0", "me1") if self.trainers and self.owner_at.get(k) == self.you()]
+        center = next((self._live(k) for k in mine + ["me0", "me1"] if self._live(k)), None) \
+            or (self.mine[0] if self.mine else None)
         if center:
             self.float_over(center, msg, "#7bffa0" if res == "win" else "#ff8a8a")
         self.after(A.RESULT_MS, self._leave)
+
+    def pulled_in(self):
+        """보는 사람이 불려 간 사람인가 (두 사람 판에서 버튼을 안 누른 셋 - RP 가 안 바뀐다).
+        서버가 started 를 실으면 그것, 없으면 'RP 가 안 움직였고 연습판도 아니다' 로 본다 (건 사람은 늘 움직인다)."""
+        if not self.trainers:
+            return False
+        started = self.view.get("started")
+        if started is not None:
+            return not started
+        return not self.view.get("rpDelta") and not self.view.get("practice")
+
+    def result_text(self):
+        """결과 알림 한 줄. (검사도 본다)
+
+            옛 판      B 와(과)의 더블배틀 — 이겼습니다!  (RP +12 · Lv.50 상한)
+            두 사람 판  P 님과 한 편, B1 · B2 와(과)의 더블배틀 — 이겼습니다!  (불려 간 판 · RP 변화 없음 · Lv.50 상한)
+        """
+        v = self.view
+        res = v.get("result")
+        msg = {"win": "이겼습니다!", "lose": "졌습니다...",
+               "draw": "비겼습니다."}.get(res, "대전이 끝났습니다.")
+        foe = (v.get("foe") or {}).get("name")
+        if self.trainers and not foe:
+            foe = " · ".join(t.get("name") or "?" for t in self.trainers.get("foe") or [])
+        foe = foe or "상대"
+        bits = []
+        if v.get("reward"):
+            bits.append("%s원" % format(v["reward"], ","))
+        if v.get("rpDelta"):
+            bits.append("RP %+d" % v["rpDelta"])
+        if v.get("practice"):
+            bits.append("연습판 · 점수 변화 없음")
+        elif self.pulled_in():
+            bits.append(PULLED_TEXT)
+        if v.get("levelCap"):
+            bits.append("Lv.%d 상한" % v["levelCap"])
+        head = "%s 와(과)의 더블배틀" % foe
+        if self.trainers:
+            rows = self.trainers.get("me") or []
+            mate = (v.get("partner") or {}).get("name") or next(
+                (t.get("name") for i, t in enumerate(rows) if i != self.you() and t.get("name")), None)
+            if mate:
+                head = "%s 님과 한 편, %s" % (mate, head)
+        return "%s — %s%s" % (head, msg, ("  (" + " · ".join(bits) + ")") if bits else "")
 
     def cleanup(self):
         """원상 복귀 (Arena.cleanup). 몇 번을 불러도 안전하다. 그 앞에 더블만의 것을 거둔다."""

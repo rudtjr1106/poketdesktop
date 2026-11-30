@@ -609,8 +609,81 @@ def test_tray_menu():
     chk("풀숲 줄이 있다", any("풀숲" in x for x in labels))
     chk("패치노트 보기 줄이 있다 (1.9.0 - 예전의 '새로운 기능')",
         any(x == "패치노트 보기" for x in labels), labels)
-    chk("설정 줄이 있다 (설정 탭이 마이페이지 안으로 들어갔다)", any(x == "설정" for x in labels))
+    chk("설정 줄이 있다 (설정 탭이 마이페이지 안으로 들어갔다)", any(x == "설정 열기..." for x in labels))
     chk("게시판 줄이 있다", any(x.startswith("게시판") for x in labels))
+
+    # 맨 위 칸은 짧게 (2026-11-30, 맥 · 윈도우 '트레이 메뉴가 너무 길다'). 나머지는 배틀 / 바탕화면 / 설정 묶음 안.
+    def shape(items):
+        return ["-" if it is traymod.SEP else traymod.val(it.text) for it in items]
+
+    top = t.spec()
+    names = shape(top)
+    chk("맨 위 칸은 아홉 줄 (이벤트 줄이 없을 때) + 구분선 둘", len([x for x in names if x != "-"]) == 9
+        and names.count("-") == 2, names)
+    chk("  열기... 가 맨 위 (기본 줄) · 종료가 맨 끝", names[0] == "열기..." and top[0].default
+        and names[-1] == "종료", names)
+    chk("  숨기기 · 집중 · 배틀 · 친구 요청 · 게시판 | 바탕화면 · 설정 | 종료",
+        "숨기기" in names[1] and "집중" in names[2] and names[3] == "배틀" and names[4].startswith("친구 요청 보기")
+        and names[5].startswith("게시판") and names[6:] == ["-", "바탕화면", "설정", "-", "종료"], names)
+    groups = dict((traymod.val(it.text), it.submenu) for it in top
+                  if it is not traymod.SEP and it.submenu is not None)
+    chk("  묶음은 배틀 · 바탕화면 · 설정 셋", sorted(groups) == sorted(["배틀", "바탕화면", "설정"]), list(groups))
+    chk("  친구 요청 · 게시판은 맨 위 칸 (숫자가 유일한 단서 - 묶음 안이면 펼치기 전엔 안 보인다)",
+        not any(x.startswith(("친구 요청", "게시판")) for g in groups.values() for x in shape(g)))
+    battle = shape(groups.get("배틀") or [])
+    chk("배틀 묶음: 랜덤 배틀 · 2:2 랜덤 배틀 · 관장 도전", len(battle) == 3 and battle[0].startswith("랜덤 배틀")
+        and battle[1:] == ["2:2 랜덤 배틀", "관장 도전"], battle)
+    desk_items = groups.get("바탕화면") or []
+    desk = shape(desk_items)
+    chk("바탕화면 묶음: 거두기 · 내보내기 | 이름표 · 풀숲 | 크기 ▸ · 활동 범위 ▸ · 알림 맞추기",
+        desk == ["모두 거두기", "무작위로 내보내기", "-", "이름표 보이기", "풀숲 띄우기", "-",
+                 "포켓몬 크기", "활동 범위", "알림 맞추기..."], desk)
+    sub = dict((traymod.val(it.text), it.submenu) for it in desk_items
+               if it is not traymod.SEP and it.submenu is not None)
+    chk("  포켓몬 크기 ▸ · 활동 범위 ▸ 는 그 안의 하위 메뉴", shape(sub.get("포켓몬 크기") or [])
+        == ["작게", "보통", "크게"] and shape(sub.get("활동 범위") or [])[:4] == ["좁게", "보통", "넓게", "화면 전체"],
+        sorted(sub))
+    gear = shape(groups.get("설정") or [])
+    chk("설정 묶음: 설정 열기... · 컴퓨터 켤 때 같이 시작 · 패치노트 보기 | 버전",
+        len(gear) == 5 and gear[0] == "설정 열기..." and gear[1].startswith("컴퓨터 켤 때 같이 시작")
+        and gear[2:4] == ["패치노트 보기", "-"] and gear[4] == "버전 %s" % VERSION, gear)
+    ver = [it for it in groups.get("설정") or [] if it is not traymod.SEP and traymod.val(it.text).startswith("버전")]
+    chk("  버전 줄은 못 누른다", len(ver) == 1 and not traymod.val(ver[0].enabled))
+
+    # 묶음으로 옮겨도 누르면 하는 일은 그대로다
+    got = []
+
+    class Rec(traymod.TrayBase):
+        def call(self, fn, *a):
+            got.append((fn.__name__,) + a)
+
+    def named(n):
+        f = lambda *a: None                                # noqa: E731
+        f.__name__ = n
+        return f
+    acts = ("pvp_random", "pvp2_random", "open_gym", "recall_all", "send_random", "toggle_names", "toggle_grass",
+            "open_alarms", "set_size", "open_settings", "toggle_autostart", "open_patchnotes", "quit", "open_box")
+    for n in acts:
+        setattr(app, n, named(n))
+    rec = Rec(app)
+
+    def press(path):
+        items = rec.spec()
+        for name in path:
+            it = next(x for x in items if x is not traymod.SEP and traymod.val(x.text).startswith(name))
+            items = it.submenu
+        it.action()
+        return got.pop() if got else None
+
+    chk("  누르면 하는 일이 예전과 같다",
+        press(["배틀", "랜덤 배틀"]) == ("pvp_random",) and press(["배틀", "2:2"]) == ("pvp2_random",)
+        and press(["배틀", "관장"]) == ("open_gym",) and press(["바탕화면", "모두 거두기"]) == ("recall_all",)
+        and press(["바탕화면", "풀숲"]) == ("toggle_grass",) and press(["바탕화면", "알림 맞추기"]) == ("open_alarms",)
+        and press(["바탕화면", "포켓몬 크기", "크게"]) == ("set_size", 64)
+        and press(["설정", "설정 열기"]) == ("open_settings",) and press(["설정", "패치노트"]) == ("open_patchnotes",)
+        and press(["종료"]) == ("quit",) and press(["열기"]) == ("open_box",), got)
+    for n in acts:
+        delattr(app, n)
 
     # 요청이 없으면 숫자를 붙이지 않는다 (괄호 안에 0 이 뜨면 이상하다)
     app.friend_unseen = 0

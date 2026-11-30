@@ -55,7 +55,8 @@ def title_text(row):
 # ---------------------------------------------------------------- 랭크 팀
 # 팀 고르기 창의 아래 줄 (할 말이 없을 때, 두 마리 이상) - 게시판 #516
 MOVE_HINT = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (1번이 먼저 나갑니다)."
-# 마릿수를 박은 팀 (spec size - 2:2 랭크의 네 마리, 시즌 7): 앞의 lead 마리가 같이 먼저 나간다
+# 마릿수를 박은 팀 (spec size) 에서 먼저 나가는 마리가 여럿(lead > 1)일 때의 안내. 2:2 랭크(네 마리)는 2.6.0 부터 편마다
+# 두 사람이 한 자리씩 맡아 사람마다 1번 한 마리가 먼저 나가므로(lead 1) 지금은 MOVE_HINT 를 쓴다
 MOVE_HINT_LEAD = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (%s번이 먼저 나갑니다)."
 
 
@@ -77,7 +78,8 @@ class TeamWindow(object):
         unreg     등록 풀기 단추를 둘 때 풀고 나서 띄울 말 (2.5.8 독도 팀 - 풀면 랭크 팀으로 싸운다). 없으면 단추가 없다
         size      마릿수를 박은 팀 (시즌 7 2:2 랭크 = 4). 꼭 그만큼 골라야 저장한다. 서버가 팀에 size 를 실으면 그것을 쓴다.
                   없으면 지금까지처럼 서버의 maxParty(6)까지 고르고, 한 마리 이상이면 저장한다
-        lead      먼저 나가는 마릿수 (2:2 = 2). 순서 바꾸기 안내 · '먼저 나갑니다' 에 쓴다. 없으면 1
+        lead      먼저 나가는 마릿수. 순서 바꾸기 안내 · '먼저 나갑니다' 에 쓴다. 없으면 1 (2:2 도 1 - 같은 편 한 명과
+                  한 자리씩 맡아 사람마다 자기 1번이 먼저, 2.6.0)
         unset     정하지 않았을 때 머리에 적을 말 (없으면 '아직 안 짬 · 랭크 팀으로 나감')
         note 는 글 대신 (창) -> 글 도 받는다 - 서버가 준 규칙 값(레벨 상한 · 전설 수)을 그 자리에서 적을 때
 
@@ -331,7 +333,7 @@ class TeamWindow(object):
         return text, color
 
     def lead(self):
-        """먼저 나가는 마릿수 (spec lead - 2:2 는 둘). 지금까지의 팀은 하나."""
+        """먼저 나가는 마릿수 (spec lead). 지금까지의 팀과 2:2 팀(2.6.0 부터 사람마다 한 자리)은 하나."""
         return max(1, int(self.spec.get("lead") or 1))
 
     def low_level_text(self):
@@ -474,7 +476,7 @@ class TeamWindow(object):
             w.destroy()
         dup = set(self.held_dup_ids(self._fighting(self.picked)))
         self._slot_labels = []
-        # 한 줄에 셋. 먼저 나가는 마리가 여럿인 팀(2:2 = 넷 중 앞 둘)은 그 마릿수씩 - 첫 줄이 같이 나가는 둘이다
+        # 한 줄에 셋. 먼저 나가는 마리가 여럿인 팀(lead > 1)은 그 마릿수씩 - 첫 줄이 같이 나가는 마리들이다
         cols = self.lead() if (self.spec.get("size") and self.lead() > 1) else 3
         for i, m in enumerate(self.slot_mons()):
             text = ("%d. %s" % (i + 1, (m.get("info") or {}).get("name", "?"))

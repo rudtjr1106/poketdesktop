@@ -17,8 +17,10 @@
 로그가 남아 있는 판은 다시 본다. 그 자리에 있던 '칭호·명패' 는 마이페이지로 옮겼다.
 
 **1:1 · 2:2** (시즌 7, design-notes/2026-11-30-rank-double.md): 머리줄 밑의 [1:1 | 2:2] 로 두 랭크를 오간다.
-2:2 는 RP · 티어 · 하루 판수 · 순위표 · 전적을 1:1 과 따로 세는 두 번째 랭크다 - 네 마리 팀(앞 둘이 먼저)을 따로
-정하고, 서버가 1:1 처럼 한 판을 계산해 투기장에서 재생한다. 서버 길의 응답 꼴이 1:1 과 같아서 같은 그리기를 쓰고,
+2:2 는 RP · 티어 · 하루 판수 · 순위표 · 전적을 1:1 과 따로 세는 두 번째 랭크다 - 네 마리 팀(1번이 먼저)을 따로
+정하고, 서버가 1:1 처럼 한 판을 계산해 투기장에서 재생한다. 2.6.0 부터 **편마다 두 사람**이다: 같은 편 한 명과 각자
+자기 네 마리로 한 자리씩 맡는다 (쓰러지면 자기 팀에서만 다음이 나온다). RP 는 버튼을 누른 사람만 바뀌고, 같은 편 ·
+상대로 불려 간 셋은 그대로다 - 기록에는 '불려 간 판' 으로 남는다. 서버 길의 응답 꼴이 1:1 과 같아서 같은 그리기를 쓰고,
 글(제목 · 단추 · 빈 칸 · 규칙 몇 줄)만 고른 쪽에 맞춘다. 고른 쪽은 앱이 켜져 있는 동안 기억한다 (app.rank_fmt).
 시즌 7 전(서버 404)이나 그 길을 모르는 옛 서버면 2:2 탭을 끄고 옆에 까닭을 적는다 - 1:1 은 그대로다.
 """
@@ -59,13 +61,21 @@ REC_EMPTY = {"all": "아직 대전 기록이 없습니다.\n랜덤 배틀로 한
 # 1:1 · 2:2 (시즌 7). 열쇠는 독도(ui_champion)의 싱글 · 더블과 같은 말을 쓴다
 FMTS = (("single", "1:1"), ("double", "2:2"))
 DOUBLE_TEAM = 4                 # 2:2 팀 마릿수 (서버가 팀에 size 를 실으면 팀 창은 그것을 쓴다)
-DOUBLE_LEAD = 2                 # 그중 먼저 나가는 마리
+DOUBLE_LEAD = 1                 # 그중 먼저 나가는 마리 - 편마다 두 사람이라 사람마다 자기 1번이 자기 자리로 (2.6.0)
+DOUBLE_FIELD = 2                # 한 편이 링에 세우는 마리 (기록의 선두 '피카츄·이브이' - 나와 같은 편의 1번)
 # [1:1 | 2:2] 옆에 적는 말 (2:2 를 고른 동안). 닫혀 있을 때는 서버가 준 까닭(PVP2_CLOSED)을 적는다
-DOUBLE_NOTE = "네 마리 팀에서 앞의 두 마리가 먼저 나가는 더블배틀 · 점수와 전적은 1:1 과 따로 셉니다"
+DOUBLE_NOTE = ("같은 편 한 명과 각자 네 마리로 한 자리씩 맡는 더블배틀 · RP 는 버튼을 누른 사람만 바뀌고 "
+               "전적과 함께 1:1 과 따로 셉니다")
 REC_EMPTY2 = {"all": "아직 2:2 대전 기록이 없습니다.\n2:2 랜덤 배틀로 한 판 붙어 보세요.",
               "attack": "내가 건 2:2 대전이 아직 없습니다.",
-              "defend": "아직 나에게 걸려온 2:2 대전이 없습니다.\n"
-                        "2:2 랜덤 배틀 상대로 뽑히면 여기에 남습니다."}
+              "defend": "아직 불려 간 2:2 대전이 없습니다.\n"
+                        "다른 사람의 2:2 랜덤 배틀에 같은 편이나 상대로 뽑히면 여기에 남습니다."}
+# 2:2 기록의 거름 · 줄 표시 (2.6.0): 버튼을 누른 판과 같은 편 · 상대로 불려 간 판 (1:1 의 공격 · 방어 자리)
+REC_FILTERS2 = (("all", "전체"), ("attack", "내가 건 판"), ("defend", "불려 간 판"))
+REC_CHIP2 = ("내가 건 판", "불려 감")
+REC_NOTE2 = ("내가 건 판은 내가 버튼을 누른 2:2, 불려 간 판은 다른 사람이 건 2:2 에 같은 편이나 상대로 뽑힌 판입니다. "
+             "RP 와 상금은 버튼을 누른 사람에게만 붙습니다.")
+PULLED2 = "불려 간 판 · RP 변화 없음"
 
 
 def team2_note(tw):
@@ -73,8 +83,9 @@ def team2_note(tw):
     lead = tw.lead()
     front = "·".join(str(i + 1) for i in range(lead))
     back = "·".join(str(i + 1) for i in range(lead, tw.max))
-    note = ("2:2 랜덤 배틀에서 걸 때도 걸려올 때도 이 팀으로 싸웁니다. 꼭 %d마리를 골라야 하고, "
-            "%s번이 먼저 같이 나가고 %s번은 뒤에서 기다립니다.\n"
+    note = ("2:2 랜덤 배틀에서 내가 걸 때도, 같은 편이나 상대로 불려 갈 때도 이 팀으로 싸웁니다. "
+            "같은 편 한 명과 한 자리씩 맡아 각자 자기 팀으로 싸우고, 쓰러지면 내 팀에서만 다음 포켓몬이 나옵니다. "
+            "꼭 %d마리를 골라야 하고, %s번이 먼저 나가고 %s번은 뒤에서 기다립니다.\n"
             "규칙은 1:1 랭크 팀과 같습니다." % (tw.max, front, back or "나머지"))
     if getattr(tw, "min_level", 0):
         note += " Lv.%d 이상 포켓몬으로만 걸 수 있고," % tw.min_level
@@ -492,7 +503,7 @@ class RankWindow(object):
             lines.append(team)
         elif "teamRegistered" in me:
             # 2:2: 서버가 팀 칸을 실었을 때만 (안 실으면 모르는 것을 '없음' 으로 적지 않는다)
-            lines.append("2:2 팀 %d마리 (앞의 두 마리가 먼저)" % me.get("teamSize", 0) if me.get("teamRegistered")
+            lines.append("2:2 팀 %d마리 (1번이 먼저 · 같은 편과 한 자리씩)" % me.get("teamSize", 0) if me.get("teamRegistered")
                          else "2:2 팀 없음 · '2:2 팀 정하기' 에서 네 마리를 고르세요")
         if me.get("restrictedDropped"):
             lines.append("전설·환상은 %d마리까지라 %d마리는 빠지고 싸움"
@@ -531,7 +542,8 @@ class RankWindow(object):
         double = self.fmt == "double"
         if double:
             # 2:2 (시즌 7): 무엇이 다른지를 맨 위에. 아래 줄들은 서버가 보낸 2:2 규칙 값 그대로다
-            text.append("2:2 랭크: 네 마리 팀에서 앞의 두 마리가 같이 나가는 더블배틀 (본가 더블 규칙) · "
+            text.append("2:2 랭크: 같은 편 한 명과 함께, 각자 2:2 팀 네 마리로 한 자리씩 맡아 싸우는 더블배틀 "
+                        "(본가 더블 규칙 · 쓰러지면 자기 팀에서만 다음 포켓몬이 나오고, 한 사람이 다 쓰러지면 같은 편 혼자 싸움) · "
                         "RP · 티어 · 하루 판수 · 순위표 · 전적은 1:1 과 따로 셉니다")
         st = rp.get("streak") or {}
         if st.get("win") and st.get("lose"):
@@ -571,7 +583,8 @@ class RankWindow(object):
             # 하루 20판 뒤의 랜덤 배틀 (새 서버만 싣는다)
             text.append("하루 %d판 뒤의 랜덤 배틀은 연습판 - 점수 변화 없음, 이기면 %s원"
                         % (pr["after"], format(int(pr.get("win") or 0), ",")))
-        text.append("내가 건 랜덤 배틀만 점수에 들어갑니다")
+        text.append("RP 는 버튼을 누른 사람만 바뀝니다 (같은 편이나 상대로 불려 간 판은 점수에 안 들어감)" if double
+                    else "내가 건 랜덤 배틀만 점수에 들어갑니다")
         if double and not r.get("rewards"):
             text.append("2:2 랭크는 이번 시즌 끝 보상이 없습니다 - 순위와 티어가 남습니다")
         rewards = []
@@ -648,9 +661,21 @@ class RankWindow(object):
     REC_NOTE = ("공격한 판은 내가 건 대전, 공격받은 판은 나를 상대로 걸려온 대전입니다. "
                 "점수와 상금은 내가 건 랜덤 배틀에만 붙습니다.")
 
+    def _rec_note(self):
+        """대전 기록 위의 설명 (2:2 는 내가 건 판 · 불려 간 판). 테마도 이것을 그린다."""
+        return REC_NOTE2 if self.fmt == "double" else self.REC_NOTE
+
+    def _rec_filters(self):
+        """대전 기록의 거름 [(열쇠, 글)] - 열쇠는 1:1 · 2:2 가 같다 (started 로 거른다), 글만 2:2 것."""
+        return REC_FILTERS2 if self.fmt == "double" else REC_FILTERS
+
     def _record_data(self, r):
-        """대전 기록의 한 줄. watch = 다시 볼 수 있으면 대전 번호."""
+        """대전 기록의 한 줄. watch = 다시 볼 수 있으면 대전 번호.
+
+        2:2 (2.6.0): foe 는 상대 둘 'B1 · B2', partner 는 같은 편 - '같은 편 P · 상대 B1 · B2' 로 적는다. started 가
+        거짓인 줄은 같은 편이나 상대로 불려 간 판이다 (RP 는 버튼을 누른 사람만 바뀐다). chip = 줄 앞의 작은 표 글."""
         attack = r.get("started", True)
+        double = r.get("kind") == "double"
         bits = [KIND.get(r.get("kind"), r.get("kind") or ""), when_text(r.get("at")),
                 "%d턴" % (r.get("turns") or 0),
                 "남은 %d : %d" % (r.get("myLeft") or 0, r.get("foeLeft") or 0)]
@@ -661,10 +686,14 @@ class RankWindow(object):
         if r.get("practice"):
             bits.append("연습판 · 점수 변화 없음")      # 하루 20판 뒤의 랜덤 배틀 (걸려온 쪽에도 같이 적힌다)
         elif not attack:
-            bits.append("점수·승패에 안 들어감")
+            bits.append(PULLED2 if double else "점수·승패에 안 들어감")
         # 다시 보기: 로그가 남아 있는 판만 (옛 서버는 canReplay 가 없다 - 그때는 띄운다)
         watch = r.get("matchId") if (r.get("matchId") and r.get("canReplay", True)) else None
-        return {"attack": attack, "result": r.get("result"), "foe": r.get("foe") or "?",
+        foe = r.get("foe") or "?"
+        if r.get("partner"):
+            foe = "같은 편 %s · 상대 %s" % (r["partner"], foe)
+        chip = (REC_CHIP2 if double else ("공격", "방어"))[0 if attack else 1]
+        return {"attack": attack, "result": r.get("result"), "foe": foe, "chip": chip,
                 "lead": self._lead_text(r), "bits": "  ·  ".join(b for b in bits if b), "watch": watch}
 
     # ---- 그리기 (테마마다 그리는 곳)
@@ -895,9 +924,9 @@ class RankWindow(object):
 
         bar = tk.Frame(self.list, bg=U.BG)
         bar.pack(fill="x", pady=(0, 8))
-        self.rec_seg = U.Segmented(bar, REC_FILTERS, self.rec_filter, self._pick_filter)
+        self.rec_seg = U.Segmented(bar, self._rec_filters(), self.rec_filter, self._pick_filter)
         self.rec_seg.pack(side="left")
-        tk.Label(self.list, text=self.REC_NOTE,
+        tk.Label(self.list, text=self._rec_note(),
                  bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w", justify="left",
                  wraplength=W - 80).pack(fill="x", pady=(0, 8))
 
@@ -920,7 +949,7 @@ class RankWindow(object):
         def kr(sp):
             if isinstance(sp, (list, tuple)):
                 # 2:2 는 선두가 둘일 수 있다 - '피카츄·이브이' (모르는 종은 빼고)
-                return "·".join(x for x in (kr(s) for s in sp[:DOUBLE_LEAD]) if x)
+                return "·".join(x for x in (kr(s) for s in sp[:DOUBLE_FIELD]) if x)
             got = dex.get(sp) if (dex and sp) else None
             return (got or {}).get("kr") or ""
         a, b = kr(r.get("lead")), kr(r.get("foeLead"))
@@ -942,7 +971,7 @@ class RankWindow(object):
         mark, color = RESULT.get(d["result"], ("?", U.FG_DIM))
         tk.Label(top, text=mark, bg=color, fg="#14141a",
                  font=(U.FAMILY_BLACK, U.pt(11)), width=3).pack(side="left")
-        U.chip(top, "공격" if attack else "방어", U.ACCENT if attack else U.INFO,
+        U.chip(top, d.get("chip") or ("공격" if attack else "방어"), U.ACCENT if attack else U.INFO,
                font=U.FONT_XS, padx=6).pack(side="left", padx=(8, 0))
         tk.Label(top, text=d["foe"], bg=CARD_BG, fg=U.FG,
                  font=U.FONT_B).pack(side="left", padx=(9, 0))
@@ -997,7 +1026,7 @@ class RankWindow(object):
         return S.TeamWindow(self.app, on_saved=self.reload)
 
     def _team2(self):
-        """2:2 팀 (네 마리, 앞 둘이 먼저) - 랭크 팀 창을 그대로 쓴다 (독도 팀 · 길드전 팀과 같은 길, TeamWindow spec).
+        """2:2 팀 (네 마리, 1번이 먼저 - 같은 편 한 명과 한 자리씩) - 랭크 팀 창을 그대로 쓴다 (독도 팀 · 길드전 팀과 같은 길, TeamWindow spec).
         고르기 규칙(같은 종 · 같은 도구 · 전설 한 마리 · 레벨 상한)은 서버가 팀과 같이 보낸 값 그대로다."""
         api = self.app.api
         return S.TeamWindow(self.app, on_saved=self.reload, spec={

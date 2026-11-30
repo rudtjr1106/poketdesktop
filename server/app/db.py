@@ -548,7 +548,15 @@ CREATE TABLE IF NOT EXISTS pvp_match (
     b_seen      INTEGER NOT NULL DEFAULT 0,
     created_at  TEXT NOT NULL,
     -- 연습판 (하루 20판 뒤의 랜덤 배틀). 이 로그는 봤든 안 봤든 이틀이면 치운다 (pvp.prune)
-    practice    INTEGER NOT NULL DEFAULT 0
+    practice    INTEGER NOT NULL DEFAULT 0,
+    -- 2:2 랭크 (시즌 7, 12/1): 두 사람씩 붙은 판의 둘째 사람들 (a2 = 건 사람의 짝, b2 = 둘째 상대). 한 사람씩 붙은 판은
+    -- NULL 이고 *_seen 은 1 (본 것으로 친다 - 치우기 · 안 본 수가 그대로). 색인은 MIGRATION_INDEXES (옛 DB 에 칸이 생긴 뒤)
+    a2_id       INTEGER,
+    a2_name     TEXT,
+    b2_id       INTEGER,
+    b2_name     TEXT,
+    a2_seen     INTEGER NOT NULL DEFAULT 1,
+    b2_seen     INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_pvp_match_a ON pvp_match(a_id, id);
 CREATE INDEX IF NOT EXISTS idx_pvp_match_b ON pvp_match(b_id, id);
@@ -588,7 +596,12 @@ CREATE TABLE IF NOT EXISTS battle_record (
     rp          INTEGER NOT NULL DEFAULT 0,
     rp_delta    INTEGER NOT NULL DEFAULT 0,
     -- 연습판 (하루 20판 뒤의 랜덤 배틀). 점수·승패에 안 들어가고 상금만 조금 붙은 판 (pvp._settle)
-    practice    INTEGER NOT NULL DEFAULT 0
+    practice    INTEGER NOT NULL DEFAULT 0,
+    -- 2:2 랭크 (시즌 7, 12/1): 두 사람씩 붙은 판의 내 짝 · 둘째 상대 (foe_name 은 상대 둘을 'B1 · B2' 로 이은 것).
+    -- 같은 사람 막이(pvp2._met)가 짝이었던 사람도 센다. 다른 판은 NULL
+    partner_id   INTEGER,
+    partner_name TEXT,
+    foe2_id      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_record_user ON battle_record(user_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_record_once ON battle_record(match_id, user_id);
@@ -1568,6 +1581,25 @@ MIGRATIONS = [
     ("pokemon", "fish_g", "ALTER TABLE pokemon ADD COLUMN fish_g INTEGER"),
     ("pokemon", "fish_ratio", "ALTER TABLE pokemon ADD COLUMN fish_ratio REAL"),
     ("pokemon", "fish_species", "ALTER TABLE pokemon ADD COLUMN fish_species TEXT"),
+    # 2:2 랭크 (시즌 7, 12/1 사용자 '실제 사람도 2:2'): 두 사람씩 붙는 판의 둘째 사람들 (pvp2.run_match). 옛 판은 NULL,
+    # *_seen 은 1 = 본 것으로 친다 (치우기 · 안 본 대전 수가 예전 그대로)
+    ("pvp_match", "a2_id", "ALTER TABLE pvp_match ADD COLUMN a2_id INTEGER"),
+    ("pvp_match", "a2_name", "ALTER TABLE pvp_match ADD COLUMN a2_name TEXT"),
+    ("pvp_match", "b2_id", "ALTER TABLE pvp_match ADD COLUMN b2_id INTEGER"),
+    ("pvp_match", "b2_name", "ALTER TABLE pvp_match ADD COLUMN b2_name TEXT"),
+    ("pvp_match", "a2_seen", "ALTER TABLE pvp_match ADD COLUMN a2_seen INTEGER NOT NULL DEFAULT 1"),
+    ("pvp_match", "b2_seen", "ALTER TABLE pvp_match ADD COLUMN b2_seen INTEGER NOT NULL DEFAULT 1"),
+    ("battle_record", "partner_id", "ALTER TABLE battle_record ADD COLUMN partner_id INTEGER"),
+    ("battle_record", "partner_name", "ALTER TABLE battle_record ADD COLUMN partner_name TEXT"),
+    ("battle_record", "foe2_id", "ALTER TABLE battle_record ADD COLUMN foe2_id INTEGER"),
+]
+
+# MIGRATIONS 로 단 칸에 거는 색인. SCHEMA 는 MIGRATIONS 보다 먼저 돌아서, 거기 두면 옛 DB 에서는 칸이 아직 없어 깨진다.
+#   안 본 대전 수 (pvp.unseen_count, /api/me 가 1분마다): 2:2 의 짝 · 둘째 상대도 a_seen · b_seen 처럼 색인만 읽는다
+#   (칸이 큰 log 칸 뒤에 있어서 색인 없이 찾으면 판마다 log 의 넘침 페이지까지 읽는다 - 11/23 부하 줄이기 참고)
+MIGRATION_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_pvp_match_a2_seen ON pvp_match(a2_id, a2_seen)",
+    "CREATE INDEX IF NOT EXISTS idx_pvp_match_b2_seen ON pvp_match(b2_id, b2_seen)",
 ]
 
 
@@ -1665,6 +1697,8 @@ def init():
                    for r in rows)
         if have and col not in have:
             conn.execute(sql)
+    for sql in MIGRATION_INDEXES:
+        conn.execute(sql)
     conn.commit()
 
 

@@ -1347,7 +1347,8 @@ def settings_part(root, ov, app):
     chk("  '바탕화면' 하위 메뉴 끝 (낚시터 보이기 다음)", sub[:2] == ["a", "b"] and sub[2].text == "텃밭 보이기")
     src = open(TR.__file__, encoding="utf-8").read()
     chk("  하위 메뉴가 with_garden 으로 감싸인다 (맥 트레이도 같은 spec)",
-        'Item("바탕화면", submenu=with_garden(self, a, [' in src and "] + pond_items(self, a)))" in src)
+        "desk = with_garden(self, a, [" in src and "] + pond_items(self, a)) + [" in src
+        and 'Item("바탕화면", submenu=desk)' in src)
     sw = ST.SettingsWindow(app)
     app.settings_win = sw
     settle(root)

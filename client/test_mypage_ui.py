@@ -534,10 +534,19 @@ def main():
     from poketdesktop import tray as TRAY
     menu = [it for it in TRAY.TrayBase(app).spec() if it is not TRAY.SEP]
     names = [it.text for it in menu if not callable(it.text)]
-    chk("트레이 메뉴에는 로그아웃·회원탈퇴가 없다",
-        "로그아웃" not in names and "회원탈퇴" not in names and "종료" in names, names)
-    chk("'종료' 바로 위는 설정이다", names[names.index("종료") - 1] == "설정",
-        names[-4:])
+
+    def every(items):                   # 묶음(하위 메뉴) 안까지 (2026-11-30 - 배틀 / 바탕화면 / 설정 으로 묶었다)
+        for it in items:
+            if it is not TRAY.SEP:
+                yield TRAY.val(it.text)
+                for x in every(it.submenu or []):
+                    yield x
+    deep = list(every(menu))
+    chk("트레이 메뉴에는 로그아웃·회원탈퇴가 없다 (묶음 안에도)",
+        "로그아웃" not in deep and "회원탈퇴" not in deep and "종료" in names, deep)
+    end = [i for i, it in enumerate(menu) if it.text == "종료"]
+    chk("'종료' 바로 위는 설정 묶음이다", end and menu[end[0] - 1].text == "설정"
+        and bool(menu[end[0] - 1].submenu), names[-4:])
     bad = squeezed(top)
     chk("눌린 위젯 없음 (계정 칸까지)", not bad, bad[:3])
 

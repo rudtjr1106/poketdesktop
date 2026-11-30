@@ -13,6 +13,10 @@
   · 쓰러진 대상을 겨눈 기술은 남은 상대로 간다. 턴이 끝나면 빈 자리를 가진 쪽만 다음을 고른다.
   · 유턴은 쓰자마자 멈춰서 고른다. 날려버리기는 그 자리를 바꾼다. 씨뿌리기는 심은 자리로 회복이 간다.
   · 메가진화는 편마다 한 번. 저장했다 되살려도 판이 이어진다. b 에게는 자리가 뒤집혀 보인다.
+  · 두 사람이 한 편 (2:2 랭크, 12/1): 처음 자리는 사람마다 첫 포켓몬 · 바꾸기 · 쓰러진 자리 · 유턴 · 탈출버튼 · 울부짖기는
+    그 자리 주인의 남은 포켓몬만 · 주인에게 없으면 자리가 빈 채로 짝이 혼자 · 편이 다 쓰러져야 진다 · 사이드체인지 뒤에도
+    주인은 포켓몬을 따라간다 · 메가진화는 사람마다 한 번 · 치료방울은 주인의 포켓몬만 · 일에 tr 과 주인 이름 · 짝의 도구는
+    안 보인다 (view_log mine) · 저장 · 아무렇게나 판.
 """
 import json
 import os
@@ -690,6 +694,274 @@ def soak(games=120):
     print("       평균 %.1f턴" % (turns / float(games)))
 
 
+def build_multi(a0, a1, b0, b1, seed=5, turns=150):
+    """두 사람이 한 편: a 편 = 가(첫 사람) · 다(짝), b 편 = 나 · 라."""
+    return D.DoubleBattle(DEX, [(1, "가", a0), (3, "다", a1)], [(2, "나", b0), (4, "라", b1)],
+                          rng=random.Random(seed), max_turns=turns)
+
+
+def refused(db, who, picks):
+    try:
+        db.choose(who, "picks", picks)
+        return False
+    except ValueError:
+        return True
+
+
+def multi():
+    print("\n== 두 사람이 한 편 (2:2 랭크): 처음 자리 · 바꾸기는 그 자리 주인의 것만")
+    db = build_multi([bulky(), bulky("BLISSEY"), bulky("MILTANK")], [bulky("GOLEM"), bulky("CHANSEY")],
+                     [bulky(), bulky("BLISSEY")], [bulky("MILTANK"), bulky("CHANSEY")])
+    ev = db.start()
+    a = db.side("a")
+    chk("처음에는 사람마다 자기 첫 포켓몬 (0 자리 = 첫 사람, 1 자리 = 짝)", a.active == [0, 3]
+        and db.side("b").active == [0, 2], (a.active, db.side("b").active))
+    chk("  팀은 둘의 포켓몬을 이어 붙인 것 · 편 이름은 둘을 잇는다", len(a.team) == 5 and a.trainers[1]["slots"] == [3, 4]
+        and a.name == "가 · 다" and db.multi, (a.name, a.trainers))
+    sw0 = [e for e in ev if e["t"] == "switch"]
+    chk("  내보내기에 tr (편 안의 주인 번호) · 글은 주인 이름", [(e["at"], e["tr"]) for e in sw0]
+        == [("a0", 0), ("a1", 1), ("b0", 0), ("b1", 1)] and sw0[1]["text"].startswith("다 님은")
+        and sw0[3]["text"].startswith("라 님은"), [(e["at"], e.get("tr"), e["text"]) for e in sw0])
+    chk("  바꿀 수 있는 것은 자리마다 그 주인의 것", db.valid_switches("a", 0) == [1, 2]
+        and db.valid_switches("a", 1) == [4], (db.valid_switches("a", 0), db.valid_switches("a", 1)))
+    chk("  짝의 포켓몬으로는 못 바꾼다 (0 자리 -> 짝의 것 · 1 자리 -> 첫 사람의 것)",
+        refused(db, "a", [sw(0, 4), mv(1, "TACKLE", "foe0")]) and refused(db, "a", [mv(0, "TACKLE", "foe0"), sw(1, 1)]))
+    ev = go(db, [sw(0, 2), sw(1, 4)], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    rc = [e for e in ev if e["t"] == "recall"]
+    chk("  제 것으로는 바꾼다 · 불러들이기에도 tr · slot · 주인 이름", a.active == [2, 4]
+        and sorted((e["at"], e.get("tr"), e.get("slot"), e["text"][:4]) for e in rc)
+        == [("a0", 0, 0, "가 님은"), ("a1", 1, 3, "다 님은")], (a.active, [(e["at"], e.get("tr"), e["text"]) for e in rc]))
+    f(db, "a1").hp = 1
+    ev = go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe1"), mv(1, "TACKLE", "foe1")])
+    chk("쓰러진 자리는 그 포켓몬 주인의 남은 것으로만 (짝의 것은 거절)", db.phase() == "switch" and a.need == [1]
+        and refused(db, "a", [sw(1, 1)]) and db.auto_choice("a")[1] == [sw(1, 3)], (a.need, db.phase()))
+    said = [e["text"] for e in ev if e["t"] == "choose"]
+    go(db, [sw(1, 3)], None)
+    chk("  '고르고 있다' 글도 주인 이름 · 짝의 남은 것이 나온다", a.active == [2, 3] and said
+        and said[-1].startswith("다 님이"), (a.active, said))
+
+    print("\n== 주인에게 남은 것이 없으면 그 자리는 빈다 · 편이 다 쓰러져야 진다")
+    db = build_multi([bulky(), bulky("BLISSEY")], [bulky("GOLEM")], [bulky(), bulky()], [bulky(), bulky()])
+    db.start()
+    a = db.side("a")
+    f(db, "a1").hp = 1
+    ev = go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe1"), mv(1, "TACKLE", "foe1")])
+    chk("짝이 다 쓰러지면 그 자리는 빈다 (첫 사람의 남은 포켓몬으로 안 채운다) · 판은 이어진다",
+        a.active == [0, None] and a.need == [] and db.phase() == "choose" and not db.over
+        and a.reserves() == [1], (a.active, a.need, db.phase()))
+    f(db, "a0").hp = 1
+    ev = go(db, [mv(0, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    chools = [e for e in ev if e["t"] == "choose"]
+    chk("  첫 사람은 자기 남은 것으로 채운다 ('가 님이 … 고르고 있다')", a.need == [0] and chools
+        and chools[-1]["text"].startswith("가 님이"), (a.need, [e["text"] for e in chools]))
+    go(db, [sw(0, 1)], None)
+    chk("  혼자 남은 자리로 싸운다", a.active == [1, None] and not db.over, a.active)
+    f(db, "a0").hp = 1
+    ev = go(db, [mv(0, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    over = [e for e in ev if e.get("t") == "over"]
+    chk("  편의 포켓몬이 다 쓰러져야 진다 · 이긴 글은 편의 두 사람", db.over and db.result == "b"
+        and db.left("a") == 0 and over and over[0]["text"] == "나 · 라 님이 이겼다!", (db.over, db.result, over))
+
+    print("\n== 유턴 · 탈출버튼 · 울부짖기도 주인의 남은 것으로")
+    db = build_multi([mon("SCIZOR", ["UTURN"], evs={"spe": 252}, nature="JOLLY"), bulky()],
+                     [bulky("GOLEM"), bulky("MILTANK")], [bulky(), bulky("BLISSEY")], [bulky(), bulky("CHANSEY")])
+    db.start()
+    a = db.side("a")
+    go(db, [mv(0, "UTURN", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    chk("유턴: 멈춰서 고르는데 그 주인의 것만 (짝의 것은 거절)", db.phase() == "switch" and a.need == [0]
+        and db.valid_switches("a", 0) == [1] and refused(db, "a", [sw(0, 3)]), (db.phase(), a.need))
+    go(db, [sw(0, 1)], None)
+    chk("  제 것이 나온다", a.active == [1, 2] and db.phase() == "choose", a.active)
+    db = build_multi([mon("SCIZOR", ["UTURN"], evs={"spe": 252}, nature="JOLLY")],
+                     [bulky("GOLEM"), bulky("MILTANK")], [bulky(), bulky("BLISSEY")], [bulky(), bulky("CHANSEY")])
+    db.start()
+    go(db, [mv(0, "UTURN", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    chk("  주인에게 남은 것이 없으면 짝이 남았어도 안 물러난다", db.side("a").active == [0, 1]
+        and db.phase() == "choose", (db.side("a").active, db.phase()))
+
+    db = build_multi([bulky(), bulky("BLISSEY")], [bulky("GOLEM", held="EJECTBUTTON"), bulky("MILTANK")],
+                     [bulky(), bulky()], [bulky(), bulky()])
+    db.start()
+    a = db.side("a")
+    go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe1"), mv(1, "TACKLE", "foe0")])
+    chk("탈출버튼: 그 주인의 남은 것만 고를 수 있다", db.phase() == "switch" and a.need == [1]
+        and db.valid_switches("a", 1) == [3] and refused(db, "a", [sw(1, 1)]), (db.phase(), a.need))
+
+    for seed in range(6):
+        db = build_multi([bulky(), bulky("BLISSEY"), bulky("MILTANK")], [bulky("GOLEM"), bulky("CHANSEY")],
+                         [bulky(moves=["ROAR"]), bulky()], [bulky(), bulky()], seed=seed)
+        db.start()
+        go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "ROAR", "foe1"), mv(1, "TACKLE", "foe0")])
+        if db.side("a").active != [0, 4]:
+            break
+    chk("울부짖기: 끌려 나온 것도 그 주인의 것 (첫 사람의 둘은 안 나온다 - 시드 여섯)", db.side("a").active == [0, 4],
+        db.side("a").active)
+    db = build_multi([bulky(), bulky("BLISSEY")], [bulky("GOLEM")], [bulky(moves=["ROAR"]), bulky()], [bulky(), bulky()])
+    db.start()
+    go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "ROAR", "foe1"), mv(1, "TACKLE", "foe0")])
+    chk("  주인에게 남은 것이 없으면 끌어내지 못한다 (짝의 것이 남았어도)", db.side("a").active == [0, 2],
+        db.side("a").active)
+
+    print("\n== 사이드체인지 뒤에도 주인은 포켓몬을 따라간다")
+    db = build_multi([bulky("ALAKAZAM", moves=["ALLYSWITCH", "TACKLE"]), bulky("BLISSEY")], [bulky(), bulky("MILTANK")],
+                     [bulky(), bulky()], [bulky(), bulky()])
+    db.start()
+    a = db.side("a")
+    go(db, [mv(0, "ALLYSWITCH"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe1"), mv(1, "TACKLE", "foe1")])
+    chk("자리가 바뀌면 그 자리를 맡는 사람도 바뀐다", a.active == [2, 0] and a.owner_at(0) == 1 and a.owner_at(1) == 0
+        and db.valid_switches("a", 0) == [3] and db.valid_switches("a", 1) == [1], (a.active, db.valid_switches("a", 0)))
+    f(db, "a0").hp = 1
+    go(db, [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe0")])
+    chk("  짝의 포켓몬이 0 자리에서 쓰러지면 짝의 남은 것으로 채운다", a.need == [0] and refused(db, "a", [sw(0, 1)])
+        and db.auto_choice("a")[1] == [sw(0, 3)], (a.need, db.phase()))
+
+    print("\n== 메가진화는 사람마다 한 번 · 치료방울은 주인의 포켓몬만")
+    db = build_multi([mon("LUCARIO", ["TACKLE"], held="LUCARIONITE"), mon("GARCHOMP", ["TACKLE"], held="GARCHOMPITE")],
+                     [mon("GARCHOMP", ["TACKLE"], held="GARCHOMPITE"), bulky()], [bulky(), bulky()], [bulky(), bulky()])
+    db.set_gimmicks(keystone={"me": [True, True], "foe": False})
+    db.start()
+    va = db.view("a")
+    chk("둘 다 키스톤이 있으면 둘 다 할 수 있다고 보인다", [x["canMega"] for x in va["me"]["acts"]] == [True, True])
+    ev = go(db, [mv(0, "TACKLE", "foe0", mega=True), mv(1, "TACKLE", "foe0", mega=True)], None)
+    megas = [e for e in ev if e["t"] == "mega"]
+    chk("  사람이 다르면 한 턴에 둘 다 메가진화한다", len(megas) == 2 and f(db, "a0").mega and f(db, "a1").mega,
+        [(e["t"], e.get("at")) for e in megas])
+    go(db, [sw(0, 1), mv(1, "TACKLE", "foe0")], None)
+    va = db.view("a")
+    chk("  한 사람이 한 번 - 첫 사람의 다른 메가 포켓몬도 못 한다", [x["canMega"] for x in va["me"]["acts"]]
+        == [False, False] and sorted(db.mega_done) == ["a0", "a1"], ([x["canMega"] for x in va["me"]["acts"]],
+                                                                    sorted(db.mega_done)))
+    db = build_multi([mon("LUCARIO", ["TACKLE"], held="LUCARIONITE"), bulky()],
+                     [mon("GARCHOMP", ["TACKLE"], held="GARCHOMPITE"), bulky()], [bulky(), bulky()], [bulky(), bulky()])
+    db.set_gimmicks(keystone={"me": [False, True], "foe": False})
+    db.start()
+    chk("  키스톤은 사람마다 (짝만 가졌으면 짝의 포켓몬만)", [x["canMega"] for x in db.view("a")["me"]["acts"]]
+        == [False, True] and refused(db, "a", [mv(0, "TACKLE", "foe0", mega=True), mv(1, "TACKLE", "foe0")]) is False
+        and not db.side("a").picks[0].get("mega"), db.side("a").picks)
+    db = build_multi([bulky("BLISSEY", moves=["HEALBELL"]), bulky()], [bulky(), bulky()], [bulky(), bulky()],
+                     [bulky(), bulky()])
+    db.start()
+    a = db.side("a")
+    a.team[1].status, a.team[3].status = "poison", "poison"
+    go(db, [mv(0, "HEALBELL"), mv(1, "TACKLE", "foe0")], [mv(0, "TACKLE", "foe1"), mv(1, "TACKLE", "foe1")])
+    chk("치료방울: 쓴 사람의 포켓몬만 낫는다 (짝의 것은 그대로)", a.team[1].status is None and a.team[3].status == "poison",
+        (a.team[1].status, a.team[3].status))
+
+    print("\n== 저장 · 짝의 도구 · b 시점")
+    db = build_multi([bulky("GOLEM", moves=["EARTHQUAKE"], held="LEFTOVERS"), bulky()], [bulky(held="SITRUSBERRY"),
+                     bulky("MILTANK")], [bulky(), bulky("BLISSEY")], [bulky(), bulky("CHANSEY")], seed=11)
+    db.set_gimmicks(keystone={"me": [True, False], "foe": [False, True]})
+    first = db.start()
+    go(db, [mv(0, "EARTHQUAKE"), mv(1, "TACKLE", "foe0")], None)
+    blob = json.dumps(db.dump())
+    twin = D.DoubleBattle.load(DEX, json.loads(blob))
+    chk("되살린 판은 같은 판이다 (사람 · 키스톤도 사람마다)", twin.multi and twin.side("a").trainers == db.side("a").trainers
+        and json.dumps(twin.dump(), sort_keys=True) == json.dumps(json.loads(blob), sort_keys=True)
+        and dict(twin.keystone) == {"a0": True, "a1": False, "b0": False, "b1": True}, dict(twin.keystone))
+    e1 = go(db, [mv(0, "EARTHQUAKE"), mv(1, "TACKLE", "foe1")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe1")])
+    e2 = go(twin, [mv(0, "EARTHQUAKE"), mv(1, "TACKLE", "foe1")], [mv(0, "TACKLE", "foe0"), mv(1, "TACKLE", "foe1")])
+    chk("  같은 수를 두면 같은 일이 일어난다", json.dumps(e1) == json.dumps(e2))
+    mine = D.view_log(first, "a", mine=[0, 1])
+    held = dict((x["slot"], "held" in x["mon"]) for x in mine if x["t"] == "switch" and x["who"] == "me")
+    chk("짝의 포켓몬은 내 편이어도 도구 · 특성이 안 보인다 (mine) · 내 것은 보인다", held == {0: True, 2: False}
+        and "ability" not in [x for x in mine if x["t"] == "switch" and x.get("slot") == 2][0]["mon"], held)
+    plain = D.view_log(first, "a")
+    chk("  mine 을 안 주면 예전처럼 내 편은 다 보인다", all("held" in x["mon"] for x in plain
+                                                if x["t"] == "switch" and x["who"] == "me"))
+    tv = D.view_log([{"t": "teams", "me": [1], "foe": [2], "trainers": {"me": ["가"], "foe": ["나"]}}], "b")[0]
+    chk("  b 에게는 teams 의 trainers 도 뒤집힌다", tv["me"] == [2] and tv["trainers"] == {"me": ["나"], "foe": ["가"]}, tv)
+
+
+def multi_pick(db, who, rng):
+    """두 사람이 한 편인 판에서 아무거나 - 바꾸기는 자리마다 valid_switches(who, 자리)."""
+    v = db.view(who)
+    me = v["me"]
+    if v["phase"] == "switch":
+        out, taken = [], set()
+        for pos in me["need"]:
+            left = [s for s in db.valid_switches(who, pos) if s not in taken]
+            s = rng.choice(left)
+            taken.add(s)
+            out.append(sw(pos, s))
+        return out
+    out = []
+    for act in me["acts"]:
+        if act is None:
+            continue
+        free = db.valid_switches(who, act["pos"])
+        if act["canSwitch"] and free and rng.random() < 0.15:
+            out.append(sw(act["pos"], rng.choice(free)))
+            continue
+        if act.get("locked"):
+            ok = [m for m in act["moves"] if m["key"] == act["locked"]] or act["moves"]
+        else:
+            ok = [m for m in act["moves"] if not m["blocked"] and m["pp"] > 0] or act["moves"]
+        m = rng.choice(ok)
+        out.append(mv(act["pos"], m["key"], rng.choice(m["targets"]) if m["targets"] else None,
+                      mega=act["canMega"] and rng.random() < 0.5))
+    return out
+
+
+MULTI_MOVES = MOVES + ["BATONPASS", "PARTINGSHOT", "TELEPORT", "SHEDTAIL", "DRAGONTAIL", "CIRCLETHROW", "HEALBELL",
+                       "BEATUP", "REVIVALBLESSING", "FLIPTURN"]
+MULTI_ITEMS = ITEMS + ["EJECTPACK", "EJECTBUTTON", "REDCARD"]
+
+
+def multi_soak(games=40):
+    print("\n== 두 사람이 한 편: 아무렇게나 %d판 (턴마다 저장했다 되살린다 · 주인이 늘 맞는다)" % games)
+    moves = [m for m in MULTI_MOVES if DEX.move(m)]
+    broke, ended, turns = [], 0, 0
+    for g in range(games):
+        rng = random.Random(5000 + g)
+
+        def team(n):
+            return [mon(sp, rng.sample(moves, 4), held=rng.choice(MULTI_ITEMS),
+                        ability=rng.choice(["WIMPOUT", "EMERGENCYEXIT", None, None, None]),
+                        evs={"hp": 252, rng.choice(["atk", "spa", "spe"]): 252}) for sp in rng.sample(POOL, n)]
+        try:
+            db = build_multi(team(rng.choice([1, 2, 4])), team(4), team(4), team(rng.choice([1, 3, 4])), seed=g, turns=60)
+            db.set_gimmicks(keystone={"me": [True, False], "foe": [True, True]})
+            ev = db.start()
+            gone = set()                              # 빈 자리 (끝까지 빈다)
+            at = {}                                   # 자리 -> 지금 그 자리 포켓몬의 주인
+            for _ in range(500):
+                for e in ev:
+                    if e.get("t") in ("switch", "recall") and "tr" in e:
+                        side = db.side(e["at"][0])
+                        assert e["slot"] in side.trainers[e["tr"]]["slots"], ("주인이 어긋난다", e)
+                    if e.get("t") == "switch":
+                        assert at.get(e["at"], e["tr"]) == e["tr"], ("남의 포켓몬이 그 자리에 나왔다", e, at)
+                        at[e["at"]] = e["tr"]
+                    if e.get("t") == "swap":
+                        x, y = e["at"], e["to"]
+                        at[x], at[y] = at.get(y), at.get(x)
+                for w in ("a", "b"):
+                    p = db.side(w)
+                    for pos in (0, 1):
+                        if p.active[pos] is None:
+                            gone.add("%s%d" % (w, pos))
+                        assert not ("%s%d" % (w, pos) in gone and p.active[pos] is not None), ("빈 자리가 다시 찼다", w, pos)
+                    own = [p.owner_at(pos) for pos in (0, 1) if p.active[pos] is not None]
+                    assert len(own) == len(set(own)), ("한 사람이 두 자리를 맡았다", w, p.active)
+                if db.over:
+                    break
+                for who in ("a", "b"):
+                    if db.can_act(who):
+                        db.choose(who, "picks", multi_pick(db, who, rng))
+                ev = db.resolve()
+                db = D.DoubleBattle.load(DEX, json.loads(json.dumps(db.dump())))
+            ended += db.over
+            turns += db.turn
+            if not db.over:
+                broke.append((g, "안 끝났다", db.turn, db.phase()))
+        except Exception as e:                                # noqa: BLE001
+            import traceback
+            broke.append((g, repr(e)[:200], traceback.format_exc().strip().splitlines()[-3][-110:]))
+    chk("전부 끝까지 간다 (예외 없음 · 자리마다 주인의 포켓몬 · 빈 자리는 끝까지 빈다 · 한 사람이 한 자리)",
+        not broke and ended == games, broke[:4])
+    print("       평균 %.1f턴" % (turns / float(games)))
+
+
 def save_load():
     print("\n== 저장")
     db = build([bulky("GOLEM", moves=["EARTHQUAKE"]), bulky(), bulky("MILTANK")], [bulky(), bulky("BLISSEY")], seed=11)
@@ -717,6 +989,8 @@ def main():
     gimmicks()
     save_load()
     soak()
+    multi()
+    multi_soak()
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
 

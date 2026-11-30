@@ -17,7 +17,16 @@
 
 바탕화면 도구 (11/30 사용자 요청): 연못은 가방의 낡은낚싯대(서버가 계정마다 한 번 선물로 준다)를 써야 나온다 - 시즌이
 열리자마자 저절로 뜨면 이질감. 다시 쓰면 넣어 둔다 (use_tool). 꺼냈나는 이 PC 의 설정 pondOut (config.show_pond).
+
+1번 포켓몬이 낚싯대를 쥔다 (11/30 사용자 요청): 줄이 물에 있는 동안(cast · 콕콕 · 쭉) 바탕화면 파티의 맨 앞(자리 순 -
+visit.lead_of, 서버의 ORDER BY slot, id 와 같다)이 연못 옆 둑(지금 자리에서 가까운 쪽)으로 걸어가 물을 보고 선다.
+몰기는 집중하기와 같은 Pet.drive 자리 (Hold - focus_act.Activity 와 같은 길, 새 상태 기계를 두지 않는다). 다 오면 연못이
+둑에 선 낚싯대 대신 그 손에서 찌까지 낚싯대 · 줄을 그린다 (fishing_art.held_frames). 줄이 끝나면(낚임 · 놓침 · 너무 일찍 ·
+거두기 · 연못을 걷음 · 쉬는 중 · 시즌 닫힘) 놓아주고 다시 스스로 돌아다닌다. 사용자가 끌어 옮기거나 박스로 보내면 줄은 그대로
+두고 이번 줄은 둑의 낚싯대로 (사용자 손과 싸우지 않는다). 연못을 옮기면 새 둑으로 따라간다. 1번이 바탕화면에 없거나
+(숨김 · 배틀 · 다른 것이 몰고 있다) 못 서면 예전 모습 그대로 (둑에 선 낚싯대).
 """
+import random
 import time
 import tkinter as tk
 
@@ -28,6 +37,7 @@ from . import config
 from . import fishing_art as ART
 from . import platform_os as PLAT
 from . import ui_common as U
+from .sprites import LEFT, RIGHT
 from .ui_common import run_async
 
 # 앱 글자 (설계 그대로)
@@ -62,6 +72,14 @@ BAIT_ROWS = 14               # 미끼 메뉴에 적는 열매 수 (많은 순)
 BUNDLE_GAP = 12              # 탐험 보따리와 연못 사이
 DRAG_START = 5               # 누른 채 이만큼(px) 움직여야 끌기 - 그 안이면 그냥 누름 (overlay.DRAG_START 와 같다)
 DRAG_POLL_MS = 25            # 맥: 잡은 동안 눌린 단추 · 커서를 묻는 간격 (Tk 이 '뗐다' · '움직였다' 를 잃을 때)
+
+# 낚싯대를 쥔 포켓몬 (Hold)
+HOLD_WALK = 2.0              # 둑으로 가는 걸음 (평소 걸음 walkSpeed 의 배수 - 줄을 던지고 한참 기다리지 않게)
+HOLD_MOVED = 2               # 틱 사이 몸이 이만큼(px) 넘게 옮겨졌으면 누가 옮긴 것이다 (사용자가 끌었다)
+HOLD_GAP = 2                 # 물가와 몸 앞 사이 (px)
+HALF_W = 0.3                 # 옆모습 반폭 ≈ 걷기 칸 폭 x 이만큼 (칸은 앞모습까지 합친 폭이라 옆모습보다 넓다)
+HAND_IN = 0.8                # 손은 몸 가운데에서 앞으로 반폭 x 이만큼
+HAND_UP = 0.45               # 손은 발에서 키 x 이만큼 위
 
 
 def clamp_into(ov, x, y, w, h):
@@ -240,6 +258,130 @@ def overlaps(a, b, pad=0):
             and a[1] - pad < b[3] and b[1] - pad < a[3])
 
 
+# ---------------------------------------------------------------- 낚싯대를 쥔 포켓몬
+def body_of(pet):
+    """몸 자리 (칸 안 몸 가운데 x, 칸 안 발 y, 옆모습 반폭, 키) - 꾸미기 장식 전 몸 (sprites.load_walk 의 body_cx · foot).
+    배틀 도트로 대신하는 종(body_cx · foot 가 없다)은 칸 가운데 · 칸 밑. 반폭 · 키는 걷기 칸으로 (동작마다 칸이 달라도
+    서는 자리가 흔들리지 않게)."""
+    a = getattr(pet, "anim", None)
+    bx = float(getattr(a, "body_cx", None) or pet.fw / 2.0)
+    foot = float(getattr(a, "foot", None) or pet.fh)
+    walk = (getattr(pet, "anims", None) or {}).get("Walk") or a
+    w = float(getattr(walk, "w", None) or pet.fw)
+    h = float(getattr(walk, "foot", None) or getattr(walk, "h", None) or pet.fh)
+    return bx, foot, w * HALF_W, h
+
+
+def _marks(pet):
+    """'누가 옮겼나' 를 볼 두 점 (기준점 x, y, 발 x, y). Pet.play(동작 바꾸기)는 기준점(창 왼쪽 위 + ax, ay)을, 모습 갈아입히기
+    (evolve_fx.swap_sprite)는 몸 가운데 · 발을 붙든다 - 둘 다 움직였을 때만 몸이 옮겨진 것이다 (끌기)."""
+    bx, foot = body_of(pet)[:2]
+    return (pet.x + getattr(pet, "ax", pet.fw / 2.0), pet.y + getattr(pet, "ay", pet.fh / 2.0),
+            pet.x + bx, pet.y + foot)
+
+
+def _moved(a, b):
+    """두 _marks 사이에 몸이 옮겨졌나 (기준점도 발도 HOLD_MOVED 넘게)."""
+    return (max(abs(a[0] - b[0]), abs(a[1] - b[1])) > HOLD_MOVED
+            and max(abs(a[2] - b[2]), abs(a[3] - b[3])) > HOLD_MOVED)
+
+
+class Hold(object):
+    """1번 포켓몬이 둑에 서서 낚싯대를 쥔다 - Pet.drive (focus_act.Activity 와 같은 자리: Pet.update 가 넘겨 준다).
+
+    연못 옆 둑(ctl._hold_spot)으로 걸어가 서서 물을 본다. 다 오면 arrived - 연못이 그 손에서 찌까지 낚싯대를 그린다.
+    들림 · 배틀 · 진화 연출 동안은 Pet.update 가 이것을 안 부른다. 그 사이 몸이 옮겨졌으면(사용자가 끌었다) 이번 줄은
+    놓는다 (ctl._let_go_holder). 무슨 오류든 나면 놓아준다 - 포켓몬을 붙잡아 둔 채 멈추면 안 된다.
+    """
+
+    def __init__(self, ctl, pet):
+        self.ctl = ctl
+        self.pet = pet
+        self.side = None            # 'L' 연못 왼쪽 · 'R' 오른쪽 (ctl._hold_spot 이 정한다)
+        self.pond_at = None         # 쪽을 정할 때의 연못 자리 - 연못을 옮기면 다시 정한다
+        self.arrived = False
+        self._at = None             # 지난번에 이것이 둔 자리 (_marks - 그 사이 누가 옮겼나 본다)
+        self._logged = False
+        pet.wake(show=False)
+        pet.sleeping = False
+        pet.rest_pose = None
+        pet.calm_ms = 0
+
+    def update(self, pet, ms):
+        try:
+            self._step(pet, ms)
+        except Exception as e:                              # noqa: BLE001
+            if not self._logged:
+                self._logged = True
+                config.log("낚싯대를 쥔 포켓몬 오류 (놓아준다): %s" % e)
+            self.ctl._let_go_holder(self)
+
+    def _step(self, pet, ms):
+        if self._at is not None and _moved(self._at, _marks(pet)):
+            return self.ctl._let_go_holder(self)            # 누가 옮겼다 (사용자가 끌었다) - 이번 줄은 둑의 낚싯대로
+        pet.calm_ms = 0                                     # 쥔 동안은 잠들지 않는다
+        pet.advance(ms)
+        if pet.once:
+            self._at = _marks(pet)
+            return                                          # 한 번짜리 동작 중 (Pet.play 가 기준점을 붙들고 있다)
+        spot = self.ctl._hold_spot(self)
+        if spot is None:
+            return self.ctl._release_holder()
+        fx, fy, face = spot
+        bx, foot = body_of(pet)[:2]
+        dx, dy = fx - (pet.x + bx), fy - (pet.y + foot)
+        dist = (dx * dx + dy * dy) ** 0.5
+        step = max(1.0, float(pet.ov.settings.get("walkSpeed", 1.2)) * HOLD_WALK)
+        if dist <= step:
+            pose = pet.rest_anim()
+            pet.state = "idle"
+            if pet.anim_name != pose:
+                pet.play(pose)
+            if pet.facing != face:
+                pet.facing = face
+                pet.frame = 0
+                pet.elapsed = 0
+                pet.redraw()
+            fx, fy, _face = self.ctl._hold_spot(self) or spot     # 자세를 바꿨으면 칸이 다르다 - 다시 셈한다
+            bx, foot = body_of(pet)[:2]
+            self._put(pet, fx - bx, fy - foot)
+            self.arrived = True
+        else:
+            self.arrived = False
+            pet.state = "walk"
+            if pet.anim_name != "Walk":
+                pet.play("Walk")
+            vx, vy = dx / dist, dy / dist
+            pet.turn_to(vx, vy)
+            pet.walked += step
+            self._put(pet, pet.x + vx * step, pet.y + vy * step)
+        self._at = _marks(pet)
+
+    @staticmethod
+    def _put(pet, x, y):
+        """창을 (x, y) 로. 화면 픽셀이 같으면 안 옮긴다 (맥 CPU - 서 있는 동안은 창을 건드리지 않는다)."""
+        moved = (int(x), int(y)) != (int(pet.x), int(pet.y))
+        pet.x, pet.y = x, y
+        if moved:
+            pet.place()
+
+    def stop(self, pet, alive=True):
+        """원래대로 - 다시 스스로 돌아다닌다. 이미 다른 것이 몰고 있거나(집중하기) 들림 · 배틀 · 진화 중이면 몰기만 내려놓는다
+        (그쪽 동작을 덮지 않는다). alive 가 아니면(도트를 새로 만들었다 · 박스로 갔다) 몰기만."""
+        if getattr(pet, "drive", None) is not self:
+            return
+        pet.drive = None
+        if (not alive or pet.state == "held" or getattr(pet, "battling", False)
+                or getattr(pet, "evolving", False)):
+            return
+        pet.state = "idle"
+        pet.timer = random.randint(20, 60)
+        try:
+            pet.play(pet.rest_anim())
+        except Exception:                                   # noqa: BLE001
+            pass
+
+
 # ---------------------------------------------------------------- 연못 창
 class Pond(object):
     """연못 창 하나 (풀숲 · 보따리와 같은 방식의 작은 창). 그림은 fishing_art 가 그린다."""
@@ -274,11 +416,29 @@ class Pond(object):
         self.show("idle")
 
     def show(self, state, i=None):
-        fr = self.photos.get(state) or self.photos["idle"]
+        """state 는 상태 이름, 또는 포켓몬이 낚싯대를 쥐었으면 (상태, 쪽, 손 x, 손 y) - FishingController._look."""
+        fr = self.photos.get(state)
+        if fr is None and isinstance(state, tuple):
+            fr = self._held(state) or self.photos.get(state[0])
+        fr = fr or self.photos["idle"]
         if i is None:
             i = self.frame_i
         self.state = state
         self.view.show(fr[i % len(fr)])
+
+    def _held(self, look):
+        """쥔 낚싯대 그림 - 손 자리마다 달라서 쓸 때 만든다. 손 자리가 다른 것은 버린다 (같은 손의 cast · 콕콕 · 쭉과
+        기본 상태 그림은 그대로). 못 만들면 둑에 선 낚싯대 그림."""
+        for k in [k for k in self.photos if isinstance(k, tuple) and k[1:] != look[1:]]:
+            self.photos.pop(k, None)
+        try:
+            fr = self.view.frames(list(ART.held_frames(*look, key=self.key)), self.key)
+        except Exception as e:                              # noqa: BLE001
+            config.log("쥔 낚싯대 그림 실패: %s" % e)
+            fr = None
+        # 못 만들었으면 둑에 선 낚싯대를 이 열쇠로 적어 둔다 - 틱마다 다시 만들려 들지 않게
+        self.photos[look] = fr or self.photos.get(look[0]) or self.photos["idle"]
+        return self.photos[look]
 
     def move(self, x, y):
         self.x, self.y = int(x), int(y)
@@ -348,6 +508,8 @@ class FishingController(object):
         self._home = None          # 연못을 마지막으로 놓은 제자리 (x, y) - 영역이 바뀌었나 견준다
         self.drag = Drag(self)     # 누른 채 끌어 옮기기
         self._press_phase = None   # 누를 때의 phase - 떼는 사이 입질이 열렸으면 그 뗌을 챔질로 읽지 않는다
+        self._hold = None          # 낚싯대를 쥔 1번 포켓몬의 몰기 (Hold) - 줄이 물에 있는 동안만
+        self._let_go = False       # 이번 줄은 둑의 낚싯대로 (사용자가 쥔 포켓몬을 끌었다 · 박스로 보냈다) - 줄이 끝나면 푼다
 
     # ---------------------------------------------------------------- 타이머
     def _after(self, name, ms, fn):
@@ -459,6 +621,8 @@ class FishingController(object):
         self._end_move()
         self.drag.end()
         self.hide_tip()
+        self._release_holder()
+        self._let_go = False
         if self.pond is not None:
             self.pond.destroy()
             self.pond = None
@@ -580,6 +744,7 @@ class FishingController(object):
         self.hide_tip()
         self._end_move()
         self.drag.end()
+        self._release_holder()           # 연못을 걷는다 (숨김 · 쉬는 중 · 닫힘) - 쥔 포켓몬은 다시 돌아다닌다
         if self.pond is not None:
             self.pond.destroy()
             self.pond = None
@@ -1029,6 +1194,159 @@ class FishingController(object):
             return
         w.clear()
 
+    # ---------------------------------------------------------------- 낚싯대를 쥔 1번 포켓몬 (11/30 사용자 요청)
+    def lead_pet(self):
+        """1번 포켓몬 - 바탕화면에 나온 파티의 맨 앞 (자리 순 visit.lead_of - 서버의 ORDER BY slot, id). 없으면 None."""
+        ov = self.app.overlay
+        pets = list((getattr(ov, "pets", None) or {}).values()) if ov is not None else []
+        if not pets:
+            return None
+        try:
+            from .visit import lead_of
+        except Exception:                                   # noqa: BLE001
+            return pets[0]
+        return lead_of(pets)
+
+    def can_hold(self, pet):
+        """그 포켓몬이 지금 둑에 서서 낚싯대를 쥘 수 있나. 바탕화면에 없거나 숨었거나 다른 것이 몸을 쥐고 있으면
+        (배틀 · 진화 · 투기장 · 집중하기 · 끄는 중 · 긴급 숨기기) 아니다 - 그때는 예전처럼 둑에 선 낚싯대."""
+        ov = self.app.overlay
+        if pet is None or ov is None or ov.pets.get(pet.id) is not pet:
+            return False
+        if (getattr(pet, "battling", False) or getattr(pet, "evolving", False)
+                or getattr(pet, "dragging", False)):
+            return False
+        d = getattr(pet, "drive", None)
+        if d is not None and d is not self._hold:
+            return False                                    # 집중하기(focus_act)가 몰고 있다
+        if getattr(ov, "hidden", False) or getattr(ov, "locked", False):
+            return False
+        if getattr(ov, "only", None) not in (None, pet.id):
+            return False
+        try:
+            from . import stealth
+            if stealth.active():
+                return False
+        except Exception:                                   # noqa: BLE001
+            pass
+        return True
+
+    def holder(self):
+        """지금 낚싯대를 쥐고(쥐러 가고) 있는 포켓몬. 없으면 None."""
+        return self._hold.pet if self._hold is not None else None
+
+    def _sync_holder(self):
+        """줄이 물에 있으면(cast · 콕콕 · 쭉, 연못이 떠 있을 때) 1번 포켓몬이 둑에서 낚싯대를 쥐고, 아니면 놓아준다.
+        _paint 마다 (틱 140ms · 줄이 바뀔 때) - 가볍다. 무슨 일이 있어도 예외를 밖으로 내지 않는다 (그림이 멈추면 안 된다)."""
+        try:
+            line = self.phase in ("cast", "nibble", "strike")
+            if not line:
+                self._let_go = False                       # 줄이 끝났다 - 다음 줄은 다시 쥔다
+            if not line or self.pond is None:
+                return self._release_holder()
+            h = self._hold
+            if h is not None:
+                pet = h.pet
+                ov = self.app.overlay
+                cur = ov.pets.get(pet.id) if ov is not None else None
+                if cur is None:
+                    # 박스로 보냈다 (사용자가 불러들였다) - 줄은 그대로, 이번 줄은 둑의 낚싯대로
+                    self._let_go = True
+                    return self._release_holder()
+                if cur is pet and getattr(pet, "dragging", False):
+                    return self._let_go_holder(h)          # 사용자가 끌고 있다 - 그 손과 싸우지 않는다
+                if cur is pet and self.can_hold(pet):
+                    return                                  # 그대로 쥐고 있다 (걷기 · 서기는 Hold.update)
+                # 크기를 바꿔 도트가 새로 만들어졌다 · 배틀 · 숨김 - 놓고, 아래에서 (다시) 쥘 수 있나 본다
+                self._release_holder()
+            if self._let_go:
+                return
+            pet = self.lead_pet()
+            if pet is not None and self.can_hold(pet):
+                h = Hold(self, pet)
+                pet.drive = h
+                self._hold = h
+        except Exception as e:                              # noqa: BLE001
+            self._let_go = True
+            self._release_holder()
+            if not self.errors:
+                config.log("낚싯대를 쥔 포켓몬 맞추기 오류: %s" % e)
+            self.errors += 1
+
+    def _release_holder(self):
+        """쥔 포켓몬을 놓아준다 (다시 스스로 돌아다닌다). 줄은 건드리지 않는다. 몇 번 불러도 된다."""
+        h, self._hold = self._hold, None
+        if h is None:
+            return
+        pet = h.pet
+        try:
+            ov = self.app.overlay
+            h.stop(pet, alive=bool(ov is not None and ov.pets.get(pet.id) is pet))
+        except Exception:                                   # noqa: BLE001
+            try:
+                if getattr(pet, "drive", None) is h:
+                    pet.drive = None                        # 무슨 일이 있어도 몰기는 내려놓는다
+            except Exception:                               # noqa: BLE001
+                pass
+
+    def _let_go_holder(self, h=None):
+        """쥔 포켓몬을 사용자가 옮겼다 (끌었다) 또는 몰다가 오류 - 이번 줄은 놓고 둑의 낚싯대로 (줄은 거두지 않는다)."""
+        if h is not None and h is not self._hold:
+            try:
+                h.stop(h.pet)                               # 이미 손을 뗀 몰기 - 남은 것만 치운다
+            except Exception:                               # noqa: BLE001
+                pass
+            return
+        self._let_go = True
+        self._release_holder()
+        self._paint()
+
+    def _hold_spot(self, h):
+        """쥔 포켓몬이 설 자리 (발 x, 발 y, 바라볼 쪽) - 연못 옆 둑, 물 · 찌를 덮지 않게. 연못이 없으면 None.
+
+        쪽은 처음(또는 연못을 옮겼을 때) 지금 자리에서 가까운 쪽 - 그쪽은 영역이 모자라고 반대쪽은 되면 반대쪽.
+        연못을 옮기면 그 둑으로 따라간다. 발 자리로 셈한 창이 영역을 넘으면 영역 안으로 당긴다."""
+        p = self.pond
+        ov = self.app.overlay
+        if p is None or ov is None:
+            return None
+        pet = h.pet
+        bx, foot, hw, _tall = body_of(pet)
+        x1, y1, x2, y2 = ov.area()
+        m = ov.settings["areaMargin"]
+        s = ART.SCALE
+        fxs = {"L": p.x + ART.WATER[0] * s - hw - HOLD_GAP,
+               "R": p.x + ART.WATER[2] * s + hw + HOLD_GAP}
+        if h.side is None or h.pond_at != (p.x, p.y):
+            h.pond_at = (p.x, p.y)
+
+            def fits(side):
+                wx = fxs[side] - bx
+                return x1 + m <= wx and wx + pet.fw <= x2 - m
+            near = "L" if pet.x + bx < p.x + p.fw / 2.0 else "R"
+            far = "R" if near == "L" else "L"
+            h.side = far if (not fits(near) and fits(far)) else near
+        fx, fy = fxs[h.side], p.y + ART.STAND_Y * s
+        wx = max(x1 + m, min(fx - bx, x2 - m - pet.fw))
+        wy = max(y1 + m, min(fy - foot, y2 - m - pet.fh))
+        return wx + bx, wy + foot, (RIGHT if h.side == "L" else LEFT)
+
+    def _grip(self):
+        """다 와서 낚싯대를 쥐었으면 손 자리 (쪽, 손 x, 손 y - 연못 원래 칸, fishing_art.grip). 아니면 None
+        (오는 중 · 없음 - 둑에 선 낚싯대)."""
+        h, p = self._hold, self.pond
+        if h is None or p is None or not h.arrived or h.side is None:
+            return None
+        pet = h.pet
+        try:
+            bx, foot, hw, tall = body_of(pet)
+            front = 1 if h.side == "L" else -1
+            hx = pet.x + bx + front * hw * HAND_IN
+            hy = pet.y + foot - tall * HAND_UP
+            return ART.grip(h.side, (hx - p.x) / float(ART.SCALE), (hy - p.y) / float(ART.SCALE))
+        except Exception:                                   # noqa: BLE001
+            return None
+
     # ---------------------------------------------------------------- 그리기
     def _tick(self):
         p = self.pond
@@ -1057,11 +1375,19 @@ class FishingController(object):
         self._after("tick", self.TICK_MS, self._tick)
 
     def _look(self):
+        """연못 그림의 열쇠 - 상태 이름, 또는 포켓몬이 다 와서 낚싯대를 쥐었으면 (상태, 쪽, 손 x, 손 y)."""
         if self._splash > 0:
             return "splash"
-        return {"cast": "cast", "nibble": "nibble", "strike": "strike"}.get(self.phase, "idle")
+        st = {"cast": "cast", "nibble": "nibble", "strike": "strike"}.get(self.phase, "idle")
+        if st != "idle":
+            g = self._grip()
+            if g is not None:
+                return (st,) + g
+        return st
 
     def _paint(self):
+        """연못 그림을 맞춘다 - 그 앞에 낚싯대를 쥔 포켓몬도 (줄이 바뀌는 곳은 모두 여기를 지난다)."""
+        self._sync_holder()
         p = self.pond
         if p is None:
             return

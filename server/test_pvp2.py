@@ -14,6 +14,9 @@
   5. 다시 보기: kind 'double', 보는 사람 시점의 자리(me0 · foe1 …), 첫 사건 teams, 끝 사건 match, 상대 도구는 없다.
   6. 하루 20판 뒤는 연습판 (RP 그대로 · 100원). 1:1 과 2:2 를 동시에 계산하지 않는다 (같은 막이).
   7. 상대 고르기: 나 · 막은 사람 · 30분 안에 만난 사람은 안 뽑는다. 4마리를 못 채운 사람도 안 뽑는다.
+  8. 두 사람씩 (12/1): 한 판에 네 사람 (나 + 짝 대 상대 둘) · 셋이 안 되면 409 · 짝은 두 편의 RP 합이 가깝게 · 짝이었던
+     사람도 30분 막이에 든다 · 점수는 건 사람만 (기대치는 편의 평균) · 넷 다 전적 · 다시 보기 (trainers · you · 짝의 도구는
+     안 보인다) · 안 본 대전 · 봤다.
 """
 import json
 import os
@@ -85,12 +88,20 @@ def status(fn, *a, **k):
         return getattr(e, "status_code", repr(e)[:60]), getattr(e, "detail", "")
 
 
+def recs_of(mid):
+    return dict((r["user_id"], r) for r in db.q("SELECT * FROM battle_record WHERE match_id=?", (mid,)))
+
+
 def main():
     db.init()
     a, a_ids = mkuser("가람", TEAMS[0])
     b, b_ids = mkuser("나래", TEAMS[1])
     c, c_ids = mkuser("다솜", TEAMS[2])
     low, _ = mkuser("새싹", TEAMS[3], level=20)
+    # 2:2 는 네 사람이 모여야 붙는다 (12/1) - 나 말고 넷을 더 둔다 (셋을 고를 때 고를 것이 남게)
+    maru, _ = mkuser("마루", TEAMS[0])
+    bada, _ = mkuser("바다", TEAMS[1])
+    from common import double_ai as DA
 
     print("=== 여는 때 ===")
     config.DOUBLE_RANK_FROM = season.SEASON + 1
@@ -116,19 +127,31 @@ def main():
     chk("  1:1 랭크 팀은 그대로", pvp.team_ids(a) == [] and len(pvp.ranked_team(a)) == 6)
     chk("Lv.50 4마리를 못 채우면 걸 수 없다", "4마리" in (pvp2.can_start(low) or ""), pvp2.can_start(low))
 
-    print("=== 한 판 ===")
-    money0 = items.wallet(a)["money"] if hasattr(items, "wallet") else None
+    print("=== 한 판 (네 사람) ===")
     singles0 = dict(pvp._rating_row(a))
+    others = (b, c, maru, bada)
+    money0 = dict((u, db.q1("SELECT money FROM users WHERE id=?", (u,))["money"]) for u in others)
     out = pvp2_routes.random_battle(pvp2_routes.RandomIn(practice=1), ctx(a))
     m = db.q1("SELECT * FROM pvp_match WHERE id=?", (out["matchId"],))
-    foe = m["b_id"]
-    chk("판은 pvp_match kind 'double'", m["kind"] == "double" and m["a_id"] == a and foe in (b, c), dict(m)["kind"])
+    foe, partner, foe2 = m["b_id"], m["a2_id"], m["b2_id"]
+    four = (a, partner, foe, foe2)
+    chk("판은 pvp_match kind 'double' · 네 사람 (나 · 짝 · 상대 둘이 다 다르고 2:2 팀을 갖춘 사람)",
+        m["kind"] == "double" and m["a_id"] == a and len(set(four)) == 4 and set(four[1:]) <= set(others),
+        (m["kind"], four))
+    chk("  응답에 짝 · 둘째 상대 (이름까지)", out["partner"]["userId"] == partner and out["b2"]["userId"] == foe2
+        and out["partner"]["name"] == m["a2_name"] and out["partner"]["started"] is False, out.get("partner"))
     recs = db.q("SELECT user_id, kind, started FROM battle_record WHERE match_id=?", (out["matchId"],))
-    chk("  전적은 양쪽에 kind 'double' (건 쪽만 started)", sorted((r["user_id"], r["kind"], r["started"]) for r in recs)
-        == sorted([(a, "double", 1), (foe, "double", 0)]), [tuple(r) for r in recs])
-    s2a, s2b = pvp2.stat_row(a), pvp2.stat_row(foe)
-    chk("  2:2 장부: 건 쪽만 판수가 오른다", s2a["games"] == 1 and s2b["games"] == 0 and s2a["fought"] == 1,
-        (s2a["games"], s2b["games"]))
+    chk("  전적은 넷 다 kind 'double' (건 쪽만 started)", sorted((r["user_id"], r["kind"], r["started"]) for r in recs)
+        == sorted([(a, "double", 1), (partner, "double", 0), (foe, "double", 0), (foe2, "double", 0)]),
+        [tuple(r) for r in recs])
+    s2a = pvp2.stat_row(a)
+    chk("  2:2 장부: 건 쪽만 판수가 오른다 (짝 · 상대는 판수 · 하루 판수 · RP 그대로)", s2a["games"] == 1
+        and s2a["fought"] == 1 and all((pvp2.stat_row(u)["games"], pvp2.stat_row(u)["fought"], pvp2.stat_row(u)["rp"])
+                                       == (0, 0, 0) for u in four[1:]), [dict(pvp2.stat_row(u)) for u in four[1:]])
+    chk("  짝 · 상대의 돈은 그대로", all(db.q1("SELECT money FROM users WHERE id=?", (u,))["money"] == money0[u]
+                                for u in four[1:]))
+    # 이 뒤로는 수읽기를 끈다 - 판 하나가 몇 초씩이라 (서버 쪽 뒤처리를 보는 검사다. 수읽기 판은 위 한 판 · test_double_ai)
+    DA.SEARCH = False
     s1 = pvp._rating_row(a)
     chk("  1:1 장부의 판수 · RP · 하루 판수는 그대로", (s1["games"], s1["rp"], s1["fought"]) ==
         (singles0["games"], singles0["rp"], singles0["fought"]), (s1["games"], s1["rp"], s1["fought"]))
@@ -141,8 +164,9 @@ def main():
     print("=== 다시 보기 ===")
     va, vb = pvp.match_view(a, out["matchId"]), pvp.match_view(foe, out["matchId"])
     ev = va["events"]
-    chk("kind 'double' · 첫 사건 teams(4 · 4) · 끝 사건 match", va["kind"] == "double" and ev[0]["t"] == "teams"
-        and len(ev[0]["me"]) == 4 and len(ev[0]["foe"]) == 4 and ev[-1]["t"] == "match", (va["kind"], ev[0]["t"], ev[-1]))
+    chk("kind 'double' · 첫 사건 teams(8 · 8 - 사람마다 4마리) · 끝 사건 match", va["kind"] == "double"
+        and ev[0]["t"] == "teams" and len(ev[0]["me"]) == 8 and len(ev[0]["foe"]) == 8 and ev[-1]["t"] == "match",
+        (va["kind"], ev[0]["t"], ev[-1]))
     pos = [e.get("at") for e in ev if e.get("at")]
     chk("  자리는 보는 사람 시점 (me0 · me1 · foe0 · foe1)", pos and set(pos) <= {"me0", "me1", "foe0", "foe1"}, set(pos))
     chk("  a 의 me0 은 b 의 foe0", [e.get("at") for e in vb["events"] if e.get("t") == "switch"][:4]
@@ -182,20 +206,130 @@ def main():
     pvp_routes._busy.discard(a)
     chk("1:1 을 계산하는 동안에는 2:2 도 못 건다 (같은 막이)", code == 409 and "계산" in str(why), (code, why))
 
-    print("=== 상대 고르기 ===")
+    print("=== 상대 고르기 (세 사람) ===")
     db.run("DELETE FROM battle_record WHERE user_id=? AND kind='double'", (a,))
-    got = set(pvp2.find_opponent(a, random.Random(s)) for s in range(30))
-    chk("나 · Lv.50 4마리를 못 채운 사람은 안 뽑는다", a not in got and low not in got and got <= {b, c}, got)
+    groups = [pvp2.find_group(a, random.Random(s)) for s in range(30)]
+    got = set(u for grp in groups for u in grp)
+    chk("셋은 늘 서로 다른 세 사람 · 나 · Lv.50 4마리를 못 채운 사람은 안 뽑는다",
+        all(len(set(grp)) == 3 for grp in groups) and a not in got and low not in got and got <= set(others), got)
     db.run("INSERT INTO friend_block (user_id, target_id, created_at) VALUES (?,?,?)", (b, a, pvp._iso()))
-    got = set(pvp2.find_opponent(a, random.Random(s)) for s in range(30))
-    chk("  나를 막은 사람은 안 뽑는다", b not in got and got == {c}, got)
-    pvp2.run_match(a, c)
-    chk("  30분 안에 만난 사람은 안 뽑는다 (남은 사람이 없으면 None)", pvp2.find_opponent(a) is None)
+    groups = [pvp2.find_group(a, random.Random(s)) for s in range(30)]
+    chk("  나를 막은 사람은 안 뽑는다 (남은 셋이 모인다)", all(set(grp) == {c, maru, bada} for grp in groups),
+        set(u for grp in groups for u in grp))
+    db.run("INSERT INTO friend_block (user_id, target_id, created_at) VALUES (?,?,?)", (c, maru, pvp._iso()))
+    chk("  셋 가운데 서로 막은 사이면 못 모은다 (None)", pvp2.find_group(a) is None)
+    db.run("DELETE FROM friend_block WHERE user_id=?", (c,))
+    code, why = status(pvp2_routes.random_battle, pvp2_routes.RandomIn(practice=1), ctx(low))
+    chk("  (Lv.50 4마리를 못 채운 사람은 걸 수도 없다)", code == 409, (code, why))
+
+    print("=== 짝 고르기 · 셋이 안 되면 ===")
+    db.run("DELETE FROM friend_block")
+    db.run("DELETE FROM battle_record WHERE user_id=? AND kind='double'", (a,))
+    # 나 100 · 마루 100 · 다솜 0 · 바다 200 (나래는 멀리 900): 띠 ±100 에 셋 - 짝이 마루면 200 대 200
+    for u, rp in ((a, 100), (maru, 100), (c, 0), (bada, 200), (b, 900)):
+        pvp2.stat_row(u)
+        db.run("UPDATE rank2_stat SET rp=? WHERE user_id=?", (rp, u))
+    picks = set(pvp2.find_group(a, random.Random(s)) for s in range(12))
+    chk("RP 가 가까운 셋 · 짝은 두 편의 RP 합이 가장 가깝게 (마루와 한 편, 다솜 · 바다가 상대)",
+        all(grp[0] == maru and set(grp[1:]) == {c, bada} for grp in picks), picks)
+    db.run("UPDATE rank2_stat SET rp=0")
+    out = pvp2.run_match(a, maru, c, bada)
+    left = set(others) - {maru, c, bada}
+    chk("  짝이었던 사람도 30분 막이에 든다 (상대 둘과 함께)", {maru, c, bada} <= set(pvp2._met(a, 30)), pvp2._met(a, 30))
+    chk("  남은 사람이 셋이 안 되면 None", len(left) < 3 and pvp2.find_group(a) is None, left)
+    code, why = status(pvp2_routes.random_battle, pvp2_routes.RandomIn(practice=1), ctx(a))
+    chk("  2:2 랜덤 배틀은 409 · 네 사람이 모여야 한다는 글", code == 409 and "네 사람" in str(why), (code, why))
+
+    print("=== 두 사람씩: 점수 · 전적 · 다시 보기 ===")
+    db.run("DELETE FROM battle_record")
+    db.run("UPDATE rank2_stat SET fought=0, rp=0, games=0")
+    db.run("UPDATE rank2_stat SET rating=? WHERE user_id=?", (1200, maru))
+    db.run("UPDATE rank2_stat SET rating=? WHERE user_id=?", (900, c))
+    before = dict((u, dict(pvp2.stat_row(u))) for u in (a, maru, c, bada))
+    out = pvp2.run_match(a, maru, c, bada, seed=5, practice=False)
+    mid = out["matchId"]
+    rec = recs_of(mid)
+    mons = [pvp.strip_held(pvp.capped(pvp2.team(u)))[0] for u in (a, maru, c, bada)]
+    exp = season.expected((before[a]["rating"] + 1200) / 2.0, (900 + before[bada]["rating"]) / 2.0,
+                          pvp.power_ratio(mons[0] + mons[1], mons[2] + mons[3]))
+    res = rec[a]["result"]
+    chk("숨은 점수 기대치는 편의 평균끼리 (건 사람 + 짝 대 상대 둘)",
+        rec[a]["delta"] == int(round(pvp.K * (pvp._score(res) - exp))), (rec[a]["delta"], exp, res))
+    chk("  점수 · 판수가 움직이는 사람은 건 사람뿐", pvp2.stat_row(a)["games"] == before[a]["games"] + 1
+        and all(dict(pvp2.stat_row(u)) == before[u] for u in (maru, c, bada)),
+        [(u, dict(pvp2.stat_row(u))["games"]) for u in (maru, c, bada)])
+    chk("  넷의 전적: 짝 · 상대 둘 · 이은 이름 (건 사람만 started)",
+        (rec[a]["foe_id"], rec[a]["foe2_id"], rec[a]["partner_id"], rec[a]["foe_name"], rec[a]["started"])
+        == (c, bada, maru, "다솜 · 바다", 1)
+        and (rec[maru]["partner_id"], rec[maru]["foe_name"], rec[maru]["started"], rec[maru]["result"])
+        == (a, "다솜 · 바다", 0, res)
+        and (rec[c]["foe_id"], rec[c]["foe2_id"], rec[c]["partner_id"], rec[c]["foe_name"], rec[c]["started"])
+        == (a, maru, bada, "가람 · 마루", 0)
+        and rec[bada]["partner_name"] == "다솜" and rec[c]["result"] == {"win": "lose", "lose": "win"}.get(res, res),
+        dict((u, (r["foe_id"], r["foe2_id"], r["partner_id"], r["foe_name"], r["started"])) for u, r in rec.items()))
+    for u, mate, foes in ((a, "마루", "다솜 · 바다"), (maru, "가람", "다솜 · 바다"), (c, "바다", "가람 · 마루"),
+                          (bada, "다솜", "가람 · 마루")):
+        rows = [r for r in pvp2_routes.records(30, ctx(u))["records"] if r["matchId"] == mid]
+        chk("  %s 의 2:2 전적에 그 판 (foe '%s' · partner '%s')" % (pvp._name(u), foes, mate),
+            len(rows) == 1 and rows[0]["foe"] == foes and rows[0]["partner"] == mate and rows[0]["canReplay"],
+            rows[:1])
+    views = dict((u, pvp.match_view(u, mid)) for u in (a, maru, c, bada))
+    chk("넷 다 다시 볼 수 있다 · 남은 못 본다", all(views.values()) and pvp.match_view(b, mid) is None)
+    va, vp, vc = views[a], views[maru], views[c]
+    chk("  me · foe · partner 이름 (상대는 둘을 이어서)", (va["me"]["name"], va["foe"]["name"], va["partner"]["name"])
+        == ("가람", "다솜 · 바다", "마루") and (vc["me"]["name"], vc["foe"]["name"], vc["partner"]["name"])
+        == ("다솜", "가람 · 마루", "바다"), (va["me"], va["foe"], va["partner"]))
+    tr_a, tr_c = va["trainers"], vc["trainers"]
+    chk("  trainers: 내 편 [나, 짝] · 상대 편 - 팀 자리 · you 는 보는 사람에게만 · 2:2 티어",
+        [x["name"] for x in tr_a["me"]] == ["가람", "마루"] and [x["name"] for x in tr_a["foe"]] == ["다솜", "바다"]
+        and tr_a["me"][0].get("you") is True and not any(x.get("you") for x in tr_a["me"][1:] + tr_a["foe"])
+        and tr_a["me"][0]["slots"] == [0, 1, 2, 3] and tr_a["me"][1]["slots"] == [4, 5, 6, 7]
+        and [x["name"] for x in tr_c["me"]] == ["다솜", "바다"] and tr_c["me"][0].get("you") is True
+        and all("tier" in x for x in tr_a["me"] + tr_a["foe"]), tr_a)
+    chk("  점수 · 상금은 보는 사람 것 (불려 온 짝은 0)", vp["rpDelta"] == 0 and vp["reward"] == 0
+        and va["rpDelta"] == rec[a]["rp_delta"] and va["reward"] == out["a"]["reward"], (vp["rpDelta"], vp["reward"]))
+    chk("  started: 건 사람만 참 (짝 · 상대 둘은 불려 간 판)", va["started"] is True
+        and all(views[u]["started"] is False for u in (maru, c, bada)), [views[u].get("started") for u in views])
+    chk("  결과는 편으로 (짝은 나와 같고 상대는 반대)", va["result"] == vp["result"] == res
+        and vc["result"] == views[bada]["result"] == {"win": "lose", "lose": "win"}.get(res, res))
+
+    def held_seen(v):
+        """보는 사람이 본 switch 의 도구 - {(편, 팀 자리): 도구가 실렸나}."""
+        return dict(((x["who"], x["slot"]), "held" in (x.get("mon") or {})) for x in v["events"] if x.get("t") == "switch")
+    hp, ha, hc = held_seen(vp), held_seen(va), held_seen(vc)
+    chk("  짝의 포켓몬은 도구가 안 보인다 (짝에게도 · 상대에게도) · 내 것만 보인다",
+        all(v is False for (w, s), v in hp.items() if w == "foe" or s < 4)
+        and all(v is True for (w, s), v in hp.items() if w == "me" and s >= 4)
+        and all(v is False for (w, s), v in ha.items() if w == "foe" or s >= 4)
+        and all(v is True for (w, s), v in ha.items() if w == "me" and s < 4)
+        and all(v is False for (w, s), v in hc.items() if w == "foe" or s >= 4)
+        and any(v for v in hp.values()) and any(v for v in ha.values()), (hp, ha))
+    sw = [x for x in va["events"] if x.get("t") == "switch"]
+    chk("  내보내기 글: 내 것은 '가랏!', 짝 · 상대는 주인 이름 · tr 이 팀 자리의 주인과 맞다",
+        all(x["text"].startswith("가랏!") for x in sw if x["who"] == "me" and x["slot"] < 4)
+        and all(x["text"].startswith("마루 님은") for x in sw if x["who"] == "me" and x["slot"] >= 4)
+        and all(x["text"].startswith(("다솜 님은", "바다 님은")) for x in sw if x["who"] == "foe")
+        and all(x["tr"] == (0 if x["slot"] < 4 else 1) for x in sw), [x["text"] for x in sw][:6])
+    chk("  처음 나오는 넷은 사람마다 첫 포켓몬 (0 자리 = 첫 사람, 1 자리 = 짝)",
+        sorted((x["at"], x["slot"]) for x in sw[:4]) == [("foe0", 0), ("foe1", 4), ("me0", 0), ("me1", 4)],
+        [(x["at"], x["slot"]) for x in sw[:4]])
+    unseen = pvp.unseen(maru)
+    chk("짝 · 상대 둘에게 안 본 대전으로 뜬다 (상대는 이은 이름 · partner)", any(
+        x["id"] == mid and x["foe"] == "다솜 · 바다" and x["partner"] == "가람" and not x["attacked"] for x in unseen)
+        and all(any(x["id"] == mid for x in pvp.unseen(u)) for u in (c, bada)), unseen[:1])
+    n0 = pvp.unseen_count(maru)
+    chk("  봤다고 하면 그 사람 것만 지워진다 (a2_seen)", pvp.mark_seen(maru, mid) and pvp.unseen_count(maru) == n0 - 1
+        and db.q1("SELECT a2_seen, b2_seen FROM pvp_match WHERE id=?", (mid,))["b2_seen"] == 0
+        and pvp.mark_seen(b, mid) is False, pvp.unseen_count(maru))
+    plan = " ".join(str(tuple(r)) for r in db.q("EXPLAIN QUERY PLAN SELECT COUNT(*) c FROM pvp_match WHERE "
+                                                + pvp._UNSEEN, (1, 1, 1, 1)))
+    chk("  안 본 대전 수는 넷 다 색인으로 찾는다", all(ix in plan for ix in ("idx_pvp_match_a_seen", "idx_pvp_match_b_seen",
+                                                                "idx_pvp_match_a2_seen", "idx_pvp_match_b2_seen")), plan)
 
     print("=== 검토에서 나온 것 (11/30) ===")
     db.run("DELETE FROM friend_block")
     db.run("DELETE FROM battle_record")
-    pvp2.run_match(b, c)
+    pvp2.run_match(b, c, maru, bada)
     chk("2:2 판은 1:1 의 같은 상대 쿨타임 · 건너뛰기에 안 든다", c not in pvp._recent_foes(b)
         and c not in pvp._last_met(b, 60 * 24) and "30분" not in (pvp.can_fight(b, c, "random") or ""),
         (pvp._recent_foes(b), pvp.can_fight(b, c, "random")))
@@ -218,15 +352,32 @@ def main():
            " VALUES (?,?, 'out', 'forest', 1, ?, ?, 'C', 1)", (d, d_ids[2], pvp._iso(), pvp._iso()))
     chk("  (이미 나가 있으면) 그 포켓몬은 2:2 에 안 나간다 · 걸 수도 없다", d_ids[2] not in [m["id"] for m in pvp2.team(d)]
         and pvp2.can_start(d) is not None, ([m["id"] for m in pvp2.team(d)], pvp2.can_start(d)))
-    out = pvp2.run_match(a, b)
+    out = pvp2.run_match(a, c, b, maru)
     ev = pvp.unpack(db.q1("SELECT log FROM pvp_match WHERE id=?", (out["matchId"],))["log"])
     chk("다시 보기 글에 진짜 이름이 들어간다 (A · B 가 아니다)", any("나래" in (e.get("text") or "") for e in ev)
         and not any(" B 님" in (e.get("text") or "") or (e.get("text") or "").startswith("B 님") for e in ev),
         [e.get("text") for e in ev if e.get("t") in ("intro", "over")])
+    over = [e for e in ev if e.get("t") == "over"]
+    chk("  이긴 글은 편의 두 사람 ('가람 · 다솜' / '나래 · 마루')", over and over[-1].get("result") in ("a", "b", "draw")
+        and (over[-1]["result"] == "draw" or ("가람 · 다솜" if over[-1]["result"] == "a" else "나래 · 마루")
+             in over[-1]["text"]), over[-1:])
     db.run("UPDATE rank2_stat SET rp=?, peak_rp=? WHERE user_id=?", (777, 777, b))
     db.run("UPDATE rank_stat SET rp=0 WHERE user_id=?", (b,))
     v = pvp.match_view(a, out["matchId"])
-    chk("2:2 다시 보기 이름표의 티어는 2:2 RP 로", v["foe"].get("tier") == season.tier_of(777), v["foe"].get("tier"))
+    chk("2:2 다시 보기 이름표의 티어는 2:2 RP 로", v["foe"].get("tier") == season.tier_of(777)
+        and v["trainers"]["foe"][0].get("tier") == season.tier_of(777), v["foe"].get("tier"))
+
+    # 한 사람이 두 자리였던 예전 2:2 판 (앱에 남은 것 · a2 가 없다): 예전 꼴 그대로 (두 사람만 · trainers 없이)
+    old = DA.simulate(deps.dex(), pvp.strip_held(pvp.capped(pvp2.team(a)))[0], pvp.strip_held(pvp.capped(pvp2.team(b)))[0],
+                      seed=9, names=("가람", "나래"), search=False)
+    mid = db.run("INSERT INTO pvp_match (kind, a_id, b_id, a_name, b_name, winner, turns, seed, engine, log, created_at)"
+                 " VALUES ('double',?,?,'가람','나래',NULL,?,9,'',?,?)",
+                 (a, b, old["turns"], pvp.pack(old["events"]), pvp._iso())).lastrowid
+    vo = pvp.match_view(b, mid)
+    chk("예전(한 사람이 두 자리) 2:2 다시 보기는 예전 꼴 - b 시점 · trainers 없음 · 남은 못 본다",
+        vo and vo["me"]["name"] == "나래" and vo["foe"]["name"] == "가람" and "trainers" not in vo
+        and "partner" not in vo and vo["events"][0]["t"] == "teams" and len(vo["events"][0]["me"]) == 4
+        and pvp.match_view(c, mid) is None and pvp.unseen_count(b) >= 1, vo and sorted(vo))
 
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0

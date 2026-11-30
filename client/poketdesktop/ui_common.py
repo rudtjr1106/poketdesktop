@@ -337,6 +337,8 @@ def mark_pil(em, line, ascent, color, shape="dot", left=0, right=0):
     else:
         w = max(3, int(round(em * MARK_TRI_W_EM)))
         hgt = max(2, int(round(w * MARK_TRI_H_EM / MARK_TRI_W_EM)))     # 폭에서 정한다 (늘 정삼각형 꼴)
+        if shape == "right":
+            w, hgt = hgt, w                 # 옆으로 누운 것 - 'down' 을 돌린 크기 (접힌 묶음 ▸ 와 펼친 ▾ 가 같은 크기)
     box_w = max(1, int(left) + w + int(right))
     line = max(1, int(line))
     top = int(round(ascent - em * MARK_MID_EM - hgt / 2.0))
@@ -350,6 +352,8 @@ def mark_pil(em, line, ascent, color, shape="dot", left=0, right=0):
         d.ellipse((x0, y0, x1, y1), fill=fill)
     elif shape == "up":
         d.polygon([(x0, y1), (x1, y1), ((x0 + x1) / 2.0, y0)], fill=fill)
+    elif shape == "right":
+        d.polygon([(x0, y0), (x0, y1), (x1, (y0 + y1) / 2.0)], fill=fill)
     else:
         d.polygon([(x0, y0), (x1, y0), ((x0 + x1) / 2.0, y1)], fill=fill)
     return im.resize((box_w, line), Image.LANCZOS)
@@ -366,7 +370,7 @@ def font_px(widget, font):
 
 
 def mark_image(widget, font, color, shape="dot", left=0, right=0):
-    """글줄 하나 높이의 작은 그림: shape 는 'dot' · 'up' · 'down'. left/right 는 양옆 빈칸(px).
+    """글줄 하나 높이의 작은 그림: shape 는 'dot' · 'up' · 'down' · 'right'. left/right 는 양옆 빈칸(px).
 
     높이를 그 글꼴의 글줄 높이로 두고 그림을 한글 가운데 높이에 놓는다 - Label 이나 탭에
     compound 로 글자 옆에 붙이면 글자와 같은 줄에 앉는다. 같은 것은 한 번만 만든다 (Tk 마다).
@@ -1755,7 +1759,11 @@ class PopupMenu(object):
          {"text": "이름표 보이기", "command": fn, "checked": True},
          {"text": "버전 1.0.8", "enabled": False},
          {"text": "바로 가기", "header": True},
-         {"text": "가방", "command": fn, "indent": 1}]
+         {"text": "가방", "command": fn, "indent": 1},
+         {"text": "배틀", "group": True, "open": False, "command": flip}]
+
+    group 줄은 접고 펴는 묶음이다 (맥 트레이의 하위 메뉴 - tray_mac). 글 뒤에 ▸(접힘) / ▾(펼침)을 그리고,
+    누르면 command 만 부르고 **메뉴를 닫지 않는다**. 펼친 줄을 넣어 다시 그리는 것은 부른 쪽이 redraw 로 한다.
 
     닫히는 규칙(바깥 누르기 · Esc · 감시 고리)과 놓는 자리는 여기 것을 그대로 쓴다. 테마는 창 안을
     짓는 고리(_paint · _row)와 줄 높이(_line_height · _rows_height)만 바꾼다.
@@ -1768,6 +1776,8 @@ class PopupMenu(object):
         self.root = root
         self.win = self.catcher = None
         self.width = width or self.W
+        self._width0 = self.width       # _paint 가 단 수만큼 늘리기 전 (redraw 가 되돌린다)
+        self._at = (x, y, anchor)       # 놓은 자리 (redraw 가 같은 자리에 다시 맞춘다)
         self._watch_job = None
         self._on_close = on_close
         self._was_down = PLAT.mouse_buttons_down()
@@ -1884,11 +1894,19 @@ class PopupMenu(object):
         enabled = self._can_pick(row)
         checked = row.get("checked")
         mark = "" if checked is None else ("✓ " if checked else "    ")
+        font = FONT_B if row.get("bold") else FONT
         lab = tk.Label(body, text=mark + text, bg=BG2, anchor="w",
                        fg=FG if row.get("enabled", True) else DISABLED_FG,
-                       font=FONT_B if row.get("bold") else FONT,
-                       bd=0, highlightthickness=0, width=1)
+                       font=font, bd=0, highlightthickness=0, width=1)
         lab.pack(fill="x", padx=8 + indent * 12, ipady=2)
+        group = bool(row.get("group"))
+        if group:
+            # 접고 펴는 묶음: 글 뒤에 ▸ / ▾. 글자(▸ ▾)로 쓰면 한글 글꼴에 없어 크기가 제각각이라 그린다 (mark_image)
+            try:
+                lab.configure(image=mark_image(lab, font, FG_DIM, "down" if row.get("open") else "right",
+                                               left=space_px(lab, font, 2)), compound="right")
+            except Exception:                               # noqa: BLE001
+                lab.configure(text="%s  %s" % (text, "▾" if row.get("open") else "▸"))
         if not enabled:
             return
         # **`pointinghand` 는 맥에만 있다.** 윈도우 Tk 은 그 이름을 모르고
@@ -1901,14 +1919,27 @@ class PopupMenu(object):
             lab.configure(cursor="hand2")
         lab.bind("<Enter>", lambda e, w=lab: w.configure(bg=BG4))
         lab.bind("<Leave>", lambda e, w=lab: w.configure(bg=BG2))
+        if group:
+            # 묶음은 메뉴를 닫지 않는다 - 펼친 줄을 그 자리에서 고를 수 있어야 한다 (다시 그리기는 부른 쪽이 redraw)
+            lab.bind("<Button-1>", lambda _e, fn=row["command"]: fn())
+            return
         lab.bind("<Button-1>", lambda _e, fn=row["command"]: self._choose(fn))
 
     def _place(self, x, y, anchor):
         win = self.win
         win.geometry("%dx10+0+0" % (self.width + 2))   # 너비를 먼저 못박는다
         win.update_idletasks()
+        win.geometry("%dx%d+%d+%d" % self._spot(x, y, anchor))
+        # **PLAT.raise_above 로 건다.** 윈도우에서 테두리 없는 창에 geometry 뒤 -topmost 를 직접 걸면 창이 화면 왼쪽
+        # 위 (0, 0) 으로 튄다 (1.0.12 의 설명 말풍선과 같은 버그). 기본 화면은 윈도우에서 tk.Menu 를 써서 안 드러났고,
+        # 늘 이 메뉴를 쓰는 화면 테마(박스 고르기 · 타입 · 옮기기 ...)에서 메뉴가 왼쪽 위에 떴다 (2026-11-01 사용자).
+        PLAT.raise_above(win)
+        win.lift()
+
+    def _spot(self, x, y, anchor):
+        """창의 (너비, 높이, x, y) - 안을 다 지은 뒤에 부른다."""
         w = self.width + 2
-        h = win.winfo_reqheight()
+        h = self.win.winfo_reqheight()
         # **누른 그 화면 안에 가둔다.** 주 화면 크기로만 자르면, 모니터가
         # 두 대일 때 두 번째 화면에서 부른 메뉴가 첫 화면으로 끌려간다 -
         # 사용자 눈에는 "눌렀는데 아무 일도 안 일어난다" 로 보인다.
@@ -1919,12 +1950,29 @@ class PopupMenu(object):
             y -= h
         x = max(sx1 + 4, min(int(x), sx2 - w - 4))
         y = max(sy1 + 2, min(int(y), sy2 - h - 8))
-        win.geometry("%dx%d+%d+%d" % (w, h, x, y))
-        # **PLAT.raise_above 로 건다.** 윈도우에서 테두리 없는 창에 geometry 뒤 -topmost 를 직접 걸면 창이 화면 왼쪽
-        # 위 (0, 0) 으로 튄다 (1.0.12 의 설명 말풍선과 같은 버그). 기본 화면은 윈도우에서 tk.Menu 를 써서 안 드러났고,
-        # 늘 이 메뉴를 쓰는 화면 테마(박스 고르기 · 타입 · 옮기기 ...)에서 메뉴가 왼쪽 위에 떴다 (2026-11-01 사용자).
-        PLAT.raise_above(win)
-        win.lift()
+        return w, h, x, y
+
+    def redraw(self, rows):
+        """같은 창 · 같은 자리에서 줄만 새로 그린다 (맥 트레이에서 묶음을 접고 펼 때, 열린 채 갱신할 때).
+
+        메뉴를 새로 띄우면 창이 사라졌다 다시 뜨며 깜박이고, 덮개 · 바깥 누르기 감시도 처음부터 다시 선다.
+        여기서는 창 · 덮개 · 감시 고리를 그대로 두고 안만 바꾼다. 놓는 기준점(anchor)이 그대로라 위에서
+        내려오는 메뉴는 누른 줄이 손 밑에 남는다. 닫힌 뒤에 부르면 아무 일도 안 한다.
+        """
+        win = self.win
+        if win is None:
+            return
+        x, y, anchor = self._at
+        self.width = self._width0           # _paint 가 단 수만큼 늘려 둔 것을 되돌린다
+        self.cols = self._columns_for(rows, x, y)
+        for c in win.winfo_children():
+            c.destroy()
+        self._paint(win, rows)
+        win.update_idletasks()
+        # **(0, 0) 을 거치지 않는다** (_place 의 첫 줄처럼). 떠 있는 창이라 한순간 왼쪽 위로 튀는 것이 보인다
+        win.geometry("%dx%d+%d+%d" % self._spot(x, y, anchor))
+        # 다시 그리게 한 누름(묶음 줄)은 바깥 누름이 아니다 - 접혀서 창이 줄면 손이 창 밖에 남을 수 있다 (__init__ 과 같다)
+        self._was_down = PLAT.mouse_buttons_down()
 
     # ---------------- 닫기 ----------------
     # ---------------- 바깥을 누르면 닫는다 ----------------

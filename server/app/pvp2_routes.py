@@ -3,7 +3,8 @@
 
     GET  /api/pvp2/team            2:2 팀 (GET /api/pvp/team 꼴 + size 4)
     PUT  /api/pvp2/team {ids}      2:2 팀 정하기 (꼭 4마리, 빈 목록이면 등록을 풀고 랭크 팀의 앞 4마리로)
-    POST /api/pvp2/random          2:2 랜덤 배틀 (POST /api/pvp/random 꼴)
+    POST /api/pvp2/random          2:2 랜덤 배틀 (POST /api/pvp/random 꼴 + partner · b2) - 네 사람 (나 + 짝 대 상대 둘).
+                                   함께 붙을 사람이 셋이 안 되면 409 (pvp2.SHORT_TEXT)
     GET  /api/pvp2/ranking         2:2 순위표 (GET /api/pvp/ranking 꼴)
     GET  /api/pvp2/records         2:2 전적 (GET /api/pvp/records 꼴)
 
@@ -76,10 +77,11 @@ def random_battle(body: Optional[RandomIn] = None, ctx=Depends(deps.current)):
         why = pvp2.can_start(uid, practice_ok)
         if why:
             raise HTTPException(409, why)
-        other = pvp2.find_opponent(uid)
-        if other is None:
-            raise HTTPException(404, "지금 붙을 2:2 상대가 없습니다. 조금 뒤에 다시 해주세요.")
-        out = pvp2.run_match(uid, other)
+        # 두 사람씩 (12/1): RP 가 가까운 세 사람을 모아 짝 하나 · 상대 둘로 나눈다 - 셋이 안 되면 409
+        group = pvp2.find_group(uid)
+        if group is None:
+            raise HTTPException(409, pvp2.SHORT_TEXT)
+        out = pvp2.run_match(uid, *group)
         pvp2.note_fight(uid)
         pvp.mark_seen(uid, out["matchId"])
         return out

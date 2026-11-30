@@ -126,7 +126,8 @@ def hide_items(tray, app):
 
 
 def with_garden(tray, app, rows):
-    """'바탕화면' 하위 메뉴 끝에 '텃밭 보이기' · '숨바꼭질' 을 붙인다 (낚시터 보이기 다음 - 설정 창과 같은 차례)."""
+    """'바탕화면' 하위 메뉴의 보이기 줄들 끝에 '텃밭 보이기' · '숨바꼭질' 을 붙인다 (낚시터 보이기 다음 - 설정 창과
+    같은 차례. 그 아래에 크기 · 활동 범위 칸이 온다)."""
     return list(rows) + garden_items(tray, app) + hide_items(tray, app)
 
 
@@ -262,54 +263,43 @@ class TrayBase(object):
                  and list(s.get("areaRect")) not in screen_rects, radio=True),
         ]
 
-        return [
-            # 이제 창이 하나다. 메뉴는 어느 탭으로 열지만 고른다.
-            Item("열기...", lambda: self.call(a.open_box), default=True),
-            # 긴급 숨기기 (1.10.3). 단축키를 안 쓰는 사람도 여기서 한 번에 치울 수 있다.
-            Item(lambda: stealth_label(a), lambda: self.call(a.toggle_stealth)),
-            # 포켓몬과 집중하기: 시작 창 / 집중 중이면 집중 창 (남은 시간 · 끝내기)
-            Item(lambda: focus_label(a), lambda: self.call(a.open_focus)),
-            # 포켓몬 알림 타이머 (이 PC 에만)
-            Item("알림 맞추기...", lambda: self.call(a.open_alarms)),
-        ] + olympics_items(self, a) + arche_items(self, a) + [
-            # '바로 가기' 하위 메뉴는 뺐다. 창이 하나로 합쳐진 뒤로는
-            # '열기...' 로 들어가서 탭을 고르면 되는데, 메뉴에 같은 것이
-            # 일곱 줄 더 있으면 길기만 하다.
+        # ---- 하위 메뉴들 ----
+        # 맨 위 칸은 짧게 둔다 (2026-11-30, 맥 · 윈도우 모두 '트레이 메뉴가 너무 길다'). 위에 남기는 것은
+        # 자주 누르는 것 · 이벤트 기간에만 뜨는 줄 · 화면에 자국이 없어 숫자가 유일한 단서인 줄(친구 요청 ·
+        # 게시판)뿐이고, 나머지는 배틀 / 바탕화면 / 설정 으로 묶는다. 맥은 묶음을 그 자리에서 접고 편다 (tray_mac).
+        battle_items = [
             Item(lambda: random_label(a), lambda: self.call(a.pvp_random)),
             # 2:2 랭크 (시즌 7). 하루 판수는 1:1 과 따로 세는데 동기화에 실려 오지 않아 숫자 없이 둔다.
             # 시즌 7 전 · 옛 서버면 누를 때 그 까닭(404 글)이 알림으로 뜬다 (app._pvp).
             Item("2:2 랜덤 배틀", lambda: self.call(a.pvp2_random)),
             # 관장 도전은 지도에서 고르는 것이라 탭으로 바로 연다.
             Item("관장 도전", lambda: self.call(a.open_gym)),
-            # '레이드' 는 1.10.0 에서 탭과 같이 뺐다 (ui_hub.TABS 를 보라).
-            # '받은 대전 보기' 는 1.10.0 에서 뺐다 (app.watch_pending 도 같이).
-            # 알림을 안 띄우기로 했으니, 놓치면 안 되는 것은 메뉴에 남는다.
-            # 친구 요청은 화면에 자국이 없다. 알림을 껐거나 놓쳤을 때
-            # 여기 숫자가 유일한 단서다.
-            Item(lambda: ("친구 요청 보기  (%d)" % a.friend_unseen
-                          if getattr(a, "friend_unseen", 0)
-                          else "친구 요청 보기"),
-                 lambda: self.call(a.open_friends)),
-            # 게시판 (1.8.0). 새 공지도 화면에 자국이 없어서 여기에 표시한다.
-            # 1.9.0: 내 글·댓글에 달린 새 댓글 수와 새 패치노트도 여기에 남는다.
-            Item(lambda: board_label(a), lambda: self.call(a.open_board)),
+        ]
+
+        desk = with_garden(self, a, [
+            Item("모두 거두기", lambda: self.call(a.recall_all)),
+            Item("무작위로 내보내기", lambda: self.call(a.send_random)),
             SEP,
-            Item("바탕화면", submenu=with_garden(self, a, [
-                Item("모두 거두기", lambda: self.call(a.recall_all)),
-                Item("무작위로 내보내기", lambda: self.call(a.send_random)),
-                SEP,
-                Item("이름표 보이기", lambda: self.call(a.toggle_names),
-                     checked=lambda: bool(s.get("showNames"))),
-                # 걸어다니는 것만 보고 싶은 사람이 있다. 야생을 끄는
-                # 자리가 메뉴에도 있어야 한다 - 설정 창까지 들어가야
-                # 하면 있는 줄도 모른다.
-                Item("풀숲 띄우기", lambda: self.call(a.toggle_grass),
-                     checked=lambda: bool(s.get("showGrass", True))),
-            ] + pond_items(self, a))),
+            Item("이름표 보이기", lambda: self.call(a.toggle_names),
+                 checked=lambda: bool(s.get("showNames"))),
+            # 걸어다니는 것만 보고 싶은 사람이 있다. 야생을 끄는
+            # 자리가 메뉴에도 있어야 한다 - 설정 창까지 들어가야
+            # 하면 있는 줄도 모른다.
+            Item("풀숲 띄우기", lambda: self.call(a.toggle_grass),
+                 checked=lambda: bool(s.get("showGrass", True))),
+        ] + pond_items(self, a)) + [
+            SEP,
             Item("포켓몬 크기", submenu=size_items),
             Item("활동 범위", submenu=area_items),
+            # 포켓몬 알림 타이머 (이 PC 에만)
+            Item("알림 맞추기...", lambda: self.call(a.open_alarms)),
+        ]
+
+        settings_items = [
+            Item("설정 열기...", lambda: self.call(a.open_settings)),
             # 켜 두고 잊어버리는 프로그램이라, 켤 때마다 손으로 켜야
-            # 하면 그냥 안 켜게 된다. 여기에 둬야 손이 닿는다.
+            # 하면 그냥 안 켜게 된다. 설정 창까지 안 들어가도 손이 닿게
+            # 메뉴(설정 묶음)에 둔다.
             # 켜져 있다고 표시되는데 실제로는 안 켜지는 상황(작업
             # 관리자에서 껐을 때)은 이름에 그대로 적는다.
             # 표시는 **레지스트리**를 보고 정한다. 설정 파일을 보면,
@@ -321,13 +311,42 @@ class TrayBase(object):
                  lambda: self.call(a.toggle_autostart),
                  checked=lambda: autostart.state()[0] in ("on", "blocked"),
                  enabled=autostart.supported()),
+            # 예전의 '새로운 기능' 창은 게시판의 패치노트 칸으로 갔다 (1.9.0)
+            Item("패치노트 보기", lambda: self.call(a.open_patchnotes)),
             SEP,
             # 볼과 소지금은 가방·상점 창에 이미 크게 떠 있다. 메뉴에
             # 또 두면 길기만 하다. 여기는 버전 하나로 줄인다.
             Item("버전 %s" % VERSION, enabled=False),
-            # 예전의 '새로운 기능' 창은 게시판의 패치노트 칸으로 갔다 (1.9.0)
-            Item("패치노트 보기", lambda: self.call(a.open_patchnotes)),
-            Item("설정", lambda: self.call(a.open_settings)),
+        ]
+
+        return [
+            # 이제 창이 하나다. 메뉴는 어느 탭으로 열지만 고른다.
+            Item("열기...", lambda: self.call(a.open_box), default=True),
+            # 긴급 숨기기 (1.10.3). 단축키를 안 쓰는 사람도 여기서 한 번에 치울 수 있다.
+            Item(lambda: stealth_label(a), lambda: self.call(a.toggle_stealth)),
+            # 포켓몬과 집중하기: 시작 창 / 집중 중이면 집중 창 (남은 시간 · 끝내기)
+            Item(lambda: focus_label(a), lambda: self.call(a.open_focus)),
+        ] + olympics_items(self, a) + arche_items(self, a) + [
+            # '바로 가기' 하위 메뉴는 뺐다. 창이 하나로 합쳐진 뒤로는
+            # '열기...' 로 들어가서 탭을 고르면 되는데, 메뉴에 같은 것이
+            # 일곱 줄 더 있으면 길기만 하다.
+            Item("배틀", submenu=battle_items),
+            # '레이드' 는 1.10.0 에서 탭과 같이 뺐다 (ui_hub.TABS 를 보라).
+            # '받은 대전 보기' 는 1.10.0 에서 뺐다 (app.watch_pending 도 같이).
+            # 알림을 안 띄우기로 했으니, 놓치면 안 되는 것은 메뉴 맨 위 칸에 남는다
+            # (하위 메뉴 안에 넣으면 펼쳐 보기 전엔 숫자가 안 보인다).
+            # 친구 요청은 화면에 자국이 없다. 알림을 껐거나 놓쳤을 때
+            # 여기 숫자가 유일한 단서다.
+            Item(lambda: ("친구 요청 보기  (%d)" % a.friend_unseen
+                          if getattr(a, "friend_unseen", 0)
+                          else "친구 요청 보기"),
+                 lambda: self.call(a.open_friends)),
+            # 게시판 (1.8.0). 새 공지도 화면에 자국이 없어서 여기에 표시한다.
+            # 1.9.0: 내 글·댓글에 달린 새 댓글 수와 새 패치노트도 여기에 남는다.
+            Item(lambda: board_label(a), lambda: self.call(a.open_board)),
+            SEP,
+            Item("바탕화면", submenu=desk),
+            Item("설정", submenu=settings_items),
             # 로그아웃·회원탈퇴는 여기 없다 (1.9.2). '종료' 바로 위에 있어서
             # 끄려다 잘못 누를까 겁난다는 말이 있었다. 마이페이지 맨 아래
             # '계정' 칸으로 갔다 (ui_mypage._account).

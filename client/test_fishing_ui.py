@@ -27,6 +27,11 @@
      맥 길: '뗐다' · '움직였다' 를 잃어도 눌린 단추 · 커서를 물어 끌고 놓는다.
  10. 숨기기 → 창 없음 · 설정 저장 · 다시 켜면 돌아온다. 던져 둔(cast) 채 숨기면 줄을 거둔다 (입질 중이면 그대로).
  11. 정리 뒤 남는 창 · after 가 없다. 그리는 중 예외 없음. 풀숲 · 알은 연못 자리를 피한다.
+ 12. 1번 포켓몬이 낚싯대를 쥔다 (11/30 사용자 요청): 줄이 물에 있으면 바탕화면 파티의 맨 앞(자리 slot 순)이 가까운 쪽 둑으로
+     걸어가 물을 보고 서고, 연못은 그 손에서 낚싯대를 그린다 (오는 동안은 둑에 선 낚싯대). 연못을 옮기면 따라간다.
+     낚임 · 놓침 · 헛챔질 · 거두기 · 숨김 · 쉬는 중 · 시즌 닫힘 · 긴급 숨기기 · 배틀이면 놓아준다 (몰기 없음).
+     끌거나 박스로 보내면 줄은 그대로, 이번 줄은 둑의 낚싯대. 크기를 바꿔 도트가 새로 서면 새 도트가 이어 쥔다.
+     감춰 둠 · 다른 것이 몰고 있음 · 파티 없음이면 예전 그림. 몰다가 오류가 나도 놓아준다.
 """
 import os
 import random
@@ -1183,6 +1188,290 @@ def settings_part(root, ov, app):
     settle(root)
 
 
+# ---------------------------------------------------------------- 12. 1번 포켓몬이 낚싯대를 쥔다
+def walk_pets(root, ov, app, cond, steps=500):
+    """도트를 직접 움직인다 (검사는 Overlay 틱을 안 돌린다) - 한 걸음마다 연못 그림도 맞춘다. cond 가 되면 True."""
+    for _ in range(steps):
+        for pt in list(ov.pets.values()):
+            pt.update(33)
+        app.fishing._paint()
+        root.update()
+        if cond():
+            return True
+    return cond()
+
+
+def rod_cols(im):
+    """그림에서 낚싯대 빛깔(ROD_C)이 있는 원래 칸 x 들."""
+    cols = set()
+    for x in range(0, im.width, ART.SCALE):
+        for y in range(0, im.height, ART.SCALE):
+            if im.getpixel((x, y)) == ART.ROD_C:
+                cols.add(x // ART.SCALE)
+    return cols
+
+
+def holder_part(root, ov, app):
+    print("=== 12. 1번 포켓몬이 낚싯대를 쥔다 ===")
+    fz = app.fishing
+    key = ov.key
+    base = ART.frames("cast", key)
+    held_r = ART.held_frames("cast", "R", 56, 14, key)
+    held_l = ART.held_frames("cast", "L", 8, 14, key)
+    chk("그림: 쥔 낚싯대도 상태마다 같은 크기 · 장 수 (맥 클릭 자리)", all(
+        len(ART.held_frames(s, "L", 8, 14, key)) == len(ART.frames(s, key))
+        and all(f.size == ART.size() and f.mode == "RGB" for f in ART.held_frames(s, "R", 56, 9, key))
+        for s in ART.HELD_STATES))
+    chk("  둑에 선 낚싯대는 왼쪽에 있다 (예전 그림)", min(rod_cols(base[0])) < 10, sorted(rod_cols(base[0])))
+    chk("  오른쪽에서 쥐면 둑에 선 낚싯대가 없고 오른쪽에서 뻗는다", rod_cols(held_r[0])
+        and min(rod_cols(held_r[0])) >= 40, sorted(rod_cols(held_r[0])))
+    chk("  왼쪽에서 쥐면 손(8, 14)에서 물 쪽 위로", 8 in rod_cols(held_l[0]) and held_l[0].getpixel((8 * 2, 14 * 2)) ==
+        ART.ROD_C and held_l[0].tobytes() != base[0].tobytes())
+    chk("  찌는 그대로 뜬다", any(px == ART.BOB_RED for px in pixels(held_l[0])))
+    nb = ART.held_frames("nibble", "L", 8, 14, key)
+    chk("  콕콕이면 낚싯대 끝이 까딱 (장마다 다르다) · 쭉은 '!'", len(set(f.tobytes() for f in nb)) >= 2
+        and any(px == ART.BANG for px in pixels(ART.held_frames("strike", "R", 56, 14, key)[0])))
+    chk("  손 자리는 창 안 · 물 밖으로 당긴다", ART.grip("L", 30, -9) == ("L", 9, 3)
+        and ART.grip("R", 20.4, 99) == ("R", 54, 26) and ART.grip("X", 4.6, 10.2) == ("L", 5, 10))
+
+    if fz.pond is None:
+        app.set_show_pond(True)
+    app.api.hooks[:] = []
+    put(app, card("idle"))
+    settle(root)
+    p = fz.pond
+    fz.place_at(AREA[0] + 200, AREA[3] - 40)      # 연못은 영역 왼쪽 아래 (앞 검사가 옮겨 두었다)
+    a, b = ov.pets[1], ov.pets[2]
+    slots = (a.mon.get("slot"), b.mon.get("slot"))
+    a.mon["slot"], b.mon["slot"] = 1, 0           # 꼬부기(2)가 파티 맨 앞 - 도트 목록 차례(1 먼저)와 다르게
+    a.x, a.y = AREA[2] - 70, AREA[1] + 10
+    b.x, b.y = AREA[0] + 420, AREA[1] + 30        # 연못 오른쪽 위
+    a.place()
+    b.place()
+    try:
+        chk("줄이 없으면 아무도 안 쥔다 (둑에 눕는다)", fz.holder() is None and p.state == "idle"
+            and a.drive is None and b.drive is None, (fz.holder(), p.state))
+        chk("1번 = 바탕화면 파티의 맨 앞 (자리 slot 순 - 도트 목록 차례가 아니다)", fz.lead_pet() is b, fz.lead_pet())
+        put(app, card("cast"))
+        chk("던지면 1번에게 몰기 (Pet.drive) - 다른 포켓몬은 그대로", fz.holder() is b and b.drive is fz._hold
+            and a.drive is None, (fz.holder(), b.drive, a.drive))
+        chk("  오는 동안은 둑에 선 낚싯대 (예전 그림)", p.state == "cast", p.state)
+        far = ((b.x - p.x) ** 2 + (b.y - p.y) ** 2) ** 0.5
+        chk("둑까지 걸어간다", walk_pets(root, ov, app, lambda: fz._hold is not None and fz._hold.arrived),
+            (b.x, b.y, far))
+        h = fz._hold
+        bx, foot, hw, _tall = FI.body_of(b)
+        chk("  가까운 쪽(오른쪽) 둑에 서서 물(왼쪽)을 본다", h.side == "R" and b.facing == sprites.LEFT,
+            (h.side, b.facing))
+        water_r = p.x + ART.WATER[2] * ART.SCALE
+        bob = (p.x + ART.bob_point()[0], p.y + ART.bob_point()[1])
+        chk("  물 · 찌를 덮지 않는다 (몸 앞이 물가 밖 · 도트 창이 찌를 안 덮는다)", b.x + bx - hw >= water_r
+            and not (b.x <= bob[0] <= b.x + b.fw and b.y <= bob[1] <= b.y + b.fh),
+            ((b.x, b.y, b.fw, b.fh), water_r, bob))
+        chk("  발은 둑 줄 (연못 위에서 STAND_Y 칸)", abs(b.y + foot - (p.y + ART.STAND_Y * ART.SCALE)) <= 1,
+            (b.y + foot, p.y))
+        chk("  다 오면 연못이 그 손에서 낚싯대를 그린다 (쥔 그림)", isinstance(p.state, tuple)
+            and p.state[:2] == ("cast", "R") and p.state[1:] == fz._grip(), p.state)
+        at = (b.x, b.y, b.facing)
+        walk_pets(root, ov, app, lambda: False, steps=60)
+        chk("  쥔 동안은 돌아다니지 않는다 · 잠들지 않는다", (b.x, b.y, b.facing) == at and b.calm_ms == 0
+            and not b.sleeping, ((b.x, b.y, b.facing), at))
+        put(app, card("bite", nibbleLeft=2.0, strikeLeft=6.0))
+        chk("  콕콕 동안도 쥔다 (콕콕 그림)", fz.holder() is b and isinstance(p.state, tuple) and p.state[0] == "nibble",
+            p.state)
+        fz.place_at(b.x + bx + 200, p.y + p.fh // 2)    # 연못을 쥔 포켓몬 오른쪽으로 - 이제 왼쪽 둑이 가깝다
+        chk("연못을 옮기면 새 둑으로 따라간다 (오는 동안은 둑에 선 낚싯대)", fz.holder() is b
+            and walk_pets(root, ov, app, lambda: not fz._hold.arrived, steps=3)
+            and not isinstance(p.state, tuple), p.state)
+        chk("  다시 와서 쥔다", walk_pets(root, ov, app, lambda: fz._hold.arrived and isinstance(p.state, tuple)),
+            (b.x, b.y, p.x, p.y))
+        bx, foot, hw, _tall = FI.body_of(b)
+        water_l = p.x + ART.WATER[0] * ART.SCALE
+        bob = (p.x + ART.bob_point()[0], p.y + ART.bob_point()[1])
+        chk("  이번엔 왼쪽 둑에서 오른쪽(물)을 본다 · 물 · 찌를 안 덮는다", fz._hold.side == "L"
+            and b.facing == sprites.RIGHT and p.state[1] == "L" and b.x + bx + hw <= water_l
+            and not (b.x <= bob[0] <= b.x + b.fw and b.y <= bob[1] <= b.y + b.fh),
+            (fz._hold.side, b.facing, p.state, (b.x, b.fw), water_l))
+
+        print("=== 12. 줄이 끝나면 놓아준다 ===")
+
+        def released(why):
+            chk("  %s → 놓아준다 (몰기 없음 · 쥔 그림 아님)" % why, fz.holder() is None and b.drive is None
+                and not isinstance(p.state, tuple), (fz.holder(), b.drive, p.state))
+
+        def hold_again():
+            put(app, card("cast"))
+            return walk_pets(root, ov, app, lambda: fz._hold is not None and fz._hold.arrived)
+
+        # 낚임
+        put(app, card("bite", nibbleLeft=0.0, strikeLeft=6.0))
+        app.api.hooks.append(hooked(911, perfect=False))
+        press(root, p.label)
+        pump(root, lambda: fz.phase == "hooked", 3)
+        released("낚였다 (hooked)")
+        chk("    다시 스스로 돌아다닌다 (state idle · 타이머)", b.state == "idle" and b.timer > 0, (b.state, b.timer))
+        pump(root, lambda: "hop" not in fz._jobs, 3)
+        app.wild.clear()
+        put(app, card("idle"))
+        settle(root, 0.2)
+        # 놓침 (쭉이 지나 late)
+        chk("  (다시 쥔다)", hold_again())
+        put(app, card("bite", nibbleLeft=0.0, strikeLeft=0.2))
+        app.api.card = card("idle")                 # 여유 뒤 서버 (놓침 확인이 와도 다시 입질을 걸지 않게)
+        pump(root, lambda: fz.phase in ("late", "idle"), 3)
+        released("놓쳤다 (쭉이 지났다)")
+        pump(root, lambda: fz.phase == "idle", 3)
+        # 헛챔질
+        hold_again()
+        put(app, card("bite", nibbleLeft=2.0, strikeLeft=6.0))
+        app.api.hooks.append({"result": "spooked", "card": card("idle")})
+        press(root, p.label)
+        pump(root, lambda: fz.phase == "idle", 3)
+        released("너무 일찍 당겼다")
+        # 줄 거두기 (메뉴)
+        hold_again()
+        fz.reel()
+        pump(root, lambda: fz.phase == "idle", 3)
+        released("줄 거두기")
+        # 연못을 숨김 (줄도 거둔다)
+        hold_again()
+        app.set_show_pond(False)
+        pump(root, lambda: fz.phase == "idle", 3)
+        chk("  연못을 숨기면 → 놓아준다", fz.holder() is None and b.drive is None and fz.pond is None)
+        app.set_show_pond(True)
+        settle(root)
+        p = fz.pond
+        # 쉬는 중 (친구 집 · 집중 · 공습 - wild.stop)
+        hold_again()
+        n_reel = app.api.n("reel")
+        app.wild.stop()
+        chk("  쉬면(wild.stop - 친구 집 · 집중 …) → 놓아준다 · 줄은 그대로", fz.holder() is None and b.drive is None
+            and fz.phase == "cast" and app.api.n("reel") == n_reel, (fz.holder(), fz.phase))
+        app.wild.start()
+        chk("    다시 열면 (줄이 아직 물에) 다시 쥐러 온다", pump(root, lambda: fz.pond is not None and fz.holder() is b))
+        p = fz.pond
+        app.wild.stop_polling()
+        # 시즌이 닫힘
+        put(app, None)
+        chk("  시즌이 닫히면(카드 없음) → 놓아준다", fz.holder() is None and b.drive is None and fz.pond is None)
+        put(app, card("idle"))
+        settle(root)
+        p = fz.pond
+        # 긴급 숨기기
+        hold_again()
+        from poketdesktop import stealth
+        real_active = stealth.active
+        stealth.active = lambda: True
+        try:
+            fz._paint()
+            released("긴급 숨기기")
+        finally:
+            stealth.active = real_active
+        fz._paint()
+        chk("    풀리면 (줄이 아직 물에) 다시 쥔다", fz.holder() is b)
+        # 배틀 (몸을 배틀이 쥔다) - 끝나면 돌아온다
+        b.battling = True
+        fz._paint()
+        chk("  배틀이 몸을 쥐면 → 놓는다 (배틀 동작을 덮지 않는다)", fz.holder() is None and b.drive is None)
+        b.battling = False
+        fz._paint()
+        chk("    배틀이 끝나면 다시 쥐러 온다", fz.holder() is b)
+
+        print("=== 12. 사용자 손과 싸우지 않는다 ===")
+        walk_pets(root, ov, app, lambda: fz._hold.arrived)
+        n_reel = app.api.n("reel")
+        b.dragging = True                          # 끌어 옮기는 중 (설정 petDrag)
+        fz._paint()
+        b.dragging = False
+        chk("끌면 → 놓는다 · 줄은 거두지 않는다 · 둑에 선 낚싯대", fz.holder() is None and b.drive is None
+            and fz.phase == "cast" and app.api.n("reel") == n_reel and p.state == "cast", (fz.holder(), p.state))
+        walk_pets(root, ov, app, lambda: False, steps=20)
+        chk("  이번 줄은 다시 쥐러 오지 않는다", fz.holder() is None and b.drive is None)
+        put(app, card("idle"))
+        hold_again()
+        chk("  다음 줄은 다시 쥔다", fz.holder() is b and fz._hold.arrived)
+        b.x += 40                                  # 맥: '끈다' 표시 없이 몸만 옮겨졌다 (틱 사이)
+        b.place()
+        walk_pets(root, ov, app, lambda: False, steps=2)
+        chk("  틱 사이 몸이 옮겨졌어도 → 놓는다 (옮긴 자리 그대로)", fz.holder() is None and b.drive is None
+            and fz.phase == "cast", (fz.holder(), b.drive))
+        put(app, card("idle"))
+        hold_again()
+        h_old = fz._hold
+        ov.refresh_visuals()                      # 크기를 바꿨다 - 도트를 새로 만든다
+        nb2 = ov.pets[2]
+        nb2.mon["slot"] = 0
+        ov.pets[1].mon["slot"] = 1
+        fz._paint()
+        chk("크기를 바꿔 도트가 새로 만들어지면 새 도트가 이어 쥔다 (옛 것은 몰기 없음)", fz.holder() is nb2
+            and nb2 is not b and nb2.drive is fz._hold and h_old.pet.drive is None, (fz.holder(), nb2))
+        b = nb2
+        a = ov.pets[1]
+        n_reel = app.api.n("reel")
+        ov.sync([a.mon], {})                       # 박스로 보냈다
+        fz._paint()
+        chk("박스로 보내면 → 줄은 그대로 · 이번 줄은 다음 포켓몬도 안 쥔다 (둑에 선 낚싯대)", fz.holder() is None
+            and a.drive is None and fz.phase == "cast" and app.api.n("reel") == n_reel and p.state == "cast",
+            (fz.holder(), p.state))
+        put(app, card("idle"))
+        put(app, card("cast"))
+        chk("  다음 줄은 남은 파티의 맨 앞이 쥔다", fz.holder() is a, fz.holder())
+
+        print("=== 12. 1번이 못 서면 예전 그림 ===")
+        put(app, card("idle"))
+        ov.hidden = True                           # 배틀처럼 바탕화면 도트를 감춰 둔 동안
+        put(app, card("cast"))
+        chk("도트를 감춰 둔 동안 → 아무도 안 쥔다 · 둑에 선 낚싯대", fz.holder() is None and a.drive is None
+            and p.state == "cast", (fz.holder(), p.state))
+        ov.hidden = False
+        put(app, card("idle"))
+        other = object()
+        a.drive = other                            # 집중하기(focus_act)가 몰고 있다
+        put(app, card("cast"))
+        chk("다른 것이 몰고 있으면 (집중하기) → 손대지 않는다", fz.holder() is None and a.drive is other)
+        a.drive = None
+        put(app, card("idle"))
+        saved = ov.pets
+        ov.pets = {}
+        try:
+            put(app, card("cast"))
+            chk("바탕화면에 파티가 없으면 → 아무도 안 쥔다 · 둑에 선 낚싯대", fz.holder() is None and p.state == "cast",
+                (fz.holder(), p.state))
+        finally:
+            ov.pets = saved
+        put(app, card("idle"))
+
+        print("=== 12. 오류가 나도 포켓몬을 붙잡지 않는다 ===")
+        put(app, card("cast"))
+        real_body = FI.body_of
+        FI.body_of = lambda pet: 1 / 0
+        try:
+            a.update(33)
+        finally:
+            FI.body_of = real_body
+        chk("몰다가 오류 → 놓아준다 · 이번 줄은 둑에 선 낚싯대", fz.holder() is None and a.drive is None
+            and fz.phase == "cast", (fz.holder(), a.drive))
+        put(app, card("idle"))
+        put(app, card("cast"))
+        chk("  다음 줄은 다시 쥔다", fz.holder() is a)
+        put(app, card("idle"))
+        chk("  줄이 끝나면 놓는다", fz.holder() is None and a.drive is None)
+    finally:
+        ov.hidden = False
+        put(app, card("idle"))
+        for pt in ov.pets.values():
+            pt.battling = False
+            if getattr(pt, "drive", None) is not None:
+                pt.drive = None
+        if 2 not in ov.pets:                       # 박스로 보낸 꼬부기를 되돌린다 (뒤 검사는 두 마리)
+            ov.sync([pt.mon for pt in ov.pets.values()] + [mon(2, "꼬부기")], {})
+        if 1 in ov.pets:
+            ov.pets[1].mon["slot"] = slots[0]
+        if 2 in ov.pets:
+            ov.pets[2].mon["slot"] = slots[1]
+        settle(root, 0.2)
+
+
 # ---------------------------------------------------------------- 11. 피하기 · 정리
 def avoid_part(root, ov, app):
     print("=== 11. 풀숲 · 알은 연못 자리를 피한다 ===")
@@ -1270,6 +1559,7 @@ def main():
         move_part(root, ov, app)
         drag_part(root, ov, app)
         settings_part(root, ov, app)
+        holder_part(root, ov, app)
         wiring_part()
         avoid_part(root, ov, app)
         clean_part(root, ov, app, errors)

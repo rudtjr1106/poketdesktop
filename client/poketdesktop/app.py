@@ -2100,7 +2100,8 @@ class App(object):
             view = self.api.pvp_match(mid)
             # 상대 팀 도트를 여기서 받아 둔다. overlay.walks 에는 내 팀
             # 것만 들어 있어서(sync 가 내 목록으로만 채운다), 이걸 안 하면
-            # 상대만 걷지 않는 옛날 배틀 도트로 나온다.
+            # 상대만 걷지 않는 옛날 배틀 도트로 나온다. 2:2 랭크(2.6.0)는 명단이
+            # 편마다 두 사람 몫(여덟)이라 같은 줄로 열여섯 마리를 다 받는다 (짝의 것도).
             nums = []
             for e in view.get("events") or []:
                 if e.get("t") == "teams":
@@ -2125,7 +2126,8 @@ class App(object):
                 self.overlay.walks.update(walks or {})
             self.wild.stop()
             if view.get("kind") == "double":
-                # 2:2 랭크 (시즌 7): 넷이 나란히 서는 투기장. 겉 약속(start · cleanup · on_done)은 Arena 와 같다
+                # 2:2 랭크 (시즌 7): 편마다 둘이 링에 서는 투기장 (2.6.0 부터 편마다 두 사람 - 사람마다 네 마리로 한 자리씩).
+                # 겉 약속(start · cleanup · on_done)은 Arena 와 같다
                 from .arena_double import ArenaDouble
                 self.arena = ArenaDouble(self, view, on_done=self.close_arena)
             else:

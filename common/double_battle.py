@@ -28,6 +28,23 @@ live_battle.LiveBattle 과 같은 문(choose · ready · resolve · view · even
 
 본가와 다른 것(벽 0.5배 · 붙잡기의 '건 쪽' 은 편 단위 · 미래예지는 편 단위 · 등장 특성은 위협 말고 상대 하나 …)은
 design-notes/2026-11-25-double-battle.md 에 적어 두었다.
+
+## 두 사람이 한 편 (2:2 랭크, 2026-12-01 사용자 '실제 사람도 2:2 … 4마리씩 총 8마리가 한 팀')
+
+a · b 를 (uid, 이름, 포켓몬) 대신 그런 것 **둘의 목록**으로 주면 한 편을 두 사람이 나눠 맡는다 (본가 멀티배틀). 독도는 지금처럼
+한 사람이 두 자리 - 그 길은 한 글자도 안 바뀐다 (Player2.trainers 가 None).
+
+    팀        첫 사람의 포켓몬(MULTI_TEAM 마리까지) 다음에 둘째 사람의 것을 이어 붙인다. 팀 자리(slot)로 주인이 정해진다.
+    자리      처음에는 0 자리 = 첫 사람의 첫 포켓몬, 1 자리 = 둘째 사람의 첫 포켓몬. **자리는 그 자리에 선 포켓몬의 주인이
+              맡는다** - 사이드체인지로 자리가 바뀌어도 주인은 포켓몬을 따라간다.
+    교체      스스로 바꾸기 · 쓰러진 자리 채우기 · 유턴 · 배턴터치 · 탈출버튼 · 울부짖기에 끌려 나오기 … 다 **그 주인의 남은
+              포켓몬**에서만 (Player2.reserves(자리)). 주인에게 남은 것이 없으면 그 자리는 판이 끝날 때까지 빈다.
+    끝        편의 포켓몬이 다 쓰러져야 진다 (한 사람이 다 쓰러져도 짝이 혼자 싸운다).
+    한 판 한 번 메가진화 · Z기술 · 테라스탈과 키스톤 · Z링 · 테라오브는 **사람마다** (_OwnFlags · _OwnDone - 엔진은 자리
+              글자 me/foe 로 묻고, 지금 그 자리에 앉은 포켓몬의 주인 것으로 답한다).
+    집단폭행 · 치료방울 · 회생의기도 · 총대장은 그 주인의 포켓몬만 본다 (DoubleDuel.team_of).
+    일        switch · recall 에 tr (편 안에서 주인의 번호 0/1) 과 slot. 글에는 주인의 이름 ('P 님은 X 을(를) 내보냈다!'),
+              편 이름은 둘을 이은 것 ('A · P 님이 이겼다!').
 """
 import random
 
@@ -41,6 +58,7 @@ from . import live_battle as L
 from .party_battle import flip
 
 TEAM_MAX = L.TEAM_MAX
+MULTI_TEAM = 4                          # 두 사람이 한 편일 때 한 사람이 데려오는 마릿수 (2:2 랭크 팀)
 MAX_TURNS = L.MAX_TURNS
 SIDE = {"a": "me", "b": "foe"}           # 엔진의 편 글자
 LETTER = {"me": "a", "foe": "b"}
@@ -127,6 +145,15 @@ class DoubleDuel(B.Battle):
             return d._instructed(user, key, ev)       # 지휘: 그 포켓몬이 고른 대상에게 다시 쓴다
         return B.Battle._use(self, who, user, target, key, ev, called, instructed, bounced)
 
+    def team_of(self, who):
+        """두 사람이 한 편이면 **그 자리에 앉은 포켓몬 주인의 포켓몬만** (집단폭행 · 치료방울 · 회생의기도 - 본가 멀티배틀)."""
+        d = self.double
+        if d is not None and d.multi:
+            pk = d._seats.get(who)
+            if pk is not None:
+                return d._own_team(pk)
+        return B.Battle.team_of(self, who)
+
     # ---- 씨뿌리기: 심은 자리로 ----
     def _seed(self, target, who, tw, ev):
         """심은 포켓몬의 자리("a1")를 seed_by 에 적는다. **who 가 앉은 자리**다 - 매직미러로 튕긴 씨앗은 튕겨 낸
@@ -161,15 +188,59 @@ class DoubleDuel(B.Battle):
             e["who"] = SIDE[at[0]]
 
 
-class Player2(object):
-    """판에 앉은 사람 하나. 자리 둘."""
+class _OwnFlags(dict):
+    """두 사람이 한 편인 판의 키스톤 · Z링 · 테라오브 - **사람마다** 가졌나 ({"a0": 참, "a1": 거짓, "b0": …}).
 
-    def __init__(self, uid, name, team):
+    엔진(Battle.can_mega · can_tera · z_moves)은 자리 글자(me / foe)로 묻는다 - 지금 그 자리에 앉은 포켓몬의 주인 것으로
+    답한다. dict() · json 으로 옮기면 사람 열쇠 그대로다 (저장)."""
+
+    def __init__(self, db, data=None):
+        dict.__init__(self, data or {})
+        self.db = db
+
+    def get(self, k, default=None):
+        return dict.get(self, self.db._owner_of_seat(k), default)
+
+    def __getitem__(self, k):
+        return dict.__getitem__(self, self.db._owner_of_seat(k))
+
+
+class _OwnDone(set):
+    """두 사람이 한 편인 판의 '한 판 한 번' (메가진화 · Z기술 · 테라스탈) - 사람마다 한 번 (본가 멀티배틀).
+    엔진은 자리 글자로 넣고 묻는다 (_OwnFlags 와 같다). sorted() 하면 사람 열쇠 그대로다 (저장)."""
+
+    def __init__(self, db, data=()):
+        set.__init__(self, data)
+        self.db = db
+
+    def __contains__(self, k):
+        return set.__contains__(self, self.db._owner_of_seat(k))
+
+    def add(self, k):
+        set.add(self, self.db._owner_of_seat(k))
+
+
+class Player2(object):
+    """판에 앉은 편 하나. 자리 둘.
+
+    trainers 가 있으면 **두 사람이 한 편**이다 (2:2 랭크): [{"uid", "name", "slots": [팀 자리 ...]}, 둘째 사람] - team 은
+    둘의 포켓몬을 이어 붙인 것, name 은 둘의 이름을 이은 것. None 이면 한 사람이 두 자리 (독도 · 예전 그대로)."""
+
+    def __init__(self, uid, name, team, trainers=None):
         self.uid = int(uid)
         self.name = name or "?"
         self.team = team
+        self.trainers = trainers or None
+        self.own = {}                   # 팀 자리 -> 주인 (trainers 의 번호)
+        for tr, t in enumerate(self.trainers or []):
+            for s in t["slots"]:
+                self.own[int(s)] = tr
         alive = [i for i, f in enumerate(team) if f.alive()]
-        self.active = [alive[0] if alive else None, alive[1] if len(alive) > 1 else None]
+        if self.trainers:
+            # 처음에는 사람마다 자기 첫 포켓몬 (낼 것이 없는 사람의 자리는 빈 채로 시작한다)
+            self.active = [next((i for i in alive if self.own.get(i) == tr), None) for tr in (0, 1)]
+        else:
+            self.active = [alive[0] if alive else None, alive[1] if len(alive) > 1 else None]
         self.picks = None               # 이번에 할 것 ([pick ...] / "forfeit")
         self.need = []                  # 다음 포켓몬을 골라야 하는 자리
         self.pending_out = {}           # {자리: {mode, state, key}} 유턴 · 배턴터치로 물러나는 중
@@ -179,8 +250,28 @@ class Player2(object):
     def alive_slots(self):
         return [i for i, f in enumerate(self.team) if f.alive()]
 
-    def reserves(self):
-        return [i for i in self.alive_slots() if i not in self.active]
+    def owner(self, slot):
+        """그 팀 자리 포켓몬의 주인 번호 (한 사람 편이면 늘 0)."""
+        return self.own.get(slot, 0)
+
+    def owner_at(self, pos):
+        """그 자리를 맡은 사람 = 거기 선 포켓몬(쓰러진 채여도)의 주인. 빈 자리면 None."""
+        i = self.active[pos]
+        return None if i is None else self.owner(i)
+
+    def own_slots(self, tr):
+        return list(self.trainers[tr]["slots"]) if self.trainers else list(range(len(self.team)))
+
+    def trainer_name(self, tr):
+        return self.trainers[tr]["name"] if self.trainers else self.name
+
+    def reserves(self, pos=None):
+        """나와 있지 않은 살아 있는 포켓몬. 두 사람이 한 편이면 pos 를 주어 **그 자리 주인의 것만** 본다."""
+        out = [i for i in self.alive_slots() if i not in self.active]
+        if self.trainers and pos is not None:
+            tr = self.owner_at(pos)
+            out = [i for i in out if tr is not None and self.own.get(i) == tr]
+        return out
 
     def wiped(self):
         return not self.alive_slots()
@@ -193,16 +284,19 @@ def _blank_turn():
     return {"plan": {}, "queue": [], "done": [], "helped": {}, "center": {}, "struck": {}, "zplan": {}}
 
 
-def view_log(events, who):
+def view_log(events, who, mine=None):
     """a 쪽 기준으로 적힌 더블 일 목록을 그 사람(who = "a" / "b") 시점으로. 자리는 me0 · me1 · foe0 · foe1, b 에게는 편을 뒤집는다.
 
     상대가 내보낸 포켓몬의 도구 · 특성 · 고정된 기술은 뺀다 (상대의 지닌 도구는 알리지 않는다).
+    mine: 보는 사람이 맡은 팀 자리 (두 사람이 한 편인 판). 주면 **같은 편이라도 짝의 포켓몬**은 상대 것처럼 뺀다 - 짝의 지닌
+    도구도 알리지 않는다. None 이면 내 편은 다 내 것이다 (한 사람이 두 자리 - 독도 · 예전 판 그대로).
     """
     def rel(pk):
         if pk in POSITIONS:
             return ("me" if pk[0] == who else "foe") + pk[1]
         return pk
 
+    own = None if mine is None else set(int(s) for s in mine)
     out = []
     for e in events:
         x = dict(e) if who == "a" else flip(e)
@@ -213,13 +307,21 @@ def view_log(events, who):
         if "tos" in x:
             x["tos"] = [rel(p) for p in x["tos"]]
         t = x.get("t")
-        mine = x.get("who") == "me"
-        if t == "switch":
-            if not mine:
+        side = x.get("who") == "me"
+        # 내가 맡은 포켓몬인가 (한 사람 판이면 내 편 전부). tr 이 붙은 일(두 사람이 한 편)에서 내 것이 아니면 글은 엔진이 적은
+        # 주인 이름 그대로 둔다 ('P 님은 X 을(를) 내보냈다!')
+        mon_mine = side and (own is None or x.get("slot") in own)
+        if t == "teams" and who != "a" and isinstance(x.get("trainers"), dict):
+            tr = x["trainers"]
+            x["trainers"] = {"me": tr.get("foe"), "foe": tr.get("me")}
+        elif t == "switch":
+            if not mon_mine:
                 x["mon"] = L.public_mon(x.get("mon"))
-            x["text"] = ("가랏! %s!" if mine else "상대는 %s 을(를) 내보냈다!") % x.get("name")
+            if "tr" not in x or mon_mine:
+                x["text"] = ("가랏! %s!" if side else "상대는 %s 을(를) 내보냈다!") % x.get("name")
         elif t == "recall" and x.get("say") == "back":
-            x["text"] = ("%s, 돌아와!" if mine else "상대는 %s 을(를) 불러들였다!") % x.get("name")
+            if "tr" not in x or mon_mine:
+                x["text"] = ("%s, 돌아와!" if side else "상대는 %s 을(를) 불러들였다!") % x.get("name")
         elif t == "intro":
             x["text"] = "%s 님과의 더블배틀이 시작됐다!" % x.get("foe")
         out.append(x)
@@ -228,20 +330,25 @@ def view_log(events, who):
 
 class DoubleBattle(object):
     fmt = "double"
+    multi = False                       # 두 사람이 한 편인 편이 있나 (2:2 랭크) - 독도는 늘 거짓
 
     def __init__(self, dex, a, b, rng=None, max_turns=MAX_TURNS):
-        """a, b: (uid, 이름, [mon ...]). mon 은 이미 레벨을 맞춘 것."""
+        """a, b: (uid, 이름, [mon ...]) - 한 사람이 두 자리. mon 은 이미 레벨을 맞춘 것.
+        **두 사람이 한 편**이면 [(uid, 이름, [mon ...]), (uid, 이름, [mon ...])] (2:2 랭크 - 맨 위 설명)."""
         self.dex = dex
         self.rng = rng or random.Random()
         self.max_turns = int(max_turns)
-        self.a = Player2(a[0], a[1], [self._fighter(m) for m in a[2][:TEAM_MAX]])
-        self.b = Player2(b[0], b[1], [self._fighter(m) for m in b[2][:TEAM_MAX]])
+        self.a = self._player(a)
+        self.b = self._player(b)
         if not self.a.team or not self.b.team:
             raise ValueError("양쪽 다 포켓몬이 있어야 합니다.")
         self.field = FD.Field()
         self.keystone = {"me": False, "foe": False}
         self.mega_done = set()
         B.gimmick_init(self)
+        self.multi = bool(self.a.trainers or self.b.trainers)
+        if self.multi:
+            self._own_gimmicks()
         self.turn = 0
         self.step = 0
         self.over = False
@@ -284,12 +391,86 @@ class DoubleBattle(object):
         pa, pb = self._default_pair()
         self._seat(pa, pb)
 
+    def _player(self, x):
+        """(uid, 이름, 포켓몬) -> 한 사람 편. 그런 것 둘의 목록 -> 두 사람이 한 편 (사람마다 MULTI_TEAM 마리까지)."""
+        if x and isinstance(x[0], (list, tuple)):
+            if len(x) != 2:
+                raise ValueError("한 편은 두 사람이어야 합니다.")
+            team, trainers = [], []
+            for uid, name, mons in x:
+                start = len(team)
+                team += [self._fighter(m) for m in list(mons)[:MULTI_TEAM]]
+                trainers.append({"uid": int(uid), "name": name or "?", "slots": list(range(start, len(team)))})
+            return Player2(trainers[0]["uid"], " · ".join(t["name"] for t in trainers), team, trainers)
+        return Player2(x[0], x[1], [self._fighter(m) for m in x[2][:TEAM_MAX]])
+
     def side(self, who):
         return self.a if who == "a" else self.b
 
     @staticmethod
     def other(who):
         return "b" if who == "a" else "a"
+
+    # ---------------- 두 사람이 한 편 (2:2 랭크) ----------------
+    def _owner_key(self, pk):
+        """그 자리를 맡은 사람의 열쇠 ("a0" · "a1" · "b0" · "b1"). 한 사람 편이면 늘 "a0" / "b0"."""
+        p = self.side(pk[0])
+        i = p.active[int(pk[1])]
+        return "%s%d" % (pk[0], p.owner(i) if i is not None else 0)
+
+    def _owner_of_seat(self, k):
+        """엔진이 묻는 자리 글자(me / foe) -> 지금 그 자리에 앉은 포켓몬 주인의 열쇠. 사람 열쇠면 그대로."""
+        if k not in ("me", "foe"):
+            return k
+        pk = (getattr(self, "_seats", None) or {}).get(k)
+        return self._owner_key(pk) if pk else LETTER[k] + "0"
+
+    def _own_team(self, pk):
+        """그 자리 포켓몬 주인의 포켓몬들 (한 사람 편이면 편 전체 - 예전 그대로)."""
+        p = self.side(pk[0])
+        if not p.trainers:
+            return p.team
+        tr = p.owner_at(int(pk[1]))
+        return [p.team[s] for s in p.own_slots(tr if tr is not None else 0)]
+
+    def _own_gimmicks(self):
+        """키스톤 · Z링 · 테라오브와 '한 판 한 번' 을 사람마다로 바꿔 단다 (두 사람이 한 편인 판). 저장된 사람 열쇠는 그대로."""
+        def keyed(d):
+            return dict((k, v) for k, v in dict(d or {}).items() if k not in ("me", "foe"))
+        self.keystone = _OwnFlags(self, keyed(self.keystone))
+        self.zring = _OwnFlags(self, keyed(self.zring))
+        self.tera_orb = _OwnFlags(self, keyed(self.tera_orb))
+        self.mega_done = _OwnDone(self, [k for k in self.mega_done if k not in ("me", "foe")])
+        self.z_done = _OwnDone(self, [k for k in self.z_done if k not in ("me", "foe")])
+        self.tera_done = _OwnDone(self, [k for k in self.tera_done if k not in ("me", "foe")])
+
+    def set_gimmicks(self, keystone=None, zring=None, tera_orb=None):
+        """두 사람이 한 편인 판에 가진 것을 단다: {"me": 참/거짓 또는 [첫 사람, 둘째 사람], "foe": …} (a 편 = me)."""
+        for name, box in (("keystone", keystone), ("zring", zring), ("tera_orb", tera_orb)):
+            d = getattr(self, name)
+            for seat, w in (("me", "a"), ("foe", "b")):
+                v = (box or {}).get(seat)
+                if not self.multi:
+                    d[seat] = bool(any(v) if isinstance(v, (list, tuple)) else v)
+                    continue
+                vs = list(v) if isinstance(v, (list, tuple)) else [v, v]
+                for tr in (0, 1):
+                    dict.__setitem__(d, "%s%d" % (w, tr), bool(vs[tr]) if tr < len(vs) else False)
+
+    def trainer_list(self, who):
+        """그 편의 사람들 [{"name", "slots"}] - 다시 보기의 teams 에 싣는다 (한 사람 편이면 한 줄)."""
+        p = self.side(who)
+        if not p.trainers:
+            return [{"name": p.name, "slots": list(range(len(p.team)))}]
+        return [{"name": t["name"], "slots": list(t["slots"])} for t in p.trainers]
+
+    def _names_at(self, who, positions):
+        """그 자리들을 맡은 사람의 이름 ('고르고 있다' 글). 한 사람 편이면 편 이름 그대로."""
+        p = self.side(who)
+        if not p.trainers:
+            return p.name
+        trs = sorted(set(p.owner_at(pos) for pos in positions if p.active[pos] is not None))
+        return " · ".join(p.trainer_name(t) for t in trs) or p.name
 
     # ---------------- 자리 ----------------
     def mon(self, who, pos):
@@ -476,9 +657,14 @@ class DoubleBattle(object):
 
     def _out_event(self, pk, say="out"):
         f = self.at(pk)
-        return {"t": "switch", "who": SIDE[pk[0]], "at": pk, "slot": self.side(pk[0]).active[int(pk[1])],
-                "say": say, "name": f.name, "mon": self.view_mon(f, True),
-                "text": "%s 님은 %s 을(를) 내보냈다!" % (self.side(pk[0]).name, f.name)}
+        p = self.side(pk[0])
+        slot = p.active[int(pk[1])]
+        e = {"t": "switch", "who": SIDE[pk[0]], "at": pk, "slot": slot,
+             "say": say, "name": f.name, "mon": self.view_mon(f, True),
+             "text": "%s 님은 %s 을(를) 내보냈다!" % (p.trainer_name(p.owner(slot)), f.name)}
+        if p.trainers:
+            e["tr"] = p.owner(slot)          # 두 사람이 한 편: 누구의 포켓몬인가 (편 안의 번호)
+        return e
 
     def _entry(self, pks, ev):
         """나온 순간의 특성 (위협 · 다운로드 · 날씨 ...). 빠른 쪽부터. 위협은 상대 둘 다 내린다."""
@@ -490,7 +676,7 @@ class DoubleBattle(object):
             if f is None or not f.alive():
                 continue
             seat = SIDE[pk[0]]
-            f.ab["down"] = sum(1 for x in self.side(pk[0]).team if not x.alive())
+            f.ab["down"] = sum(1 for x in self._own_team(pk) if not x.alive())     # 총대장 (두 사람이 한 편이면 주인 것만)
             face = self._facing(pk)
             if face is None:
                 continue
@@ -525,8 +711,9 @@ class DoubleBattle(object):
             return bool(p.need)
         return True
 
-    def valid_switches(self, who):
-        return self.side(who).reserves()
+    def valid_switches(self, who, pos=None):
+        """바꿔 낼 수 있는 팀 자리. 두 사람이 한 편이면 pos 를 주어 그 자리 주인의 것만."""
+        return self.side(who).reserves(pos)
 
     def _actors(self, who):
         """이번에 기술 · 교체를 고를 자리들."""
@@ -614,7 +801,7 @@ class DoubleBattle(object):
                 slot = int(got[pos].get("slot"))
             except (TypeError, ValueError, OverflowError):
                 raise ValueError("그 포켓몬으로는 바꿀 수 없습니다.")
-            if slot not in p.reserves() or slot in taken:
+            if slot not in p.reserves(pos) or slot in taken:      # 두 사람이 한 편이면 그 자리 주인의 것만
                 raise ValueError("그 포켓몬으로는 바꿀 수 없습니다.")
             taken.add(slot)
             out.append({"pos": pos, "kind": "switch", "slot": slot})
@@ -628,17 +815,19 @@ class DoubleBattle(object):
         if sorted(got) != actors or len(picks) != len(actors):
             raise ValueError("나와 있는 포켓몬마다 할 것을 골라야 합니다.")
         out, taken = [], set()
-        flags = {"mega": 0, "z": 0, "tera": 0}
+        # 메가진화 · 테라스탈 · Z기술을 고른 수 - 한 턴에 한 사람이 한 마리 (한 사람 편이면 편에 한 마리 - 예전 그대로)
+        flags = {"mega": {}, "z": {}, "tera": {}}
         for pos in actors:
             x = got[pos]
             pk = "%s%d" % (who, pos)
             f = self.at(pk)
+            own = self._owner_key(pk)
             if x.get("kind") == "switch":
                 try:
                     slot = int(x.get("slot"))
                 except (TypeError, ValueError, OverflowError):
                     raise ValueError("그 포켓몬으로는 바꿀 수 없습니다.")
-                if slot not in p.reserves() or slot in taken:
+                if slot not in p.reserves(pos) or slot in taken:
                     raise ValueError("그 포켓몬으로는 바꿀 수 없습니다.")
                 why = self._stuck(pk)
                 if why:
@@ -677,16 +866,16 @@ class DoubleBattle(object):
             # 메가진화 · Z기술 · 테라스탈: 될 때만 받는다 (실시간 싱글과 같다). 한 턴에 한 마리.
             if x.get("mega") and bt.can_mega(seat) is not None:
                 pick["mega"] = True
-                flags["mega"] += 1
+                flags["mega"][own] = flags["mega"].get(own, 0) + 1
             if x.get("tera") and not pick.get("mega") and bt.can_tera(seat) is not None:
                 pick["tera"] = True
-                flags["tera"] += 1
+                flags["tera"][own] = flags["tera"].get(own, 0) + 1
             if z_on:
                 pick["z"] = True
-                flags["z"] += 1
+                flags["z"][own] = flags["z"].get(own, 0) + 1
             out.append(pick)
         for name, kr in (("mega", "메가진화"), ("tera", "테라스탈"), ("z", "Z기술")):
-            if flags[name] > 1:
+            if any(n > 1 for n in flags[name].values()):
                 raise ValueError("%s 은(는) 한 턴에 한 마리만 할 수 있습니다." % kr)
         return out
 
@@ -694,9 +883,13 @@ class DoubleBattle(object):
         """시간 안에 못 고른 사람 대신. 교체 차례면 다음 포켓몬, 아니면 가장 센 기술을 가장 아픈 상대에게."""
         p, bt = self.side(who), self.bt
         if self.phase() == "switch":
-            left = list(p.reserves())
-            return ("picks", [{"pos": pos, "kind": "switch", "slot": left.pop(0)}
-                              for pos in p.need if left])
+            out, taken = [], set()
+            for pos in p.need:                       # 남은 것 가운데 앞의 것 (두 사람이 한 편이면 그 자리 주인의 것)
+                left = [s for s in p.reserves(pos) if s not in taken]
+                if left:
+                    taken.add(left[0])
+                    out.append({"pos": pos, "kind": "switch", "slot": left[0]})
+            return ("picks", out)
         out = []
         for pos in self._actors(who):
             pk = "%s%d" % (who, pos)
@@ -772,7 +965,7 @@ class DoubleBattle(object):
             need, p.need = list(p.need), []
             for x in picks:
                 pos = int(x["pos"])
-                if pos not in need or int(x["slot"]) not in p.reserves():
+                if pos not in need or int(x["slot"]) not in p.reserves(pos):
                     continue
                 out = p.pending_out.pop(pos, None)
                 carry = ({"mode": out["mode"], "state": out.get("state")}
@@ -831,12 +1024,20 @@ class DoubleBattle(object):
         swaps = [(pk, x) for pk, x in picks if x.get("kind") == "switch" and self._live(pk)]
         swaps.sort(key=lambda it: -self._speed(it[0]))
         for pk, x in swaps:
-            if int(x["slot"]) in self.side(pk[0]).reserves():
+            if int(x["slot"]) in self.side(pk[0]).reserves(int(pk[1])):
                 self._switch(pk[0], int(pk[1]), int(x["slot"]), ev)
         moves = [(pk, x) for pk, x in picks if x.get("kind") == "move" and self._live(pk)]
 
         # 2) 메가진화 -> 테라스탈 (편마다 한 마리, 빠른 쪽부터 - 엔진이 정한다)
         for flag, step in (("mega", bt.mega_step), ("tera", bt.tera_step)):
+            if self.multi:
+                # 두 사람이 한 편: 사람마다 한 마리라 한 턴에 넷까지 - 빠른 포켓몬부터 하나씩 앉혀서
+                for pk in sorted((pk for pk, x in moves if x.get(flag)), key=lambda q: -self._speed(q)):
+                    if self._live(pk):
+                        self._seat(pk, self._facing(pk))
+                        step({SIDE[pk[0]]: True}, ev)
+                self._flush()
+                continue
             want = dict((pk[0], pk) for pk, x in moves if x.get(flag))
             if "a" in want and "b" in want:
                 self._seat(want["a"], want["b"])
@@ -1286,13 +1487,15 @@ class DoubleBattle(object):
         out = []
         for w in ("a", "b"):
             p = self.side(w)
-            room = len(p.reserves())
+            used = {}                                 # 이미 물러날 자리로 잡은 수 (두 사람이 한 편이면 사람마다)
             for pos in sorted(p.pending_out):
                 f = self.mon(w, pos)
+                own = p.owner_at(pos) if p.trainers else None
+                room = len(p.reserves(pos)) - used.get(own, 0)
                 if f is None or not f.alive() or room <= 0 or self.side(self.other(w)).wiped():
                     del p.pending_out[pos]
                     continue
-                room -= 1
+                used[own] = used.get(own, 0) + 1
                 out.append((w, pos))
         if not out:
             return False
@@ -1302,7 +1505,7 @@ class DoubleBattle(object):
             if mine:
                 p.need = mine
                 ev.append({"t": "choose", "who": SIDE[w],
-                           "text": "%s 님이 교체할 포켓몬을 고르고 있다..." % p.name})
+                           "text": "%s 님이 교체할 포켓몬을 고르고 있다..." % self._names_at(w, mine)})
             p.picks = None
         # 저장했다 깨어나도 턴이 이어지게, 이 턴에만 있는 것들을 같이 적어 둔다.
         fx = {}
@@ -1375,10 +1578,14 @@ class DoubleBattle(object):
             if old.alive():
                 A.on_switch_out(old)
                 self._flush()
-                ev.append({"t": "recall", "who": seat, "at": pk, "say": "drag" if dragged else "back",
-                           "name": old.name,
-                           "text": ("%s 은(는) 끌려 나갔다!" % old.name) if dragged
-                           else "%s 님은 %s 을(를) 불러들였다!" % (p.name, old.name)})
+                was = p.active[pos]
+                e = {"t": "recall", "who": seat, "at": pk, "say": "drag" if dragged else "back",
+                     "name": old.name,
+                     "text": ("%s 은(는) 끌려 나갔다!" % old.name) if dragged
+                     else "%s 님은 %s 을(를) 불러들였다!" % (p.trainer_name(p.owner(was)), old.name)}
+                if p.trainers:
+                    e["tr"], e["slot"] = p.owner(was), was        # 두 사람이 한 편: 누구의 포켓몬인가
+                ev.append(e)
             # 떠나는 포켓몬이 걸어 둔 것(헤롱헤롱 · 검은눈빛 · 조이기)을 푼다 - 맞은편 둘 다
             o = self.other(who)
             for fp in ("%s0" % o, "%s1" % o):
@@ -1413,7 +1620,7 @@ class DoubleBattle(object):
             return False
         who, pos = pk[0], int(pk[1])
         p = self.side(who)
-        others = p.reserves()
+        others = p.reserves(pos)                      # 두 사람이 한 편이면 그 포켓몬 주인의 남은 것에서만
         if not others:
             return False
         if mode == "drag":
@@ -1455,14 +1662,21 @@ class DoubleBattle(object):
             empty = [pos for pos in (0, 1) if p.active[pos] is None or not p.team[p.active[pos]].alive()]
             # 이미 비워 둔 자리는 그대로 둔다 (채울 포켓몬이 없어서 한 마리로 싸우는 중)
             fallen = [pos for pos in empty if p.active[pos] is not None]
-            room = len(p.reserves())
-            p.need = fallen[:room]
-            for pos in fallen[room:]:
-                p.active[pos] = None
+            # 남은 포켓몬만큼 채운다. 두 사람이 한 편이면 쓰러진 포켓몬 **주인의** 남은 것으로 - 주인에게 없으면 그 자리는
+            # 끝까지 빈다 (짝의 포켓몬으로 안 채운다)
+            need, used = [], {}
+            for pos in fallen:
+                own = p.owner_at(pos) if p.trainers else None
+                if len(p.reserves(pos)) - used.get(own, 0) > 0:
+                    need.append(pos)
+                    used[own] = used.get(own, 0) + 1
+                else:
+                    p.active[pos] = None
+            p.need = need
             if p.need:
                 p.picks = None
                 ev.append({"t": "choose", "who": SIDE[w],
-                           "text": "%s 님이 다음 포켓몬을 고르고 있다..." % p.name})
+                           "text": "%s 님이 다음 포켓몬을 고르고 있다..." % self._names_at(w, p.need)})
         pa, pb = self._default_pair()
         self._seat(pa, pb)
 
@@ -1520,7 +1734,7 @@ class DoubleBattle(object):
         tera = bt.can_tera(seat)
         return {"pos": pos, "slot": self.side(who).active[pos], "moves": moves,
                 "locked": SM.locked_move(f, bt),
-                "canSwitch": bool(self.side(who).reserves()) and not stuck, "noSwitch": stuck,
+                "canSwitch": bool(self.side(who).reserves(pos)) and not stuck, "noSwitch": stuck,
                 "canMega": bt.can_mega(seat) is not None,
                 "canTera": tera, "teraKr": dex.type_name(tera) if tera else None,
                 # Z기술(공격)은 고른 하나만 때린다 - 원래 기술이 광역기여도 대상을 고른다
@@ -1570,14 +1784,17 @@ class DoubleBattle(object):
 
     # ---------------- 저장 ----------------
     def _dump_side(self, p):
-        return {"uid": p.uid, "name": p.name, "active": list(p.active),
-                "team": [self._dump_fighter(f) for f in p.team],
-                "picks": p.picks, "need": list(p.need),
-                "pendingOut": dict((str(k), v) for k, v in p.pending_out.items()),
-                "forfeited": p.forfeited, "auto": p.auto}
+        out = {"uid": p.uid, "name": p.name, "active": list(p.active),
+               "team": [self._dump_fighter(f) for f in p.team],
+               "picks": p.picks, "need": list(p.need),
+               "pendingOut": dict((str(k), v) for k, v in p.pending_out.items()),
+               "forfeited": p.forfeited, "auto": p.auto}
+        if p.trainers:
+            out["trainers"] = [dict(t, slots=list(t["slots"])) for t in p.trainers]      # 두 사람이 한 편
+        return out
 
     def _load_side(self, d):
-        p = Player2(d["uid"], d["name"], [self._load_fighter(x) for x in d["team"]])
+        p = Player2(d["uid"], d["name"], [self._load_fighter(x) for x in d["team"]], d.get("trainers"))
         p.active = [None if x is None else int(x) for x in d["active"]]
         p.picks = d.get("picks")
         p.need = [int(x) for x in d.get("need") or []]
@@ -1612,6 +1829,9 @@ class DoubleBattle(object):
         self.keystone = dict(d.get("keystone") or {"me": False, "foe": False})
         self.mega_done = set(d.get("megaDone") or [])
         B.gimmick_load(self, d.get("gimmick"))
+        self.multi = bool(self.a.trainers or self.b.trainers)
+        if self.multi:
+            self._own_gimmicks()                      # 저장된 사람 열쇠({"a0": …})를 그대로 감싼다
         self.turn = int(d["turn"])
         self.step = int(d.get("step", d["turn"]) or 0)
         self.over = bool(d["over"])

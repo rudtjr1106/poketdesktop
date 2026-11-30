@@ -16,8 +16,14 @@ view_log 로 내 쪽으로 뒤집은 것)를 **끝까지** 재생한다. 진짜 
      창 · after 예약이 안 남는다 / Tk 콜백 오류 · 재생 오류 기록이 없다
   7. b 시점 · 바탕화면 도트가 명단과 같은 판(그 도트가 싸우고 제자리로) · 턴 제한 무승부 · 도트를 못 만든 판 ·
      재생 중 × 로 끄기
+  8. 편마다 두 사람 (2.6.0, 서버 약속: teams.trainers · switch/recall 의 tr · view 의 trainers/partner/you) -
+     짠 로그(보는 사람이 짝 · 0번 사람은 두 마리뿐이라 다 쓰러지면 그 자리가 빈다 · 물러나기)와 엔진이 돌린 여덟 대
+     여덟(엔진이 두 사람 판을 알면 - common.double_battle 의 멀티): 무리마다 위아래로 모이고 이름표가 한 번씩 ('나'),
+     나오는 포켓몬은 주인의 무리에서 걸어 나오고, 자리 이름표 맨 위에 주인, 짝의 체력은 %, 결과는 같은 편 이름과
+     '불려 간 판 · RP 변화 없음'. 열여섯 마리 판의 길이 어림 (목표 TARGET_SECONDS_MULTI)
 """
 import json
+import math
 import os
 import random
 import sys
@@ -101,6 +107,120 @@ def view_of(raw, who="a", rp=12):
             "me": {"name": "가" if who == "a" else "나"},
             "foe": {"name": "나" if who == "a" else "가", "tierKr": "골드 II", "guild": "독도", "title": "새내기"},
             "reward": 0, "levelCap": 50, "rpDelta": rp if win == "me" else -rp, "rp": 1500, "practice": False}
+
+
+# ---------------------------------------------------------------- 편마다 두 사람 (2.6.0)
+ME_TR = [{"name": "에이", "slots": [0, 1]}, {"name": "피", "slots": [2, 3, 4, 5]}]       # 에이는 두 마리뿐
+FOE_TR = [{"name": "비일", "slots": [0, 1, 2, 3]}, {"name": "비이", "slots": [4, 5, 6, 7]}]
+
+
+def _m(num, name, hp=100):
+    return {"name": name, "species": name, "num": num, "level": 50, "shiny": False, "hp": hp, "maxhp": hp,
+            "gender": "M"}
+
+
+def multi_scripted():
+    """짠 두 사람 판 - **피(1번 사람)가 보는** 로그 (서버가 보는 사람 쪽으로 뒤집어 준 꼴, 약속 그대로).
+
+    에이(0번, 두 마리)가 다 쓰러져 me0 이 빈 뒤로 피 혼자 싸운다. 피는 한 번 물러났다 다시 나온다. 상대가 이긴다.
+    """
+    me = [_m(25, "피카츄"), _m(133, "이브이"), _m(7, "꼬부기", 105), _m(1, "이상해씨", 105), _m(4, "파이리"),
+          _m(152, "치코리타")]
+    foe = [_m(16, "구구"), _m(19, "꼬렛"), _m(10, "캐터피"), _m(13, "뿔충이"), _m(41, "주뱃", 90), _m(43, "뚜벅쵸"),
+           _m(60, "발챙이"), _m(63, "캐이시")]
+
+    def sw(at, slot, tr, side_mons):
+        mon = dict(side_mons[slot], status=None)
+        return {"t": "switch", "who": AD.side_of(at), "at": at, "slot": slot, "tr": tr, "say": "out",
+                "name": mon["name"], "mon": mon, "text": "%s 님은 %s 을(를) 내보냈다!" % (
+                    (ME_TR if at.startswith("me") else FOE_TR)[tr]["name"], mon["name"])}
+
+    def mv(at, to, move, mtype="NORMAL"):
+        return {"t": "move", "who": AD.side_of(at), "at": at, "to": to, "move": move, "moveType": mtype,
+                "cat": "physical", "text": "%s!" % move}
+
+    def hit(at, to, hp, mx, dmg):
+        return {"t": "hit", "who": AD.side_of(at), "at": at, "to": to, "hp": hp, "maxhp": mx, "damage": dmg,
+                "crit": False, "eff": 1}
+
+    def faint(at):
+        return {"t": "faint", "who": AD.side_of(at), "at": at, "text": "쓰러졌다!"}
+    evs = [{"t": "teams", "me": me, "foe": foe, "trainers": {"me": ME_TR, "foe": FOE_TR}},
+           {"t": "intro", "me": "에이 · 피", "foe": "비일 · 비이", "text": "더블배틀이 시작됐다!"},
+           sw("me0", 0, 0, me), sw("me1", 2, 1, me), sw("foe0", 0, 0, foe), sw("foe1", 4, 1, foe),
+           mv("foe0", "me0", "몸통박치기"), hit("foe0", "me0", 20, 100, 80),
+           mv("me1", "foe1", "물대포", "WATER"), hit("me1", "foe1", 30, 90, 60),
+           mv("foe1", "me0", "흡혈", "BUG"), hit("foe1", "me0", 0, 100, 20), faint("me0"),
+           sw("me0", 1, 0, me),
+           mv("me0", "foe0", "몸통박치기"), hit("me0", "foe0", 0, 100, 100), faint("foe0"),
+           sw("foe0", 1, 0, foe),
+           {"t": "recall", "who": "me", "at": "me1", "slot": 2, "tr": 1, "say": "back", "name": "꼬부기",
+            "text": "꼬부기, 돌아와!"},
+           sw("me1", 3, 1, me),
+           mv("foe0", "me0", "전광석화"), hit("foe0", "me0", 0, 100, 100), faint("me0"),     # 에이는 이제 없다 - me0 이 빈다
+           mv("me1", "foe0", "덩굴채찍", "GRASS"), hit("me1", "foe0", 10, 100, 90),
+           mv("foe1", "me1", "흡혈", "BUG"), hit("foe1", "me1", 40, 105, 65),
+           {"t": "over", "result": "b"},
+           {"t": "match", "winner": "foe", "turns": 4}]
+    return {"id": 91, "kind": "double", "result": "lose", "turns": 4, "events": evs,
+            "trainers": {"me": [dict(ME_TR[0], title="새내기"), dict(ME_TR[1], you=True)],
+                         "foe": [dict(FOE_TR[0], tierKr="골드 II", guild="독도", frameColor="#ffd700"),
+                                 dict(FOE_TR[1])]},
+            "me": {"name": "피"}, "foe": {"name": "비일 · 비이", "tierKr": "골드 II"}, "partner": {"name": "에이"},
+            "reward": 0, "levelCap": 50, "rpDelta": 0, "rp": 1500, "practice": False}
+
+
+def engine_multi():
+    """엔진이 두 사람 판을 알면 (common.double_battle 의 멀티 - a · b 에 (uid, 이름, 포켓몬) 둘의 목록) 여덟 대 여덟 판의
+    a 시점 날 로그. 모르면 None."""
+    if not hasattr(D.DoubleBattle, "trainer_list"):
+        return None
+    a1 = [mon("GARCHOMP", ["EARTHQUAKE", "DRAGONCLAW"]), mon("SNORLAX", ["BODYSLAM"], bulky=True),
+          mon("PIKACHU", ["THUNDERBOLT"]), mon("EEVEE", ["TACKLE"])]
+    a2 = [mon("TOGEKISS", ["AIRSLASH", "DAZZLINGGLEAM"]), mon("GYARADOS", ["WATERFALL"]),
+          mon("SCIZOR", ["BULLETPUNCH"]), mon("ROTOM", ["THUNDERBOLT"])]
+    b1 = [mon("TYRANITAR", ["ROCKSLIDE", "CRUNCH"]), mon("ALAKAZAM", ["PSYCHIC"]), mon("MACHAMP", ["CROSSCHOP"]),
+          mon("GENGAR", ["SHADOWBALL"])]
+    b2 = [mon("DRAGONITE", ["DRAGONCLAW"]), mon("LAPRAS", ["SURF"]), mon("ARCANINE", ["FLAMETHROWER"]),
+          mon("VENUSAUR", ["RAZORLEAF"])]
+    db = D.DoubleBattle(DEX, [(1, "에이", a1), (3, "피", a2)], [(2, "비일", b1), (4, "비이", b2)],
+                        rng=random.Random(9), max_turns=150)
+    ev = list(db.start())
+    n = 0
+    while not db.over and n < 800:
+        for w in ("a", "b"):
+            if db.can_act(w):
+                db.choose(w, "picks", db.auto_choice(w)[1])
+        ev += db.resolve()
+        n += 1
+    teams = {"t": "teams", "me": [PB._side_view(f) for f in db.side("a").team],
+             "foe": [PB._side_view(f) for f in db.side("b").team],
+             "trainers": {"me": db.trainer_list("a"), "foe": db.trainer_list("b")}}
+    winner = {"a": "me", "b": "foe"}.get(db.result, "draw")
+    return [teams] + ev + [{"t": "match", "winner": winner, "turns": db.turn}]
+
+
+def multi_view_of(raw, who="a", you=1, started=None):
+    """엔진 날 로그 -> who 편의 you 번 사람이 보는 view (서버 약속의 꼴). 버튼은 a 편 0번 사람이 눌렀다."""
+    teams = raw[0]
+    tr = teams["trainers"]["me" if who == "a" else "foe"]
+    try:
+        evs = D.view_log(raw, who, mine=tr[you]["slots"])
+    except TypeError:                                       # (mine 을 모르는 엔진)
+        evs = D.view_log(raw, who)
+    ts = next(e for e in evs if e.get("t") == "teams")["trainers"]
+    win = evs[-1].get("winner")
+    pressed = who == "a" and you == 0
+    v = {"id": 92, "kind": "double", "result": {"me": "win", "foe": "lose"}.get(win, "draw"),
+         "turns": evs[-1].get("turns"), "events": evs,
+         "trainers": {"me": [dict(t, you=True) if i == you else dict(t) for i, t in enumerate(ts["me"])],
+                      "foe": [dict(t) for t in ts["foe"]]},
+         "me": {"name": ts["me"][you]["name"]}, "foe": {"name": " · ".join(t["name"] for t in ts["foe"])},
+         "partner": {"name": ts["me"][1 - you]["name"]}, "reward": 0, "levelCap": 50,
+         "rpDelta": (12 if win == "me" else -12) if pressed else 0, "rp": 1500, "practice": False}
+    if started is not None:
+        v["started"] = started
+    return v
 
 
 def expected_hp(evs):
@@ -225,7 +345,7 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
     ar = AD.ArenaDouble(app, view, on_done=lambda: calls.append(1))
     app.arena = ar
     seen = {"first": None, "faint": [], "faint_ok": [], "repl": [], "repl_ok": [], "swap": [], "swap_ok": [],
-            "fin": None, "events": 0}
+            "fin": None, "events": 0, "sw_from": [], "back": [], "back_ok": []}
     pend = {"faint": [], "settle": []}
     keep_render, keep_finish = ar._render, ar._finish
 
@@ -246,6 +366,9 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
             for kind, k, pet in pend["settle"]:
                 if kind == "repl":
                     seen["repl_ok"].append(ar.active.get(k) is pet and (pet is None or at_spot(k, pet)))
+                elif kind == "back":            # 물러난 도트는 자기(주인의) 무리 자리로 돌아가 있다
+                    side, slot = k
+                    seen["back_ok"].append(pet is None or near(feet(pet), ar._seat_of(side, slot)))
                 else:
                     a, b, pa, pb = k
                     seen["swap_ok"].append(ar.active.get(a) is pb and ar.active.get(b) is pa
@@ -259,14 +382,33 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
                 "canvas": dict((k, (ar.cv.itemcget(p.items["name"], "text"), ar.cv.itemcget(p.items["hp"], "text"),
                                     p.on)) for k, p in ar.plates_at.items()) if ar.layer else None,
                 "names": dict((k, (ev2.get("mon") or {}).get("name")) for k, ev2 in last_switch.items()),
+                # 두 사람 판: 자리 이름표 맨 위의 주인 · 무리 이름표 글 · 소집 자리에 앉아 있는 도트
+                "owners": dict((k, ar.owner_tag(k)) for k in AD.KEYS),
+                "owner_canvas": dict((k, (ar.cv.itemcget(p.items["owner"], "text"),
+                                          ar.cv.itemcget(p.items["owner"], "state"),
+                                          ar.cv.itemcget(p.items["bg"], "outline")))
+                                     for k, p in ar.plates_at.items()) if ar.layer else None,
+                "labels": [ar.cv.itemcget(i, "text") for i in ar.plates if ar.cv.type(i) == "text"]
+                if ar.layer else None,
+                "seated": dict([(("me", ar._slot_of_pet(p)), feet(p)) for p in ar.mine
+                                if p not in ar.active.values()]
+                               + [(("foe", -1000 - p.id), feet(p)) for p in ar.foes if p not in ar.active.values()]),
             }
         if t == "switch":
+            new = ar._pet_for(AD.side_of(ev["at"]), ev["slot"])
+            if new is not None and new not in ar.active.values():
+                # 나오기 직전의 자리 = 그 포켓몬이 앉아 있던 소집 자리 (주인의 무리)
+                seen["sw_from"].append((AD.side_of(ev["at"]), ev["slot"], ev.get("tr"), feet(new)))
             last_switch[ev["at"]] = ev
             if ev["at"] in fainted_keys:
                 fainted_keys.discard(ev["at"])
                 seen["repl"].append(ev["at"])
                 new = ar._pet_for(AD.side_of(ev["at"]), ev["slot"])
                 pend["settle"].append(("repl", ev["at"], new))
+        if t == "recall" and ar.active.get(ev["at"]) is not None:
+            side, slot = AD.side_of(ev["at"]), ar.slot.get(ev["at"])
+            seen["back"].append((side, slot))
+            pend["settle"].append(("back", (side, slot), ar.active.get(ev["at"])))
         if t == "swap":
             a, b = ev["at"], ev["to"]
             seen["swap"].append((a, b))
@@ -286,6 +428,8 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
             "canvas": dict((k, (ar.cv.itemcget(p.items["hp"], "text"), p.on))
                            for k, p in ar.plates_at.items()) if ar.layer else None,
             "active": dict((k, ar.slot.get(k)) for k in AD.KEYS),
+            "own": dict((k, ar.plate_text(k) is not None and "/" in ar.plate_text(k)[1]) for k in AD.KEYS),
+            "owners": dict((k, ar.owner_tag(k)) for k in AD.KEYS),
         }
         return keep_finish()
     ar._finish = finish
@@ -359,8 +503,11 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
     pl = first["plates"]
     chk("%s: 이름표에 이름이 적혔다 (내보낸 포켓몬 그대로)" % tag,
         all(pl[k] and pl[k][0].startswith(first["names"].get(k) or "?") for k in AD.KEYS), (pl, first["names"]))
-    chk("%s: 이름표의 체력 - 내 쪽은 숫자, 상대는 %%" % tag,
-        all("/" in pl[k][1] for k in ("me0", "me1")) and all(pl[k][1].endswith("%") for k in ("foe0", "foe1")), pl)
+    # 두 사람 판이면 내 포켓몬만 숫자 (짝의 것은 상대처럼 %)
+    nums = [k for k in ("me0", "me1") if not ar.trainers or (first["owners"][k] or ("",))[0] == "나"]
+    chk("%s: 이름표의 체력 - 내 포켓몬은 숫자, 나머지(상대%s)는 %%" % (tag, " · 짝" if ar.trainers else ""),
+        all("/" in pl[k][1] for k in nums) and all(pl[k][1].endswith("%") for k in AD.KEYS if k not in nums),
+        (pl, nums))
     if first["canvas"] is not None:
         cvp = first["canvas"]
         chk("%s: 캔버스의 이름표 글자가 같고 %s" % (tag, "꺼져 있다 (따라붙을 도트가 없다)" if no_pets else "켜져 있다"),
@@ -381,13 +528,144 @@ def play(root, tag, view, desk=None, no_pets=False, stop_after=None, timeout=120
             continue
         hp = want.get((AD.side_of(k), s))
         text = (fin["plates"].get(k) or (None, ""))[1]
-        okp = text == ("%d/%d" % (hp, got[(AD.side_of(k), s)][1]) if k.startswith("me")
+        mine = k.startswith("me") and (not ar.trainers or (fin["owners"].get(k) or ("",))[0] == "나")
+        okp = text == ("%d/%d" % (hp, got[(AD.side_of(k), s)][1]) if mine
                        else "%d%%" % int(round(100.0 * hp / got[(AD.side_of(k), s)][1])))
         chk("%s: 끝까지 선 %s 의 이름표 체력이 마지막 체력이다 (%s)" % (tag, k, text), okp, (k, text, hp))
     if seen["faint"]:
         chk("%s: 쓰러지면 도트가 숨고 자리 · 이름표가 빈다 (%d번)" % (tag, len(seen["faint_ok"])),
             seen["faint_ok"] and all(seen["faint_ok"]), seen["faint_ok"])
     return ar, seen, app
+
+
+def multi_checks(tag, ar, seen):
+    """두 사람 판 재생 하나를 본다 (play 가 모아 둔 것으로): 무리 · 무리 이름표 · 주인 줄 · 주인의 무리에서 나오기."""
+    first, tr = seen["first"], ar.trainers
+    chk("%s: 두 사람 판으로 읽었다 (편마다 둘)" % tag, tr and len(tr["me"]) == 2 and len(tr["foe"]) == 2, tr)
+    if not first:
+        return
+    cx, cy = ar.ring["cx"], ar.ring["cy"]
+    seated, bad = first["seated"], []
+    for (side, slot), ft in seated.items():
+        g = ar.owner_of(side, slot)
+        seat = ar._seat_of(side, slot)
+        if not near(ft, seat) or (ft[1] < cy) != (g == 0) or (ft[0] < cx) != (side == "me"):
+            bad.append((side, slot, g, ft, seat))
+    chk("%s: 앉아 있는 %d마리가 저마다 주인의 무리에 (0번 사람 위 · 1번 사람 아래, 내 편 왼쪽 · 상대 오른쪽)"
+        % (tag, len(seated)), seated and not bad, bad[:3])
+    for side in ("me", "foe"):
+        groups = [[ar._seat_of(side, s) for s in t["slots"]] for t in tr[side]]
+        allp = groups[0] + groups[1]
+        dmin = min(math.hypot(a[0] - b[0], a[1] - b[1]) for i, a in enumerate(allp) for b in allp[i + 1:])
+        gap = min(math.hypot(a[0] - b[0], a[1] - b[1]) for a in groups[0] for b in groups[1])
+        intra = min([math.hypot(a[0] - b[0], a[1] - b[1]) for grp in groups for i, a in enumerate(grp)
+                     for b in grp[i + 1:]] or [0])
+        chk("%s: %s 편 %d마리 자리가 다 다르고 (가장 가까운 둘 %.0fpx) 두 무리 사이(%.0fpx)가 무리 안(%.0fpx)보다 넓다"
+            % (tag, side, len(allp), dmin, gap, intra), dmin > 30 and gap > intra, (dmin, gap, intra))
+        lo = ar.group_label_at(side, 0)
+        hi = ar.group_label_at(side, 1)
+        chk("%s: %s 편 무리 이름표는 위 무리의 머리 위 · 아래 무리의 발밑" % (tag, side),
+            lo and hi and lo[1] < min(p[1] for p in groups[0]) - ar.ring["sprite"]
+            and hi[1] > max(p[1] for p in groups[1]), (lo, hi))
+    want = [ar.group_text(side, g) for side in ("me", "foe") for g in (0, 1)]
+    if first["labels"] is not None:
+        chk("%s: 무리 이름표가 사람마다 한 번 (보는 사람은 '나')" % tag,
+            sorted(first["labels"]) == sorted(want) and first["labels"].count("나") == 1
+            and want[ar.you()] == "나", (first["labels"], want))
+    ow = first["owners"]
+    exp = {"me0": ("me", 0), "me1": ("me", 1), "foe0": ("foe", 0), "foe1": ("foe", 1)}
+    chk("%s: 자리 이름표 맨 위에 주인 (처음엔 0번 사람이 자리 0, 1번 사람이 자리 1 - 그 사람 빛깔)" % tag,
+        all(ow[k] == (ar.owner_name(*exp[k]), ar.owner_color(*exp[k])) for k in AD.KEYS), ow)
+    if first["owner_canvas"] is not None:
+        oc = first["owner_canvas"]
+        chk("%s: 캔버스의 주인 줄이 켜져 있고 테두리가 그 빛깔" % tag,
+            all(oc[k][0] == ow[k][0] and oc[k][1] == "normal" and oc[k][2] == ow[k][1] for k in AD.KEYS), oc)
+    sw = seen["sw_from"]
+    badsw = [x for x in sw if not near(x[3], ar._seat_of(x[0], x[1]))
+             or (x[3][1] < cy) != (ar.owner_of(x[0], x[1], x[2]) == 0)]
+    chk("%s: 나오는 포켓몬은 저마다 주인의 무리 자리에서 걸어 나온다 (%d번)" % (tag, len(sw)), len(sw) >= 4 and not badsw,
+        badsw[:3])
+    if seen["back"]:
+        chk("%s: 물러난 포켓몬은 주인의 무리 자리로 돌아간다 (%d번)" % (tag, len(seen["back_ok"])),
+            seen["back_ok"] and all(seen["back_ok"]), (seen["back"], seen["back_ok"]))
+
+
+def result_of(view):
+    """재생하지 않고 결과 알림 한 줄만 (ArenaDouble.result_text)."""
+    return AD.ArenaDouble(FakeApp(None, None), view).result_text()
+
+
+def multi_main(root, real_target):
+    print("=== 편마다 두 사람 (2.6.0) ===")
+    chk("trainers 가 없으면 옛 판 (None)", AD.trainers_of({"events": [{"t": "teams", "me": [], "foe": []}]}) is None)
+    chk("  명단(teams)의 trainers 위에 view 의 trainers(you · 장식)를 덮는다",
+        AD.trainers_of(multi_scripted())["me"][1] == {"name": "피", "slots": [2, 3, 4, 5], "you": True}
+        and AD.trainers_of(multi_scripted())["foe"][0]["guild"] == "독도", AD.trainers_of(multi_scripted()))
+
+    # 판 7: 짠 로그 - 보는 사람은 짝(피, 1번), 에이(0번)는 두 마리뿐이라 다 쓰러지면 me0 이 빈다
+    v7 = multi_scripted()
+    ar7, s7, app7 = play(root, "판 7 (두 사람 - 짠 로그, 보는 사람은 짝)", v7)
+    multi_checks("판 7", ar7, s7)
+    fin = s7["fin"] or {}
+    chk("판 7: 에이가 다 쓰러진 뒤 me0 은 빈 채 (이름표 · 주인 없음), 피 혼자 me1 에서 끝까지",
+        fin.get("active", {}).get("me0") is None and fin.get("plates", {}).get("me0") is None
+        and fin.get("owners", {}).get("me0") is None and fin.get("active", {}).get("me1") == 3
+        and fin.get("owners", {}).get("me1") == ("나", AD.YOU_COLOR), fin)
+    chk("판 7: 에이 쪽 me0 의 체력은 %, 내(피) 쪽 me1 은 숫자", s7["first"]["plates"]["me0"][1].endswith("%")
+        and "/" in s7["first"]["plates"]["me1"][1], s7["first"]["plates"])
+    chk("판 7: 결과 - 같은 편 이름 · 졌다 · 불려 간 판이라 RP 그대로",
+        app7.said[-1:] == ["에이 님과 한 편, 비일 · 비이 와(과)의 더블배틀 — 졌습니다...  (%s · Lv.50 상한)"
+                           % AD.PULLED_TEXT], app7.said)
+
+    # 결과 글: 누가 보느냐에 따라 (재생 없이)
+    pressed = dict(multi_scripted(), rpDelta=-11, trainers={"me": [dict(ME_TR[0], you=True), dict(ME_TR[1])],
+                                                            "foe": FOE_TR}, me={"name": "에이"}, partner={"name": "피"})
+    chk("결과 글: 버튼을 누른 사람은 RP 가 적히고 '불려 간 판' 이 없다",
+        result_of(pressed) == "피 님과 한 편, 비일 · 비이 와(과)의 더블배틀 — 졌습니다...  (RP -11 · Lv.50 상한)",
+        result_of(pressed))
+    chk("  서버가 started 를 실으면 그것을 믿는다 (started=false 면 RP 칸이 0 이어도 불려 간 판)",
+        AD.PULLED_TEXT in result_of(dict(multi_scripted(), started=False))
+        and AD.PULLED_TEXT not in result_of(dict(multi_scripted(), started=True)))
+    chk("  연습판이면 '연습판 · 점수 변화 없음' (불려 간 판 글은 안 겹친다)",
+        "연습판 · 점수 변화 없음" in result_of(dict(pressed, rpDelta=0, practice=True))
+        and AD.PULLED_TEXT not in result_of(dict(pressed, rpDelta=0, practice=True)))
+    old = view_of(simulate([mon("PIKACHU", ["THUNDERBOLT"])], [mon("EEVEE", ["TACKLE"])], turns=3))
+    chk("  옛 판은 예전 글 그대로 ('님과 한 편' 없음)", result_of(old).startswith("나 와(과)의 더블배틀 — ")
+        and "한 편" not in result_of(old), result_of(old))
+
+    # 판 8: 엔진이 돌린 여덟 대 여덟 (엔진이 두 사람 판을 알 때)
+    try:
+        raw8 = engine_multi()
+    except Exception as e:                                  # noqa: BLE001
+        raw8 = None
+        print("  SKIP 엔진의 두 사람 판이 터졌다 (서버 쪽 작업 중일 수 있다): %r" % (e,))
+    if raw8 is None:
+        print("     (엔진이 두 사람 판을 모른다 - 여덟 대 여덟 재생은 건너뛴다)")
+        return
+    v8 = multi_view_of(raw8, "a", you=1)
+    chk("판 8: 엔진 로그 - 편마다 여덟, switch 마다 tr",
+        len(v8["events"][0]["me"]) == 8 and len(v8["events"][0]["foe"]) == 8
+        and all(isinstance(e.get("tr"), int) for e in v8["events"] if e.get("t") == "switch"),
+        [e for e in v8["events"] if e.get("t") == "switch" and not isinstance(e.get("tr"), int)][:2])
+    ar8, s8, app8 = play(root, "판 8 (두 사람 - 엔진 8:8, 보는 사람은 짝)", v8, timeout=240)
+    multi_checks("판 8", ar8, s8)
+    chk("판 8: 결과에 같은 편 이름 · 불려 간 판", app8.said and app8.said[-1].startswith("에이 님과 한 편, 비일 · 비이 와(과)")
+        and AD.PULLED_TEXT in app8.said[-1], app8.said)
+    v8b = multi_view_of(raw8, "b", you=0)
+    chk("  상대(비일)가 보면 편이 뒤집히고 그쪽 짝 이름 · 불려 간 판",
+        result_of(v8b).startswith("비이 님과 한 편, 에이 · 피 와(과)의 더블배틀")
+        and AD.PULLED_TEXT in result_of(v8b) and v8b["result"] != v8["result"], result_of(v8b))
+    v8a = multi_view_of(raw8, "a", you=0)
+    chk("  건 사람(에이)이 보면 RP 가 적힌다", "RP " in result_of(v8a) and AD.PULLED_TEXT not in result_of(v8a),
+        result_of(v8a))
+    # 판 길이 (진짜 목표로 어림) - 열여섯 마리 판이 목표 안에 드나
+    tgt_old, tgt, mins = real_target
+    est = ar8.est_ms / 1000.0
+    sc = max(mins, min(1.0, tgt / est)) if est > tgt else 1.0
+    sc_old = max(mins, min(1.0, tgt_old / est)) if est > tgt_old else 1.0
+    print("     (판 8 길이: 일 %d개 · 어림 %.0f초 -> 목표 %d초: scale %.2f · 연출 x%.1f, 재생 %.0f초쯤"
+          " / 예전 목표 %d초였다면 scale %.2f)" % (len(v8["events"]), est, tgt, sc,
+                                               min(AD.FX_SPEED_MAX, 1 / sc), est * sc, tgt_old, sc_old))
 
 
 def main():
@@ -408,7 +686,9 @@ def main():
     for name, v in (("GATHER_MS", 60), ("ENTER_GAP", 4), ("ENTER_MS", 60), ("GREET_MS", 20),
                     ("STEP_IN_MS", 80), ("RESULT_MS", 40), ("LEAVE_MS", 50)):
         setattr(A, name, v)
+    real_target = (AD.TARGET_SECONDS, AD.TARGET_SECONDS_MULTI, AD.MIN_SCALE)
     AD.TARGET_SECONDS, AD.MIN_SCALE, AD.MIN_GAP, AD.FX_SPEED, AD.STEP_GAP = 1, 0.05, 4, 30.0, 20
+    AD.TARGET_SECONDS_MULTI = 1
     AD.QUICK_OVER = 1e9             # (시간을 줄여서 '너무 긴 판' 으로 잡히지 않게 - 판 6 에서만 켠다)
 
     PLAT.before_tk()
@@ -443,8 +723,12 @@ def main():
         any(e["t"] == "faint" for e in v1["events"]) and any(e.get("tos") for e in v1["events"])
         and len([e for e in v1["events"] if e["t"] == "switch"]) > 4)
     del FX_RUNS[:]
-    _ar, s1, _app = play(root, "판 1 (a 시점, 명단과 다른 바탕화면)", v1,
+    ar1, s1, _app = play(root, "판 1 (a 시점, 명단과 다른 바탕화면)", v1,
                          desk=[(25, "피카츄 (바탕화면)"), (133, "이브이 (바탕화면)")])
+    chk("판 1: trainers 가 없는 옛 판은 예전 그대로 (한 사람 판 - 주인 줄 없음 · 무리 없음)",
+        ar1.trainers is None and all(v is None for v in s1["first"]["owners"].values())
+        and all(c[0] == "" and c[1] == "hidden" for c in (s1["first"]["owner_canvas"] or {}).values()),
+        (ar1.trainers, s1["first"]["owners"], s1["first"]["owner_canvas"]))
     moves = [e for e in v1["events"] if e["t"] == "move"]
     spread = [r for r in FX_RUNS if r[0] == "_SpreadStage"]
     chk("판 1: 기술 연출이 돌았다 (기술 %d번, 연출 %d편, 광역기 몫 %d편)" % (len(moves), len(FX_RUNS), len(spread)),
@@ -506,6 +790,8 @@ def main():
         quick and keep and len(FX_RUNS) < len([1 for e in mv6 for _t in (e.get("tos") or [1])])
         and all(not ((e.get("_hit") or {}).get("crit") or ((e.get("_hit") or {}).get("eff") or 0) > 1)
                 for e in quick), (len(quick), len(keep), len(FX_RUNS)))
+
+    multi_main(root, real_target)
 
     try:
         root.destroy()

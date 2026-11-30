@@ -9,7 +9,9 @@
   · Api: pvp2 길 · 본문, 404 (서버 글은 그대로 / 옛 서버의 본문 없는 404 는 '시즌 7 부터' 로)
   · [1:1 | 2:2] 를 누르면 2:2 순위표 · 기록이 pvp2 자료로 바뀌고, 단추 글이 '2:2 랜덤 배틀' · '2:2 팀 정하기'
   · 2:2 랜덤 배틀은 pvp2_random 을 한 번 부르고 그 판을 watch_match 로 (1:1 남은 판 수는 안 줄인다)
-  · 네 마리 팀 창: 4 가 아니면 저장 안 함, 넷이면 pvp2_set_team 으로, 앞 둘이 먼저라고 적는다
+  · 네 마리 팀 창: 4 가 아니면 저장 안 함, 넷이면 pvp2_set_team 으로, 1번이 먼저 · 같은 편과 한 자리씩이라고 적는다
+  · 편마다 두 사람 (2.6.0): 설명 글 (같은 편 한 명과 한 자리씩 · RP 는 버튼을 누른 사람만), 기록 줄의 '같은 편 P · 상대
+    B1 · B2', 불려 간 판 (started=false) 의 표 · 거름 글 · 'RP 변화 없음' - 1:1 기록은 그대로
   · 404 (시즌 7 전 · 옛 서버): 2:2 탭이 꺼지고 옆에 까닭, 눌러도 안 넘어간다. 기억한 2:2 로 열어도 1:1 로 돌아온다
   · 1:1 은 2:2 를 다녀와도 처음과 똑같다 (글 · 단추 · 자료), 1:1 랭크 팀 창은 여섯 자리 그대로
   · 눌린 위젯 없음 (test_learn_dialog.squeezed)
@@ -86,7 +88,15 @@ REC2 = {"summary": {"games": 5, "wins": 2, "losses": 3},
                      "at": "2026-12-01T02:00:00+00:00", "lead": ["PIKACHU", "EEVEE"], "foeLead": ["SQUIRTLE", "MEW"]},
                     {"id": 12, "foe": "걸어온더블", "kind": "double", "result": "lose", "started": False,
                      "turns": 7, "myLeft": 0, "foeLeft": 1, "matchId": 78, "canReplay": False,
-                     "at": "2026-12-01T01:30:00+00:00"}]}
+                     "at": "2026-12-01T01:30:00+00:00"},
+                    # 편마다 두 사람 (2.6.0): partner 가 같은 편, foe 는 상대 둘. started=false = 불려 간 판
+                    {"id": 13, "foe": "비일 · 비이", "partner": "같이할래", "kind": "double", "result": "win",
+                     "started": True, "rpDelta": 19, "turns": 12, "myLeft": 3, "foeLeft": 0, "matchId": 79,
+                     "canReplay": True, "at": "2026-12-01T03:00:00+00:00", "lead": ["PIKACHU", "EEVEE"],
+                     "foeLead": ["SQUIRTLE", "MEW"]},
+                    {"id": 14, "foe": "에이 · 피", "partner": "비이", "kind": "double", "result": "lose",
+                     "started": False, "turns": 9, "myLeft": 0, "foeLeft": 2, "matchId": 80, "canReplay": True,
+                     "at": "2026-12-01T03:30:00+00:00"}]}
 
 
 def mon(pid, name, sp, level, num=None, slot=None):
@@ -366,11 +376,14 @@ def app_checks(root):
         def call(self, fn, *a):
             called.append(fn)
 
-    items = [it for it in Tray(TrayApp()).spec() if it is not TRAY.SEP]
+    # 배틀 줄들은 '배틀' 묶음(하위 메뉴) 안에 있다 (2026-11-30 트레이 메뉴를 짧게)
+    top = [it for it in Tray(TrayApp()).spec() if it is not TRAY.SEP]
+    battle = [it for it in top if it.submenu is not None and TRAY.val(it.text) == "배틀"]
+    items = [it for it in (battle[0].submenu if battle else []) if it is not TRAY.SEP]
     labels = [TRAY.val(it.text) for it in items]
     i = labels.index("랜덤 배틀  (3판 남음)") if "랜덤 배틀  (3판 남음)" in labels else -1
-    chk("'2:2 랜덤 배틀' 줄이 1:1 랜덤 배틀 바로 밑에 (1:1 줄은 그대로)", i >= 0 and labels[i + 1] == "2:2 랜덤 배틀",
-        labels[:12])
+    chk("'2:2 랜덤 배틀' 줄이 1:1 랜덤 배틀 바로 밑에 (1:1 줄은 그대로 · 배틀 묶음 안)", i >= 0
+        and labels[i + 1] == "2:2 랜덤 배틀", labels[:12])
     items[i + 1].action()
     items[i].action()
     chk("  누르면 app.pvp2_random, 1:1 줄은 app.pvp_random", [getattr(f, "__name__", "") for f in called]
@@ -407,13 +420,19 @@ def rank_checks(root):
         and "5전 2승 3패" in rw._rank_head()[1] and "오늘 15판 가능" in rw._rank_head()[1], rw._rank_head())
     chk("  단추: '2:2 랜덤 배틀' · '2:2 팀 정하기'", (btn_text(rw.random_btn), btn_text(rw.team_btn)) ==
         ("2:2 랜덤 배틀", "2:2 팀 정하기"), (btn_text(rw.random_btn), btn_text(rw.team_btn)))
-    chk("  옆 글: 네 마리 · 앞 둘 · 따로 센다", note_text(rw) == ui_rank.DOUBLE_NOTE, note_text(rw))
+    chk("  옆 글: 같은 편 한 명과 한 자리씩 · RP 는 누른 사람만 · 따로 센다", note_text(rw) == ui_rank.DOUBLE_NOTE
+        and "같은 편 한 명과" in ui_rank.DOUBLE_NOTE and "버튼을 누른 사람만" in ui_rank.DOUBLE_NOTE
+        and "1:1 과 따로" in ui_rank.DOUBLE_NOTE, note_text(rw))
     rules = (rw._rules_data() or {}).get("text") or ""
-    chk("  규칙 맨 위에 2:2 줄, 레벨 줄은 '2:2 팀으로 싸움', 보상 없음 줄", rules.startswith("2:2 랭크: 네 마리 팀")
+    chk("  규칙 맨 위에 2:2 줄 (같은 편 한 명과 각자 네 마리로 한 자리씩), 레벨 줄은 '2:2 팀으로 싸움', 보상 없음 줄",
+        rules.startswith("2:2 랭크: 같은 편 한 명과 함께, 각자 2:2 팀 네 마리로 한 자리씩")
+        and "자기 팀에서만 다음 포켓몬" in rules
         and "2:2 랜덤 배틀은 Lv.50 상한 · 2:2 팀으로 싸움" in rules and "끝 보상이 없습니다" in rules
         and "Lv.50 이상 포켓몬 4마리" in rules, rules)
+    chk("  점수 줄: RP 는 버튼을 누른 사람만 (1:1 의 '내가 건 랜덤 배틀만' 대신)",
+        "RP 는 버튼을 누른 사람만 바뀝니다" in rules and "내가 건 랜덤 배틀만 점수에" not in rules, rules)
     me = rw._me_data() or {}
-    chk("  내 카드: 2:2 팀 네 마리", "2:2 팀 4마리 (앞의 두 마리가 먼저)" in me.get("lines", "")
+    chk("  내 카드: 2:2 팀 네 마리", "2:2 팀 4마리 (1번이 먼저 · 같은 편과 한 자리씩)" in me.get("lines", "")
         and "랭크 팀" not in me.get("lines", ""), me.get("lines"))
     chk("  앱이 기억한다 (창을 닫았다 열어도 2:2)", host.rank_fmt == "double")
     if not DP:
@@ -436,6 +455,24 @@ def rank_checks(root):
     d = rw._record_data(rw.records[0])
     chk("  줄: 종류 '2:2 랜덤 배틀' · 선두 둘씩 · RP · 다시 보기", d["bits"].startswith("2:2 랜덤 배틀")
         and d["lead"] == "피카츄·이브이 vs 꼬부기·뮤" and "RP +21" in d["bits"] and d["watch"] == 77, d)
+    d2 = rw._record_data(rw.records[2])
+    chk("  두 사람 판 줄: '같은 편 P · 상대 B1 · B2' · 내가 건 판 · RP", d2["foe"] == "같은 편 같이할래 · 상대 비일 · 비이"
+        and d2["chip"] == "내가 건 판" and "RP +19" in d2["bits"] and ui_rank.PULLED2 not in d2["bits"]
+        and d2["lead"] == "피카츄·이브이 vs 꼬부기·뮤", d2)
+    d3 = rw._record_data(rw.records[3])
+    chk("  불려 간 판 (started=false): 표 '불려 감' · 'RP 변화 없음' · 다시 보기", d3["foe"] == "같은 편 비이 · 상대 에이 · 피"
+        and d3["chip"] == "불려 감" and ui_rank.PULLED2 in d3["bits"] and "점수·승패" not in d3["bits"]
+        and d3["watch"] == 80, d3)
+    chk("  그린 목록에 같은 편 이름 · 기록 설명(내가 건 판 · 불려 간 판)", "같은 편 같이할래 · 상대 비일 · 비이" in drawn(rw)
+        and ui_rank.REC_NOTE2 in drawn(rw), drawn(rw)[:400])
+    chk("  거름 글: 전체 · 내가 건 판 · 불려 간 판 (열쇠는 1:1 과 같다)",
+        rw._rec_filters() == ui_rank.REC_FILTERS2 and [k for k, _l in ui_rank.REC_FILTERS2] == [
+            k for k, _l in ui_rank.REC_FILTERS] and (DP or "불려 간 판" in drawn(rw)), rw._rec_filters())
+    rw._pick_filter("defend")
+    settle(root, 0.1)
+    chk("  '불려 간 판' 거름은 started=false 줄만", [r["id"] for r in rw._shown_records()] == [12, 14],
+        [r["id"] for r in rw._shown_records()])
+    rw._pick_filter("all")
     rw._pick_filter("attack")
     rw.records = []
     rw.draw()
@@ -475,6 +512,12 @@ def rank_checks(root):
     chk("1:1 이 처음과 똑같다 (제목 · 머리 · 단추 · 목록 · 자료)", snapshot(rw) == one,
         [(a, b) for a, b in zip(snapshot(rw), one) if a != b][:2])
     chk("  옆 글 없음 · 앱도 1:1 을 기억", note_text(rw) == "" and host.rank_fmt == "single")
+    d1 = rw._record_data(REC1["records"][0])
+    chk("  1:1 기록 줄 · 설명 · 거름은 예전 그대로 (공격 · 방어, 같은 편 없음)",
+        d1["foe"] == "한판상대" and d1["chip"] == "공격" and rw._rec_note() == rw.REC_NOTE
+        and rw._rec_filters() == ui_rank.REC_FILTERS
+        and rw._record_data(dict(REC1["records"][0], started=False))["chip"] == "방어"
+        and "점수·승패에 안 들어감" in rw._record_data(dict(REC1["records"][0], started=False))["bits"], d1)
     probes = host.api.calls.count(("GET", "/api/pvp2/ranking?limit=1", None))
     chk("  열린 것을 봤으니 다시 묻지 않는다 (조용히 묻기는 처음 한 번뿐)", probes == 1, probes)
     rw._random()
@@ -527,13 +570,16 @@ def team4_checks(root, host, tw):
     chk("네 자리 (서버 size)", tw.max == 4 and len(tw.slot_mons()) == 4 and tw.spec.get("size") == 4, tw.max)
     chk("  pvp2_team 으로 읽는다", host.api.n("/api/pvp2/team", "GET") == 1, host.api.calls[-3:])
     note = tw.note_text()
-    chk("  설명: 꼭 네 마리 · 1·2번이 먼저 · 3·4번은 뒤 · 1:1 과 같은 규칙", "꼭 4마리" in note and "1·2번이 먼저 같이 나가고" in note
-        and "3·4번은 뒤에서" in note and "Lv.50 이상 포켓몬으로만" in note and "전설·환상 포켓몬은 1마리" in note
-        and "같은 포켓몬은 1마리" in note, note)
+    chk("  설명: 같은 편 한 명과 한 자리씩 · 꼭 네 마리 · 1번이 먼저 · 2·3·4번은 뒤 · 1:1 과 같은 규칙",
+        "같은 편 한 명과 한 자리씩" in note and "내 팀에서만 다음 포켓몬" in note and "불려 갈 때도" in note
+        and "꼭 4마리" in note and "1번이 먼저 나가고" in note
+        and "2·3·4번은 뒤에서" in note and "Lv.50 이상 포켓몬으로만" in note and "전설·환상 포켓몬은 1마리" in note
+        and "같은 포켓몬은 1마리" in note and "같이 나가고" not in note, note)
     chk("  머리: 아직 안 정함 · 3 / 4마리", tw.state_parts() == ("아직 안 정함", "3 / 4마리"), tw.state_parts())
     if not DP:
         pos = [(int(lb.grid_info()["row"]), int(lb.grid_info()["column"])) for lb in tw._slot_labels]
-        chk("  자리는 두 줄 두 칸 (첫 줄 = 먼저 나가는 둘)", pos == [(0, 0), (0, 1), (1, 0), (1, 1)], pos)
+        chk("  자리는 한 줄에 셋 (먼저 나가는 것은 1번 하나 - 1:1 팀 창과 같은 줄)", pos == [(0, 0), (0, 1), (0, 2), (1, 0)],
+            pos)
     else:
         chk("  DP: 파티 판 넷", len(tw._pboxes) + len(tw._eboxes) == 4, (tw._pboxes, tw._eboxes))
     chk("  아래 줄: 네 마리를 채우라", "4마리를 꼭 채워야" in status(tw), status(tw))
@@ -543,9 +589,12 @@ def team4_checks(root, host, tw):
     tw.toggle(5)                                    # 뮤 (전설·환상 한 마리는 된다)
     tw.toggle(4)
     chk("다섯째는 안 들어간다", tw.picked == [1, 2, 3, 5] and "4마리까지" in status(tw), (tw.picked, status(tw)))
-    chk("  넷이면 순서 안내 (1·2번이 먼저)", tw.team_hint()[0] == ui_season.MOVE_HINT_LEAD % "1·2", tw.team_hint())
+    chk("  넷이면 순서 안내 (1번이 먼저)", tw.team_hint()[0] == ui_season.MOVE_HINT, tw.team_hint())
     tw.move_slot(3, 1)
-    chk("  2번 자리로 옮기면 '먼저 나갑니다'", tw.picked == [1, 5, 2, 3] and "먼저 나갑니다" in status(tw), status(tw))
+    chk("  2번 자리로 옮기면 '먼저 나갑니다' 는 없다 (뒤에서 기다린다)", tw.picked == [1, 5, 2, 3]
+        and "먼저 나갑니다" not in status(tw), status(tw))
+    tw.move_slot(1, 0)
+    chk("  1번 자리로 옮기면 '먼저 나갑니다'", tw.picked == [5, 1, 2, 3] and "먼저 나갑니다" in status(tw), status(tw))
     tw.toggle(3)
     tw.toggle(6)                                    # 꼬부기 Lv.30
     chk("  조건 레벨 아래가 있으면 알린다", "Lv.50 아래" in tw.team_hint()[0] and "꼬부기(Lv.30)" in tw.team_hint()[0],
@@ -557,7 +606,7 @@ def team4_checks(root, host, tw):
         chk("  눌린 위젯 없음 (네 마리 창)", not bad, bad[:3])
     tw.save()
     pump(root, lambda: host.api.sent2 and tw.registered)
-    chk("넷이면 pvp2_set_team 으로 고른 차례 그대로", host.api.sent2 == [[1, 5, 2, 3]] and tw.registered
+    chk("넷이면 pvp2_set_team 으로 고른 차례 그대로", host.api.sent2 == [[5, 1, 2, 3]] and tw.registered
         and "2:2 팀을 등록했습니다." in status(tw), (host.api.sent2, status(tw)))
     chk("  등록 풀기 단추는 없다 (2:2 는 늘 네 마리)", not tw._can_unreg())
     chk("  머리: 짜 둠 · 4 / 4마리", tw.state_parts() == ("짜 둠", "4 / 4마리"), tw.state_parts())

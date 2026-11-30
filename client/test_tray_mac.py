@@ -13,6 +13,9 @@
 2. **'종료' 가 절대 사라지면 안 된다.** 맥에서는 메뉴 막대가 이 프로그램의
    유일한 입구라, 메뉴가 반쯤 만들어진 채로 남으면 프로그램을 끌 방법이
    없어진다.
+
+그리고 하위 메뉴(배틀 · 바탕화면 · 설정 ...)는 접힌 채로 뜨고, 누르면 **같은 창에서**
+그 자리에 펼친다 (2026-11-30 '트레이 메뉴가 너무 길다').
 """
 import os
 import sys
@@ -60,7 +63,7 @@ class FakeApp(object):
         self.called.append("quit")
 
     def __getattr__(self, name):
-        if name.startswith(("open_", "set_", "toggle_", "pvp_", "recall_",
+        if name.startswith(("open_", "set_", "toggle_", "pvp_", "pvp2_", "recall_",
                             "send_")) or name in ("logout", "delete_account"):
             return lambda *a, **kw: self.called.append(name)
         raise AttributeError(name)
@@ -92,6 +95,22 @@ def find_row(win, text):
         for c in w.winfo_children():
             try:
                 if text in str(c.cget("text")):
+                    hit.append(c)
+            except Exception:                               # noqa: BLE001
+                pass
+            walk(c)
+    walk(win)
+    return hit[0] if hit else None
+
+
+def exact_row(win, text):
+    """글자가 꼭 그것인 줄 (묶음 '설정' 과 '설정 열기...' 를 가린다)."""
+    hit = []
+
+    def walk(w):
+        for c in w.winfo_children():
+            try:
+                if str(c.cget("text")).strip() == text:
                     hit.append(c)
             except Exception:                               # noqa: BLE001
                 pass
@@ -165,16 +184,113 @@ def main():
 
     section("메뉴 내용")
     ts = rows(t.popup.win)
-    chk("항목이 여럿 있다", len(ts) > 8, len(ts))
+    chk("항목이 여럿 있다", len(ts) >= 8, len(ts))
+    chk("그래도 짧다 - 묶음은 접힌 채로 뜬다 (2026-11-30 '너무 길다')", len(ts) <= 11, ts)
     chk("'종료' 가 있다", any(x.strip() == "종료" for x in ts), ts)
     chk("'열기...' 가 있다", any("열기" in x for x in ts), ts)
     chk("친구 요청 개수가 붙는다", any("친구 요청" in x and "2" in x for x in ts), ts)
     chk("'받은 대전 보기' 와 '레이드' 는 뺐다 (1.10.0)",
         not any("받은 대전" in x or "레이드" in x for x in ts), ts)
     chk("'바로 가기' 는 뺐다", not any("바로 가기" in x for x in ts), ts)
-    chk("하위 메뉴 제목이 펼쳐진다", any("포켓몬 크기" in x for x in ts), ts)
+    chk("묶음 줄: 배틀 · 바탕화면 · 설정", all(x in ts for x in ("배틀", "바탕화면", "설정")), ts)
+    chk("  접혀 있다 - 안의 줄은 안 보인다", not any(x in ts for x in ("포켓몬 크기", "관장 도전", "설정 열기...")), ts)
+    chk("  펼쳐 둔 묶음이 없다", t.unfolded == set(), t.unfolded)
+
+    section("묶음은 누르면 그 자리에서 펼치고 다시 누르면 접는다")
+    pop0, win0 = t.popup, t.popup.win
+
+    def press(text):
+        w = exact_row(t.popup.win, text) if t.is_open() else None
+        if w is None:
+            return False
+        w.event_generate("<Button-1>")
+        root.update()
+        return True
+
+    def same_window():
+        return t.popup is pop0 and t.popup.win is win0 and t.is_open()
+
+    chk("'배틀' 줄을 누를 수 있다", press("배틀"))
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("  메뉴가 안 닫히고 같은 창이다 (새로 띄우지 않는다 - 깜박이지 않게)", same_window(), (t.popup, pop0))
+    chk("  펼친다: 랜덤 배틀 · 2:2 랜덤 배틀 · 관장 도전",
+        any(x.startswith("랜덤 배틀") for x in ts) and "2:2 랜덤 배틀" in ts and "관장 도전" in ts, ts)
+    chk("  바로 아래에 차례대로", ts.index("배틀") + 3 == ts.index("관장 도전") if "관장 도전" in ts else False, ts)
+    head, kid = exact_row(t.popup.win, "배틀"), exact_row(t.popup.win, "관장 도전")
+    chk("  안의 줄은 들여 쓴다", kid is not None and int(str(kid.pack_info()["padx"]).split()[0])
+        > int(str(head.pack_info()["padx"]).split()[0]), (kid and kid.pack_info()["padx"], head.pack_info()["padx"]))
+    chk("  열쇠는 제목의 길", t.unfolded == {("배틀",)}, t.unfolded)
+    press("배틀")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("다시 누르면 접는다 (메뉴는 그대로)", same_window() and "관장 도전" not in ts and "배틀" in ts
+        and t.unfolded == set(), ts)
+
+    press("바탕화면")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("'바탕화면' 을 펼치면 크기 ▸ · 활동 범위 ▸ · 알림 맞추기", same_window()
+        and all(x in [y.lstrip("✓ ").strip() for y in ts]          # 체크 표시는 떼고 본다
+                for x in ("모두 거두기", "풀숲 띄우기", "포켓몬 크기", "활동 범위", "알림 맞추기...")), ts)
+    chk("  그 안의 묶음(포켓몬 크기)은 접혀 있다", "작게" not in ts and "화면 전체" not in ts, ts)
     chk("체크 표시가 붙는다", any(x.startswith("✓") for x in ts),
         [x for x in ts if x.startswith("✓")])
+    press("포켓몬 크기")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("겹친 묶음도 같은 방식으로 펼친다 (바탕화면 ▸ 포켓몬 크기 ▸)", same_window()
+        and all(x in [y.lstrip("✓ ").strip() for y in ts] for x in ("작게", "보통", "크게")), ts)
+    chk("  지금 크기(보통)에 체크", any(x.startswith("✓") and "보통" in x for x in ts), ts)
+    chk("  열쇠", t.unfolded == {("바탕화면",), ("바탕화면", "포켓몬 크기")}, t.unfolded)
+    n_open = len(ts)
+    for _ in range(2):
+        t.refresh()
+        root.update()
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("열린 채 갱신해도 펼쳐 둔 것은 그대로 · 같은 창", same_window() and len(ts) == n_open
+        and "크게" in [y.lstrip("✓ ").strip() for y in ts], (n_open, ts))
+    press("바탕화면")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("바깥 묶음을 접으면 안의 묶음도 같이 접힌다", same_window() and "포켓몬 크기" not in ts
+        and t.unfolded == set(), (t.unfolded, ts))
+    press("바탕화면")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("  다시 펴면 한 칸만 (포켓몬 크기는 접힌 채)", "포켓몬 크기" in ts and "작게" not in ts, ts)
+    press("포켓몬 크기")
+    small = find_row(t.popup.win, "작게") if t.is_open() else None
+    if small is not None:
+        small.event_generate("<Button-1>")
+        root.update()
+        root.update()
+    chk("펼친 줄을 누르면 실행되고 메뉴가 닫힌다", "set_size" in app.called and not t.is_open(), app.called)
+
+    t.open()
+    root.update()
+    ts = rows(t.popup.win)
+    chk("다시 열면 모두 접힌 채로 시작한다", t.unfolded == set() and "포켓몬 크기" not in ts
+        and "관장 도전" not in ts and "배틀" in ts, ts)
+    press("설정")
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("'설정' 묶음: 설정 열기... · 컴퓨터 켤 때 같이 시작 · 패치노트 보기 · 버전", "설정 열기..." in ts
+        and any("컴퓨터 켤 때 같이 시작" in x for x in ts) and "패치노트 보기" in ts
+        and any(x.startswith("버전") for x in ts), ts)
+    if t.is_open() and t.popup.catcher is not None:
+        t.popup.catcher.event_generate("<Button-1>")
+        root.update()
+    chk("펼친 뒤에도 바깥을 누르면 닫힌다", not t.is_open())
+
+    t.open()
+    root.update()
+    press("배틀")
+    real_spec = t.spec
+    t.spec = lambda: 1 / 0
+    try:
+        t.refresh()
+        root.update()
+    finally:
+        t.spec = real_spec
+    ts = rows(t.popup.win) if t.is_open() else []
+    chk("다시 그리다 터져도 그리던 메뉴는 그대로 ('종료' 가 남는다)", t.is_open() and "종료" in ts
+        and "관장 도전" in ts, ts)
+    t.open()                           # 아래 검사는 갓 연 메뉴에서
+    root.update()
 
     section("누르면 실행되고 메뉴가 닫힌다")
     quit_row = find_row(t.popup.win, "종료")

@@ -70,6 +70,7 @@ class Tray(TrayBase):
         self.pending_toggle = False  # 단추가 눌렸다 (objc 쪽에서 켠다)
         self._pump_job = None
         self.popup = None           # 떠 있는 메뉴 (U.PopupMenu)
+        self.unfolded = set()       # 펼쳐 둔 묶음 - 제목의 길 (('바탕화면',), ('바탕화면', '포켓몬 크기'))
 
     # ---------------------------------------------------------- 수명
     def start(self):
@@ -120,7 +121,9 @@ class Tray(TrayBase):
         try:
             self.item.button().setToolTip_(self._title())
             if self.is_open():
-                self.open()          # 열려 있을 때만 내용을 새로 그린다
+                # 열려 있을 때만 내용을 새로 그린다. 펼쳐 둔 묶음은 그대로 - open() 을 다시 부르면 동기화 때마다
+                # 보던 묶음이 접힌다
+                self._redraw()
         except Exception:                                   # noqa: BLE001
             config.log("트레이 갱신 실패\n" + traceback.format_exc())
 
@@ -212,7 +215,8 @@ class Tray(TrayBase):
         self.popup = None
 
     def open(self):
-        """메뉴를 tkinter 로 그린다 (ui_common.PopupMenu)."""
+        """메뉴를 tkinter 로 그린다 (ui_common.PopupMenu). 열 때마다 묶음은 모두 접힌 채로 시작한다."""
+        self.unfolded = set()
         try:
             rows = self._rows(self.spec(), 0)
         except Exception:                                   # noqa: BLE001
@@ -238,11 +242,40 @@ class Tray(TrayBase):
         except Exception:                                   # noqa: BLE001
             return sw - 8, 30
 
-    def _rows(self, items, depth):
+    def _flip(self, key):
+        """묶음 줄을 눌렀다 - 접혀 있으면 펴고, 펴져 있으면 접는다. 메뉴는 닫지 않고 그 자리에서 다시 그린다."""
+        if key in self.unfolded:
+            # 안에 펼쳐 둔 묶음도 같이 접는다 (다시 펴면 한 칸씩 - 보통 메뉴의 하위 메뉴와 같다)
+            self.unfolded = {k for k in self.unfolded if k[:len(key)] != key}
+        else:
+            self.unfolded.add(key)
+        self._redraw()
+
+    def _redraw(self):
+        """떠 있는 메뉴를 같은 창 · 같은 자리에서 다시 그린다 (펼쳐 둔 묶음은 그대로)."""
+        if not self.is_open():
+            return
+        try:
+            rows = self._rows(self.spec(), 0)
+        except Exception:                                   # noqa: BLE001
+            config.log("트레이 메뉴를 만들지 못했습니다\n"
+                       + traceback.format_exc())
+            return                   # 그리던 것은 그대로 둔다
+        try:
+            self.popup.redraw(rows)
+        except Exception:                                   # noqa: BLE001
+            # 반쯤 지운 메뉴를 남기지 않는다 - '종료' 가 안 보이면 맥에서는 끌 방법이 없다. 새로 띄운다 (접힌 채로)
+            config.log("트레이 메뉴를 다시 그리지 못했습니다\n"
+                       + traceback.format_exc())
+            self.open()
+
+    def _rows(self, items, depth, path=()):
         """spec() 이 준 것을 PopupMenu 가 받는 줄 목록으로 바꾼다.
 
-        하위 메뉴는 따로 띄우지 않고 제목 + 들여쓰기로 편다. 작은 창
-        하나에 다 보이는 편이 여기서는 낫다.
+        하위 메뉴는 따로 띄우지 않고 그 자리에서 접고 편다 - 묶음 줄('배틀 ▸')을 누르면 바로 아래에
+        들여 적는다 (PopupMenu 의 group 줄). 예전에는 늘 다 펴 두었는데, 크기 · 활동 범위 · 화면 고르기까지
+        한꺼번에 나와 메뉴가 너무 길었다 (2026-11-30 사용자). 묶음의 열쇠는 제목의 길이다
+        (('바탕화면', '포켓몬 크기')) - 이벤트 줄이 끼어들어 차례가 밀려도 펼쳐 둔 것이 바뀌지 않는다.
         """
         out = []
         for it in items:
@@ -251,8 +284,12 @@ class Tray(TrayBase):
                 continue
             text = val(it.text)
             if it.submenu is not None:
-                out.append({"text": text, "header": True, "indent": depth})
-                out.extend(self._rows(it.submenu, depth + 1))
+                key = path + (text,)
+                unfolded = key in self.unfolded
+                out.append({"text": text, "group": True, "open": unfolded, "indent": depth,
+                            "command": (lambda k=key: self._flip(k))})
+                if unfolded:
+                    out.extend(self._rows(it.submenu, depth + 1, key))
                 continue
             out.append({
                 "text": text,

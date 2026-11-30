@@ -12,6 +12,10 @@
     nibble  찌가 콕콕 흔들린다
     strike  찌가 쏙 잠기고 물보라 + '!' 말풍선이 깜빡인다
     splash  낚아 올린 순간의 물보라
+
+1번 포켓몬이 둑에 서서 낚싯대를 쥐면 (11/30 사용자 요청 - fishing.Hold) cast · nibble · strike 를 held_frames 로
+그린다: 둑에 선 낚싯대 대신 연못 창 가장자리의 손 자리(쥔 쪽 · 손 x · 손 y)에서 낚싯대가 물 쪽으로 뻗고, 줄은 그 끝에서
+찌까지. 손 자리는 포켓몬 크기 · 선 자리마다 달라서 쓸 때 만든다 (원래 칸 단위로 맞춰 가짓수가 적다).
 """
 import functools
 
@@ -51,6 +55,14 @@ DROP = (204, 234, 255)
 
 COUNTS = {"idle": 4, "cast": 4, "nibble": 4, "strike": 6, "splash": 4}
 STATES = tuple(COUNTS)
+
+# 포켓몬이 쥔 낚싯대 (원래 칸 단위). 쪽 'L' = 연못 왼쪽에 서서 오른쪽(물)을 본다, 'R' = 그 반대
+HELD_STATES = ("cast", "nibble", "strike")
+STAND_Y = 25                      # 쥔 포켓몬의 발이 서는 줄 (둑 아래쪽 - 물 가운데보다 조금 아래)
+GRIP_X = {"L": (1, 9), "R": (54, 57)}    # 손 자리 x 가 들어갈 곳 - 물(WATER)은 덮지 않는다
+GRIP_Y = (3, 26)                  # 손 자리 y (너무 큰 포켓몬은 손이 창 위로 넘친다 - 창 안으로 당긴다)
+ROD_REACH = (13, 13)              # 손에서 낚싯대 끝까지 (물 쪽으로, 위로)
+HANDLE = 3                        # 손 뒤로 나온 손잡이 (몸 쪽 - 쥔 것처럼 보이게)
 
 
 def size():
@@ -102,9 +114,31 @@ def _rod_down(d):
     d.rectangle((6, 25, 7, 26), fill=REEL)
 
 
+def grip(side, gx, gy):
+    """손 자리 (원래 칸, 실수도 된다) 를 그릴 수 있는 열쇠 (쪽, x, y) 로 - 창 안 · 물 밖으로 당기고 칸에 맞춘다."""
+    side = "R" if side == "R" else "L"
+    lo, hi = GRIP_X[side]
+    return (side, int(max(lo, min(hi, round(gx)))), int(max(GRIP_Y[0], min(GRIP_Y[1], round(gy)))))
+
+
+def _rod_held(d, side, gx, gy, dip=0):
+    """손(gx, gy)에 쥔 낚싯대 - 물 쪽 위로 뻗는다. dip 만큼 끝이 숙는다 (입질). 낚싯대 끝 자리를 돌려준다."""
+    s = 1 if side == "L" else -1
+    tx = gx + s * ROD_REACH[0]
+    ty = max(1, gy - ROD_REACH[1]) + dip
+    d.line((gx, gy, tx, ty), fill=ROD_C)
+    d.line((gx - s * HANDLE, gy + HANDLE, gx, gy), fill=ROD_D, width=2)          # 손잡이 (손 뒤 · 몸 쪽)
+    d.rectangle((min(gx + s * 2, gx + s * 3), gy, max(gx + s * 2, gx + s * 3), gy + 1), fill=REEL)   # 릴 (낚싯대 밑)
+    return tx, ty
+
+
 def _line(d, bx, by):
     """낚싯대 끝에서 찌까지 살짝 처진 줄."""
-    tx, ty = ROD_TIP
+    _line_from(d, ROD_TIP[0], ROD_TIP[1], bx, by)
+
+
+def _line_from(d, tx, ty, bx, by):
+    """(tx, ty) 낚싯대 끝에서 찌까지 살짝 처진 줄."""
     pts = []
     for k in range(13):
         t = k / 12.0
@@ -196,5 +230,46 @@ def frames(state, key=(255, 0, 255)):
                 _drops(d, bx, by, i)
                 if i < n // 2:                              # 깜빡임 - 앞 반은 켜고 뒤 반은 끈다
                     _bubble(d)
+        out.append(im.resize((W * SCALE, H * SCALE), Image.NEAREST))
+    return tuple(out)
+
+
+@functools.lru_cache(maxsize=48)
+def held_frames(state, side, gx, gy, key=(255, 0, 255)):
+    """포켓몬이 낚싯대를 쥐고 있을 때의 그림 (cast · nibble · strike - 장 수 · 크기는 frames 와 같다).
+
+    둑에 선 낚싯대가 없고, (side, gx, gy) 손 자리(grip 이 맞춘 열쇠)에서 낚싯대가 뻗어 줄이 찌로 간다.
+    콕콕이면 찌와 같이 낚싯대 끝이 까딱이고, 쭉이면 끝이 휜다."""
+    if state not in HELD_STATES:
+        return frames(state, key)
+    n = COUNTS[state]
+    out = []
+    bx, by = BOB
+    for i in range(n):
+        im = Image.new("RGB", (W, H), tuple(key))
+        d = ImageDraw.Draw(im)
+        _bank(d)
+        _water(d, i)
+        if state == "cast":
+            dy = (0, 0, 1, 1)[i]
+            tx, ty = _rod_held(d, side, gx, gy)
+            _line_from(d, tx, ty, bx, by - 4 + dy)
+            if i % 2 == 0:
+                _ring(d, bx, by, 3)
+            _bobber(d, bx, by + dy)
+        elif state == "nibble":
+            dy = (0, 1, 0, 2)[i]
+            tx, ty = _rod_held(d, side, gx, gy, dip=dy)
+            _line_from(d, tx, ty, bx, by - 4 + dy)
+            _ring(d, bx, by, 2 + (i % 2) * 2)
+            _bobber(d, bx, by + dy)
+        else:                                              # strike - 찌가 잠기고 낚싯대 끝이 휜다
+            tx, ty = _rod_held(d, side, gx, gy, dip=2 + i % 2)
+            _line_from(d, tx, ty, bx, by)
+            _ring(d, bx, by, 3 + (i % 3))
+            d.point((bx, by), fill=BOB_RED)
+            _drops(d, bx, by, i)
+            if i < n // 2:
+                _bubble(d)
         out.append(im.resize((W * SCALE, H * SCALE), Image.NEAREST))
     return tuple(out)

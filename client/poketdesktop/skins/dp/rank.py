@@ -290,7 +290,7 @@ class RankWindow(R.RankWindow):
     def _paint_records(self, head, rows, keep):
         self._head = head
         self._paint_head()
-        items = [("tabs", None), ("note", self.REC_NOTE)]
+        items = [("tabs", None), ("note", self._rec_note())]      # (2:2 는 내가 건 판 · 불려 간 판 설명)
         if not rows:
             items.append(("empty", self._rec_empty()))
         else:
@@ -499,7 +499,7 @@ class RankWindow(R.RankWindow):
 
     def _row_tabs(self, cv, d, x, y, w, h, tags, hov):
         s = U.h
-        boxes = K.tabs(cv, x + s(10), y + s(6), s(32), R.REC_FILTERS, self.rec_filter, "rectab", spec=font(10),
+        boxes = K.tabs(cv, x + s(10), y + s(6), s(32), self._rec_filters(), self.rec_filter, "rectab", spec=font(10),
                        tags=tags)
         cv.create_line(x + s(10), y + s(38), x + w - s(10), y + s(38), fill=LINE, tags=tags)
         self._tab_boxes = [(b[0] - x, b[2] - x, key) for key, b in boxes]
@@ -517,10 +517,12 @@ class RankWindow(R.RankWindow):
         cv.create_text(bx + s(17), y + s(27), text=mark, fill=WHITE, font=font(12), anchor="center", tags=tags)
         lx = bx + s(46)
         ty = y + s(19)
-        kind = "공격" if d["attack"] else "방어"
+        kind = d.get("chip") or ("공격" if d["attack"] else "방어")      # (2:2 는 내가 건 판 · 불려 감)
         cw = chip(cv, lx, ty, kind, "#e07a28" if d["attack"] else "#2860c0", font(9), tags)
         nid = K.text(cv, lx + cw + s(8), ty, d["foe"], font(11), anchor="w", tags=tags)[1]
-        if d["lead"]:
+        # 선두 글은 '다시 보기' 단추 앞까지만 - 2:2 는 이름 글이 길다 ('같은 편 P · 상대 B1 · B2'), 넘치면 선두를 뺀다
+        room = x + w - s(14) - ((chip_w(cv, "다시 보기", font(9)) + s(18)) if d["watch"] else 0)
+        if d["lead"] and cv.bbox(nid)[2] + s(10) + K.tkfont_of(cv, font(9)).measure(d["lead"]) <= room:
             cv.create_text(cv.bbox(nid)[2] + s(10), ty, text=d["lead"], fill=INK2, font=font(9), anchor="w",
                            tags=tags)
         K.text(cv, lx, y + s(32), d["bits"], font(9), fill=INK2, anchor="nw", width=self._rec_text_w(cv, d, w),

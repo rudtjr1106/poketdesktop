@@ -18,8 +18,21 @@
   · 여는 때 config.DOUBLE_RANK_FROM (7). 그 전에는 길이 404 를 준다.
 
 전적(battle_record)은 kind='double' 로 남는다. 1:1 전적 · 순위에는 섞이지 않는다 (pvp.records 가 뺀다).
+
+## 두 사람씩 (12/1 사용자 '실제 사람도 2:2 … 4마리씩 총 8마리가 한 팀에 있는거야')
+
+  · 한 판   **네 사람** - 건 사람 + 짝 대 상대 둘. 사람마다 자기 2:2 팀(4마리)을 데려와 한 자리를 맡는다 (본가 멀티배틀 -
+            교체 · 쓰러진 자리는 그 포켓몬 주인의 남은 포켓몬으로만, 한 사람이 다 쓰러지면 그 자리는 비고 짝이 혼자 싸운다.
+            엔진 규칙은 common/double_battle 맨 위). AI 는 편마다 하나가 두 자리를 함께 고른다.
+  · 고르기  find_group: RP 가 가까운 세 사람 (띠 · 오늘 안 만난 사람 먼저 - 예전 상대 고르기 그대로, 짝이었든 상대였든
+            최근에 2:2 로 만난 사람은 뺀다), 그 셋 가운데 두 편의 RP 합이 가장 가깝게 짝을 정한다. 셋이 안 되면 409.
+  · 점수    **건 사람만** 움직인다 (1:1 · 예전 2:2 의 '걸려온 쪽은 전적에만 남는다'). 기대치는 편의 평균 숨은 점수끼리.
+            짝 · 상대 둘은 전적(started 0)에 남고 다시 볼 수 있다 - 점수 · 하루 판수 · 상금은 그대로.
+  · 저장    pvp_match 의 a = 건 사람, a2 = 짝, b = 첫 상대, b2 = 둘째 상대. battle_record 의 foe_name 은 상대 둘을 이은 것
+            ('B1 · B2'), partner_id · partner_name · foe2_id 가 나머지. 다시 보기는 match_view (넷 다, 짝의 도구는 안 보인다).
 """
 import datetime
+import itertools
 import random
 
 from . import config, db, deps, items, pvp, season
@@ -34,6 +47,9 @@ RP_BANDS = pvp.RP_BANDS
 PICK_CLOSEST = pvp.PICK_CLOSEST
 PAIR_COOLDOWN_MIN = pvp.PAIR_COOLDOWN_MIN
 REPEAT_MIN = pvp.RANDOM_REPEAT_MIN
+PEOPLE = 4                  # 한 판에 모이는 사람 (편마다 둘)
+SHORT_TEXT = ("2:2 랭크는 네 사람이 모여야 붙습니다. 지금은 함께 붙을 사람이 %d명이 안 됩니다 "
+              "(방금 2:2 로 만난 사람은 잠시 빠집니다). 조금 뒤에 다시 해주세요." % (PEOPLE - 1))
 
 
 def is_open():
@@ -187,16 +203,39 @@ def _all_teams():
 
 
 def _met(uid, minutes, practice=True):
-    """오늘(한국 날짜) 그 시간 안에 2:2 로 붙은 상대 -> 마지막 시각."""
+    """오늘(한국 날짜) 그 시간 안에 2:2 로 만난 사람 -> 마지막 시각. **상대였든 짝이었든** 센다 (두 사람씩, 12/1)."""
     since = max(pvp._now() - datetime.timedelta(minutes=minutes), pvp._day_start())
-    rows = db.q("SELECT foe_id, MAX(ended_at) last FROM battle_record WHERE user_id=? AND kind=?"
-                " AND ended_at > ? AND foe_id IS NOT NULL" + ("" if practice else " AND practice=0") +
-                " GROUP BY foe_id", (uid, KIND, _iso(since)))
-    return dict((r["foe_id"], r["last"]) for r in rows)
+    rows = db.q("SELECT foe_id, foe2_id, partner_id, ended_at FROM battle_record WHERE user_id=? AND kind=?"
+                " AND ended_at > ?" + ("" if practice else " AND practice=0"), (uid, KIND, _iso(since)))
+    out = {}
+    for r in rows:
+        for other in (r["foe_id"], r["foe2_id"], r["partner_id"]):
+            if other is not None and (other not in out or r["ended_at"] > out[other]):
+                out[other] = r["ended_at"]
+    return out
 
 
-def find_opponent(uid, rng=None):
-    """2:2 상대 하나. 없으면 None. RP 가 가까운 띠부터, 띠 안에서는 오늘 안 만난 · 전력이 가까운 사람 몇 명 중 하나."""
+def _block_pairs(ids):
+    """후보끼리 막은 사이 (어느 쪽이 막았든) - {frozenset((x, y))}. 한 판에 같이 모으지 않는다."""
+    ids = list(ids)
+    if not ids:
+        return set()
+    marks = ",".join("?" * len(ids))
+    rows = db.q("SELECT user_id, target_id FROM friend_block WHERE user_id IN (%s) AND target_id IN (%s)"
+                % (marks, marks), tuple(ids) + tuple(ids))
+    return set(frozenset((r["user_id"], r["target_id"])) for r in rows)
+
+
+def find_group(uid, rng=None):
+    """2:2 한 판에 모일 나머지 세 사람 (짝, 상대, 상대). 셋이 안 되면 None (부르는 쪽이 SHORT_TEXT 로 409).
+
+      · 후보  2:2 팀(Lv.50 4마리)을 갖춘 사람. 나 · 막은/막힌 사람 · 30분 안에 2:2 로 만난 사람 · 오늘 3시간 안에 점수판에서
+              만난 사람은 **짝이었든 상대였든** 뺀다 (예전 1:1 꼴 상대 고르기의 막이 그대로).
+      · 셋    RP 가 가까운 띠(±50 · 100 · 200 · 끝없이)부터 - 띠 안에 셋이 있어야 그 띠에서 고른다. 띠 안에서는 RP 차이(오늘
+              만난 사람은 +30)가 셋째로 가까운 사람 + 10 안인 사람들을 전력 · 숨은 점수가 가까운 차례로 세워 앞의
+              PICK_CLOSEST + 2 명 가운데 셋 (rng). 서로 막은 사이는 한 판에 안 모은다 (못 모으면 띠 안의 가까운 열둘에서).
+      · 짝    셋 가운데 두 편의 RP 합이 가장 가까워지는 사람 (같으면 전력 합이 가까운 쪽, 그래도 같으면 rng).
+    """
     rng = rng or random
     teams = _all_teams()
     mons = teams.get(uid)
@@ -212,70 +251,118 @@ def find_opponent(uid, rng=None):
     my_rp, my_mmr = points.get(uid, 0), ratings.get(uid, pvp.BASE_RATING)
     pool = [(abs(pvp.team_power(t) / my_power - 1.0), other) for other, t in teams.items()
             if other not in skip and ready(t)[0]]
-    if not pool:
+    need = PEOPLE - 1
+    if len(pool) < need:
         return None
     seen_today = set(_met(uid, 60 * 24, practice=False))
+
+    def cost(c):
+        return abs(points.get(c[1], 0) - my_rp) + (pvp.MET_PENALTY if c[1] in seen_today else 0)
+
+    def near_key(c):
+        return c[0] + abs(ratings.get(c[1], pvp.BASE_RATING) - my_mmr) * pvp.MMR_WEIGHT
+
     for band in RP_BANDS:
-        near = [(g, u) for g, u in pool if band is None or abs(points.get(u, 0) - my_rp) <= band]
-        if not near:
+        near = [c for c in pool if band is None or abs(points.get(c[1], 0) - my_rp) <= band]
+        if len(near) < need:
             continue
-
-        def cost(c):
-            return abs(points.get(c[1], 0) - my_rp) + (pvp.MET_PENALTY if c[1] in seen_today else 0)
-
-        best = min(cost(c) for c in near)
-        close = sorted((c for c in near if cost(c) <= best + pvp.RP_TIE),
-                       key=lambda c: c[0] + abs(ratings.get(c[1], pvp.BASE_RATING) - my_mmr) * pvp.MMR_WEIGHT)
-        return rng.choice(close[:PICK_CLOSEST])[1]
+        near.sort(key=lambda c: (cost(c), near_key(c)))
+        third = cost(near[need - 1])
+        close = sorted((c for c in near if cost(c) <= third + pvp.RP_TIE), key=near_key)
+        top = [u for _g, u in close[:PICK_CLOSEST + 2]]
+        combos = list(itertools.combinations(top, need))
+        rng.shuffle(combos)
+        cost_of = dict((c[1], cost(c)) for c in near)
+        spare = sorted(itertools.combinations([u for _g, u in near[:12]], need),
+                       key=lambda x: sum(cost_of[u] for u in x))
+        blocks = _block_pairs(set(top) | set(u for _g, u in near[:12]))
+        for three in combos + spare:
+            if not any(frozenset(pair) in blocks for pair in itertools.combinations(three, 2)):
+                return _split(uid, list(three), points, teams, rng)
     return None
 
 
+def _split(uid, three, points, teams, rng):
+    """셋 가운데 짝을 정한다 - 두 편의 RP 합이 가장 가깝게 (같으면 전력 합이 가깝게, 그래도 같으면 rng). (짝, 상대, 상대)."""
+    power = dict((u, pvp.team_power(teams.get(u) or [])) for u in [uid] + three)
+    ways = []
+    for p in three:
+        foes = [u for u in three if u != p]
+        gap = abs(points.get(uid, 0) + points.get(p, 0) - sum(points.get(u, 0) for u in foes))
+        pgap = abs(power[uid] + power[p] - sum(power[u] for u in foes))
+        ways.append(((gap, round(pgap, 6)), p, foes))
+    low = min(w[0] for w in ways)
+    _k, p, foes = rng.choice([w for w in ways if w[0] == low])
+    return p, foes[0], foes[1]
+
+
 # ---------------------------------------------------------------- 한 판
-def run_match(a_uid, b_uid, seed=None, practice=None):
-    """두 사람을 2:2 로 붙이고 결과를 남긴다. 부르는 순간 판이 끝난다 (pvp.run_match 와 같은 꼴을 돌려준다)."""
+def run_match(a_uid, partner_uid, b_uid, b2_uid, seed=None, practice=None):
+    """네 사람을 2:2 로 붙이고 결과를 남긴다 - a 와 짝이 한 편, b 와 b2 가 한 편. 부르는 순간 판이 끝난다
+    (pvp.run_match 와 같은 꼴 + partner · b2). 점수 · 판수 · 상금은 **건 사람(a)만** 움직인다."""
+    uids = (a_uid, partner_uid, b_uid, b2_uid)
+    if len(set(uids)) != PEOPLE:
+        raise ValueError("네 사람이 모두 달라야 합니다.")
     if practice is None:
         practice = is_practice(a_uid)
     practice = bool(practice)
     dex = deps.dex()
-    a_mons = pvp.strip_held(pvp.capped(team(a_uid)))[0]
-    b_mons = pvp.strip_held(pvp.capped(team(b_uid)))[0]
-    if len(a_mons) < 2 or len(b_mons) < 2:
-        raise ValueError("양쪽 다 포켓몬이 두 마리 이상 있어야 합니다.")
+    mons = [pvp.strip_held(pvp.capped(team(u)))[0] for u in uids]
+    if any(not m for m in mons):
+        raise ValueError("네 사람 모두 포켓몬이 있어야 합니다.")
     seed = random.randrange(1 << 30) if seed is None else int(seed)
     from . import gimmick, mega
     from common import double_ai as DA         # (판을 걸 때만 부른다 - 서버가 뜰 때 더블 AI 를 안 읽는다)
-    a_name, b_name = pvp._name(a_uid), pvp._name(b_uid)
-    out = DA.simulate(dex, a_mons, b_mons, seed=seed, names=(a_name, b_name),
-                      keystone={"me": mega.has_keystone(a_uid), "foe": mega.has_keystone(b_uid)},
-                      zring=gimmick.flags(a_uid, b_uid), tera_orb=gimmick.orbs(a_uid, b_uid),
+    names = [pvp._name(u) for u in uids]
+
+    def each(fn):                               # 사람마다 가졌나 - {"me": [건 사람, 짝], "foe": [상대, 상대]}
+        got = [bool(fn(u)) for u in uids]
+        return {"me": got[:2], "foe": got[2:]}
+    out = DA.simulate(dex, [mons[0], mons[1]], [mons[2], mons[3]], seed=seed,
+                      names=((names[0], names[1]), (names[2], names[3])),
+                      keystone=each(mega.has_keystone), zring=each(gimmick.has_zring), tera_orb=each(gimmick.has_orb),
                       max_turns=MAX_TURNS)
     res_a = {"me": "win", "foe": "lose", "draw": "draw"}[out["winner"]]
     res_b = {"win": "lose", "lose": "win", "draw": "draw"}[res_a]
-    winner_id = a_uid if res_a == "win" else (b_uid if res_a == "lose" else None)
-    row_a, row_b = stat_row(a_uid), stat_row(b_uid)
+    winner_id = a_uid if res_a == "win" else (b_uid if res_a == "lose" else None)     # 이긴 편의 첫 사람
+    rows = [stat_row(u) for u in uids]
     money_a = pvp._rating_row(a_uid)
     pay_a, day, used_a = pvp._reward_for(a_uid, money_a, "random", res_a, practice)
+    foes_of_a, foes_of_b = "%s · %s" % (names[2], names[3]), "%s · %s" % (names[0], names[1])
 
     mid = db.run(
-        "INSERT INTO pvp_match (kind, a_id, b_id, a_name, b_name, winner, turns, seed, engine, log,"
-        " a_reward, b_reward, created_at, practice) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (KIND, a_uid, b_uid, a_name, b_name, winner_id, out["turns"], seed, pvp.VERSION,
-         pvp.pack(out["events"]), pay_a, 0, _iso(), 1 if practice else 0)).lastrowid
+        "INSERT INTO pvp_match (kind, a_id, b_id, a_name, b_name, a2_id, a2_name, b2_id, b2_name, a2_seen, b2_seen,"
+        " winner, turns, seed, engine, log, a_reward, b_reward, created_at, practice)"
+        " VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,?,?,?)",
+        (KIND, a_uid, b_uid, names[0], names[2], partner_uid, names[1], b2_uid, names[3], winner_id, out["turns"],
+         seed, pvp.VERSION, pvp.pack(out["events"]), pay_a, 0, _iso(), 1 if practice else 0)).lastrowid
     left = out.get("left") or {}
-    ratio_a = pvp.power_ratio(a_mons, b_mons)
-    fin_a = _settle(a_uid, row_a, b_uid, b_name, res_a, pay_a, day, used_a, out["turns"],
-                    left.get("me", 0), left.get("foe", 0), a_mons[0]["species"], b_mons[0]["species"],
-                    mid, row_b["rating"], True, ratio_a, practice)
-    fin_b = _settle(b_uid, row_b, a_uid, a_name, res_b, 0, day, 0, out["turns"],
-                    left.get("foe", 0), left.get("me", 0), b_mons[0]["species"], a_mons[0]["species"],
-                    mid, row_a["rating"], False, 1.0 / ratio_a, practice)
-    return {"matchId": mid, "winner": winner_id, "turns": out["turns"], "kind": KIND, "seed": seed,
-            "practice": practice, "a": fin_a, "b": fin_b}
+    lm, lf = left.get("me", 0), left.get("foe", 0)
+    ratio_a = pvp.power_ratio(mons[0] + mons[1], mons[2] + mons[3])
+    # 기대치는 편의 평균 숨은 점수끼리 (건 사람 + 짝 대 상대 둘) - 점수가 움직이는 사람은 건 사람뿐이다
+    avg_a = (rows[0]["rating"] + rows[1]["rating"]) / 2.0
+    avg_b = (rows[2]["rating"] + rows[3]["rating"]) / 2.0
+    lead = [m[0]["species"] for m in mons]
+    t = out["turns"]
+    fin_a = _settle(a_uid, rows[0], b_uid, foes_of_a, res_a, pay_a, day, used_a, t, lm, lf, lead[0], lead[2],
+                    mid, avg_b, True, ratio_a, practice, my_rating=avg_a, partner=(partner_uid, names[1]),
+                    foe2_id=b2_uid)
+    fin_p = _settle(partner_uid, rows[1], b_uid, foes_of_a, res_a, 0, day, 0, t, lm, lf, lead[1], lead[2],
+                    mid, avg_b, False, ratio_a, practice, partner=(a_uid, names[0]), foe2_id=b2_uid)
+    fin_b = _settle(b_uid, rows[2], a_uid, foes_of_b, res_b, 0, day, 0, t, lf, lm, lead[2], lead[0],
+                    mid, avg_a, False, 1.0 / ratio_a, practice, partner=(b2_uid, names[3]), foe2_id=partner_uid)
+    fin_b2 = _settle(b2_uid, rows[3], a_uid, foes_of_b, res_b, 0, day, 0, t, lf, lm, lead[3], lead[0],
+                     mid, avg_a, False, 1.0 / ratio_a, practice, partner=(b_uid, names[2]), foe2_id=partner_uid)
+    for fin, name in zip((fin_a, fin_p, fin_b, fin_b2), names):
+        fin["name"] = name
+    return {"matchId": mid, "winner": winner_id, "turns": t, "kind": KIND, "seed": seed,
+            "practice": practice, "a": fin_a, "b": fin_b, "partner": fin_p, "b2": fin_b2}
 
 
 def _settle(uid, row, foe_id, foe_name, result, pay, day, used, turns, my_left, foe_left, lead, foe_lead,
-            mid, foe_rating, started, power_ratio, practice):
-    """한 사람 몫의 뒤처리 (pvp._settle 의 2:2 판). 걸려온 쪽은 전적에만 남고, 연습판은 상금만."""
+            mid, foe_rating, started, power_ratio, practice, my_rating=None, partner=None, foe2_id=None):
+    """한 사람 몫의 뒤처리 (pvp._settle 의 2:2 판). 걸려온 쪽 · 불려 온 짝은 전적에만 남고, 연습판은 상금만.
+    my_rating · foe_rating 은 기대치에 넣는 숨은 점수 (두 사람씩이면 편의 평균). partner = (짝 id, 짝 이름)."""
     if started and pay > 0:
         items.money_add(uid, pay)
     if not started:
@@ -286,18 +373,21 @@ def _settle(uid, row, foe_id, foe_name, result, pay, day, used, turns, my_left, 
     today = pvp._today()
     first_win = False
     if started and not practice:
-        exp = season.expected(row["rating"], foe_rating, power_ratio)
+        mine = row["rating"] if my_rating is None else my_rating
+        exp = season.expected(mine, foe_rating, power_ratio)
         delta = int(round(pvp.K * (pvp._score(result) - exp)))
         rating = max(0, row["rating"] + delta)
         first_win = result == "win" and row["win_day"] != today
-        rp, rp_delta, notes = season.rp_change(result, row["rating"], foe_rating, row["streak"], first_win,
+        rp, rp_delta, notes = season.rp_change(result, mine, foe_rating, row["streak"], first_win,
                                                rp, peak, power_ratio)
         peak = max(peak, rp)
+    pid, pname = partner or (None, None)
     db.run("INSERT INTO battle_record (user_id, foe_id, foe_name, kind, result, rating, delta, reward, turns,"
-           " my_left, foe_left, lead, foe_lead, match_id, started, ended_at, rp, rp_delta, practice)"
-           " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+           " my_left, foe_left, lead, foe_lead, match_id, started, ended_at, rp, rp_delta, practice,"
+           " partner_id, partner_name, foe2_id)"
+           " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
            (uid, foe_id, foe_name, KIND, result, rating, delta, pay, turns, my_left, foe_left, lead, foe_lead,
-            mid, 1 if started else 0, _iso(), rp, rp_delta, 1 if practice else 0))
+            mid, 1 if started else 0, _iso(), rp, rp_delta, 1 if practice else 0, pid, pname, foe2_id))
     if not started:
         return {"userId": uid, "result": result, "reward": 0, "rating": rating, "delta": 0, "rp": rp,
                 "rpDelta": 0, "started": False, "practice": practice, "myLeft": my_left, "foeLeft": foe_left}
@@ -344,6 +434,76 @@ def summary(uid):
            "rankMin": {"count": TEAM_SIZE, "level": season.RANK_MIN_LEVEL}, "fmt": KIND}
     out.update(season.tier_public(season.tier_of(rp)))
     return out
+
+
+def _plate(pid):
+    """다시 보기 이름표의 꾸미기 - 칭호 · 명패 · **2:2 티어** · 길드 (지금 값 - pvp.match_view 와 같은 열쇠).
+    판에 불려 온 사람이 그사이 탈퇴했을 수 있어 장부 줄을 새로 만들지 않고 읽기만 한다."""
+    d = dict(season.deco(pid) or {})
+    r = db.q1("SELECT rp FROM rank2_stat WHERE user_id=?", (pid,))
+    d.update(season.tier_public(season.tier_of((r["rp"] if r else 0) or 0)))
+    out = dict((k, d[k]) for k in ("title", "frame", "frameColor", "tier", "tierKr") if d.get(k))
+    try:
+        from . import guild
+        g = guild.name_for(pid)
+        if g:
+            out["guild"] = g
+    except Exception:                                       # noqa: BLE001 - 길드 쪽 일로 다시 보기가 막히면 안 된다
+        pass
+    return out
+
+
+def match_view(uid, m):
+    """두 사람씩 붙은 2:2 판의 다시 보기 (pvp.match_view 가 넘긴다 - m 은 pvp_match 의 줄). **넷 다** 볼 수 있다.
+
+    시점은 보는 사람의 편이고 (b 편이면 뒤집는다), 짝의 포켓몬도 상대 것처럼 도구 · 특성을 뺀다 (view_log 의 mine).
+    trainers = {"me": [{name, slots, you(보는 사람만), 꾸미기 · 2:2 티어 · 길드}, 짝], "foe": [상대, 상대]} - 이름표에 쓴다.
+    me = 보는 사람 이름, foe = 상대 둘을 이은 이름 (+ 첫 상대의 꾸미기 - 예전 꼴), partner = 짝 이름.
+    점수 · 상금은 보는 사람 것 (불려 온 사람은 0)."""
+    people = [(m["a_id"], m["a_name"], "a", 0), (m["a2_id"], m["a2_name"], "a", 1),
+              (m["b_id"], m["b_name"], "b", 0), (m["b2_id"], m["b2_name"], "b", 1)]
+    me = next((p for p in people if p[0] == uid), None)
+    if me is None:
+        return None
+    from common import double_battle as DBL
+    side, tr = me[2], me[3]
+    raw = pvp.unpack(m["log"])
+    head = raw[0] if raw and raw[0].get("t") == "teams" else {}
+    trs = head.get("trainers") or {}
+
+    def slots(s, t):
+        rows = trs.get("me" if s == "a" else "foe") or []
+        return list(((rows[t] if t < len(rows) else None) or {}).get("slots") or [])
+
+    events = DBL.view_log(raw, side, mine=slots(side, tr))
+    ids = [p[0] for p in people if p[2] == side]
+    result = "draw" if m["winner"] is None else ("win" if m["winner"] in ids else "lose")
+
+    def plate(p):
+        e = {"name": p[1], "slots": slots(p[2], p[3])}
+        if p[0] == uid:
+            e["you"] = True
+        e.update(_plate(p[0]))
+        return e
+    mine_side = [plate(p) for p in people if p[2] == side]
+    foe_side = [plate(p) for p in people if p[2] != side]
+    foe = {"name": " · ".join(p["name"] for p in foe_side)}
+    foe.update(dict((k, v) for k, v in foe_side[0].items() if k not in ("name", "slots", "you")))
+    partner = next(p for p in people if p[2] == side and p[0] != uid)
+    rec = db.q1("SELECT rp_delta, rp, practice, started FROM battle_record WHERE match_id=? AND user_id=?",
+                (m["id"], uid))
+    return {
+        "id": m["id"], "kind": m["kind"], "result": result, "turns": m["turns"], "events": events,
+        "me": {"name": me[1]}, "foe": foe, "partner": {"name": partner[1]},
+        "trainers": {"me": mine_side, "foe": foe_side},
+        "reward": m["a_reward"] if uid == m["a_id"] else (m["b_reward"] if uid == m["b_id"] else 0),
+        "levelCap": season.LEVEL_CAP,
+        "rpDelta": rec["rp_delta"] if rec else 0,
+        "rp": rec["rp"] if rec else None,
+        "practice": bool(rec["practice"]) if rec else False,
+        # 내가 걸었나 - 짝 · 상대 둘은 불려 간 판이라 거짓 (화면이 '불려 간 판 · RP 변화 없음' 을 적는다)
+        "started": bool(rec["started"]) if rec else uid == m["a_id"],
+    }
 
 
 def _earned_today(uid):

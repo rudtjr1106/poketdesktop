@@ -63,6 +63,7 @@ from . import zmoves as ZM
 
 # 판의 턴 상한. 넘기면 엔진의 머릿수 판정(남은 마릿수 -> 남은 체력)으로 끝난다.
 # 4:4 더블은 보통 8~15턴이면 끝난다 - 60턴이면 서로 방어 · 회복만 하는 판도 안에서 끝난다.
+# 두 사람씩 8:8 (12/1) 도 그대로 둔다 - 잰 12판이 중앙값 13턴 · 가장 길게 21턴 (아래 '잰 값').
 MAX_TURNS = 60
 
 STRICT = False          # 검사에서만 켠다: AI 안의 오류를 삼키지 않고 터뜨린다
@@ -610,7 +611,7 @@ def _switch_opts(ctx, u, keys_val):
     """교체 - 지금 포켓몬이 크게 위태롭고 받아 줄 포켓몬이 있을 때 · 안 듣는 기술에 묶였을 때만 (드물다)."""
     db = ctx.db
     p = db.side(ctx.who)
-    reserves = list(p.reserves())
+    reserves = list(p.reserves(int(u[1])))           # 두 사람이 한 편이면 그 자리 주인의 남은 포켓몬만
     if not reserves or db._stuck(u):
         return []
     fu = ctx.mon[u]
@@ -840,11 +841,11 @@ def _switch_picks(db, who):
     for f in ctx.foes:
         ff = ctx.mon[f]
         ctx.moves[f] = [k for k in ff.moves if ff.pp.get(k, 0) > 0] or list(ff.moves)
-    left = list(p.reserves())
-    out = []
+    out, taken = [], set()
     for pos in p.need:
+        left = [s for s in p.reserves(pos) if s not in taken]     # 두 사람이 한 편이면 그 자리 주인의 것만
         if not left:
-            break
+            continue
         best, best_v = None, None
         for slot in left:
             r = p.team[slot]
@@ -852,7 +853,7 @@ def _switch_picks(db, who):
             v = off - REPLACE_TAKE * _take(inc, r) + REPLACE_HP * r.hp / float(r.maxhp or 1)
             if best_v is None or v > best_v:
                 best, best_v = slot, v
-        left.remove(best)
+        taken.add(best)
         out.append({"pos": pos, "kind": "switch", "slot": best})
     return out
 
@@ -989,6 +990,8 @@ def _eval_pe(db, who):
 #                         3배 느린 기계인 셈(--slow 3): 2.10 · 3.15 · 4.20 / 2.76 · 4.15 · 4.59 (셈 상한에 몇 번 걸린다)
 #   더 본 것 (관장 팀 400판): 굴리는 턴 0 · 1 · 2 = 51.7 · 53.9 · 56.4%, 후보 3 -> 5 -> 8 은 오르지만 시간이 늘어 5 ·
 #   시드 1 로 (시드 2 는 +1%p 에 시간 두 배). 체감 감점을 끄면 승률은 같고(오차 안) 멍청한 수만 20.0 -> 27.0 으로 는다.
+#   두 사람씩 8:8 (12/1, 검사 팀 12판 · 한 프로세스): 한 판 중앙값 3.05초 · 최대 4.00 (판이 길어 셈 상한 MATCH_BUDGET 에
+#   걸리는 판이 있다 - 그 뒤 수는 어림 셈이라 판 시간은 상한 + 0.05초쯤에서 멈춘다. 어림 셈만은 0.05초) · 13턴 · 최대 21턴.
 SEARCH = True
 SEARCH_K = 5            # 내 후보 짝 수
 SEARCH_R = 2            # 상대의 수 (짝) 수
@@ -1220,8 +1223,10 @@ def _search_switch(db, who, rng, budget):
     p = db.side(who)
     plain = _switch_picks(db, who)
     need = list(p.need)
-    cands = [[{"pos": pos, "kind": "switch", "slot": s} for pos, s in zip(need, perm)]
-             for perm in itertools.permutations(sorted(p.reserves()), len(need))]
+    # 자리마다 낼 수 있는 것(두 사람이 한 편이면 그 자리 주인의 것)의 짝 - 한 사람 편이면 예전 permutations 와 같은 차례다
+    pools = [sorted(p.reserves(pos)) for pos in need]
+    cands = [[{"pos": pos, "kind": "switch", "slot": s} for pos, s in zip(need, combo)]
+             for combo in itertools.product(*pools) if len(set(combo)) == len(combo)]
     if len(cands) <= 1 or budget.out():
         return plain, False
     o = db.other(who)
@@ -1321,6 +1326,19 @@ def choose(db, who, rng=None, search=None, budget=None):
     return picks
 
 
+def _multi(mons):
+    """두 사람이 한 편인 팀 ([첫 사람의 포켓몬, 둘째 사람의 포켓몬]) 인가 - 한 사람 팀은 포켓몬(dict)의 목록이다."""
+    return isinstance(mons, (list, tuple)) and len(mons) > 0 and isinstance(mons[0], (list, tuple))
+
+
+def _side_arg(uid, name, mons):
+    """DoubleBattle 에 넘길 한 편. 두 사람이 한 편이면 이름도 둘 (("A", "P"))."""
+    if not _multi(mons):
+        return (uid, name, mons)
+    two = list(name) if isinstance(name, (list, tuple)) else [name, "%s2" % name]
+    return [(uid, two[0], mons[0]), (uid + 2, two[1] if len(two) > 1 else "?", mons[1])]
+
+
 def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb=None, max_turns=MAX_TURNS,
              names=("A", "B"), search=None):
     """랭크 더블 한 판을 끝까지 돈다 (양쪽 다 이 AI). mon 은 이미 레벨을 맞춘 것 (편마다 넷, 앞의 둘이 먼저 나간다).
@@ -1329,20 +1347,34 @@ def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb
     search: 수읽기를 하나 (None 이면 SEARCH - 서버는 안 넘긴다).
     돌려주는 것: {"winner": "me"|"foe"|"draw", "turns", "events", "left": {"me", "foe"}, "seed"}.
     일 목록은 **a 시점** (who me/foe, 자리 a0..b1 - DoubleBattle 이 내는 그대로). 맨 앞에 teams, 맨 끝에 match.
+
+    **두 사람이 한 편** (2:2 랭크, 12/1): a_mons = [A 의 포켓몬, P 의 포켓몬], b_mons = [B1 의 것, B2 의 것],
+    names = (("A", "P"), ("B1", "B2")), keystone 들은 {"me": [A, P], "foe": [B1, B2]}. 자리마다 그 주인의 포켓몬만 내고
+    (DoubleBattle 맨 위 설명), 고르기는 편마다 이 AI 하나가 두 자리를 함께 정한다. teams 에 trainers
+    ({"me": [{"name", "slots"}, …], "foe": […]}) 가 붙고, left 는 편 전체의 남은 마릿수다.
     """
     seed = random.randrange(1 << 30) if seed is None else int(seed)
+    multi = _multi(a_mons) or _multi(b_mons)
     # names = (a, b) 트레이너 이름 - 저장되는 글('○○ 님이 이겼다!')에 들어간다 (서버가 진짜 닉네임을 준다, 검토 11/30)
-    db = D.DoubleBattle(dex, (1, names[0], a_mons), (2, names[1], b_mons), rng=random.Random(seed), max_turns=max_turns)
-    db.keystone["me"] = bool((keystone or {}).get("me"))
-    db.keystone["foe"] = bool((keystone or {}).get("foe"))
-    db.zring = {"me": bool((zring or {}).get("me")), "foe": bool((zring or {}).get("foe"))}
-    db.bt.zring = db.zring
-    db.tera_orb = {"me": bool((tera_orb or {}).get("me")), "foe": bool((tera_orb or {}).get("foe"))}
-    db.bt.tera_orb = db.tera_orb
+    if multi:
+        db = D.DoubleBattle(dex, _side_arg(1, names[0], a_mons), _side_arg(2, names[1], b_mons),
+                            rng=random.Random(seed), max_turns=max_turns)
+        db.set_gimmicks(keystone, zring, tera_orb)
+    else:
+        db = D.DoubleBattle(dex, (1, names[0], a_mons), (2, names[1], b_mons), rng=random.Random(seed),
+                            max_turns=max_turns)
+        db.keystone["me"] = bool((keystone or {}).get("me"))
+        db.keystone["foe"] = bool((keystone or {}).get("foe"))
+        db.zring = {"me": bool((zring or {}).get("me")), "foe": bool((zring or {}).get("foe"))}
+        db.bt.zring = db.zring
+        db.tera_orb = {"me": bool((tera_orb or {}).get("me")), "foe": bool((tera_orb or {}).get("foe"))}
+        db.bt.tera_orb = db.tera_orb
     ai_rng = random.Random(seed * 2 + 1)          # 판정의 난수와 따로 (셈이 바뀌어도 판정 쪽 순서는 그대로)
     budget = {"a": Budget(), "b": Budget()}        # 이 판의 셈 상한 (쪽마다 절반)
     events = [{"t": "teams", "me": [PB._side_view(f) for f in db.a.team],
                "foe": [PB._side_view(f) for f in db.b.team]}]
+    if multi:
+        events[0]["trainers"] = {"me": db.trainer_list("a"), "foe": db.trainer_list("b")}
     events += db.start()
     steps = 0
     cap = int(max_turns) * 8 + 40                  # 안전장치 - 교체 차례는 턴을 안 늘린다
