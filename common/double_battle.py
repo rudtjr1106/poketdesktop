@@ -193,6 +193,39 @@ def _blank_turn():
     return {"plan": {}, "queue": [], "done": [], "helped": {}, "center": {}, "struck": {}, "zplan": {}}
 
 
+def view_log(events, who):
+    """a 쪽 기준으로 적힌 더블 일 목록을 그 사람(who = "a" / "b") 시점으로. 자리는 me0 · me1 · foe0 · foe1, b 에게는 편을 뒤집는다.
+
+    상대가 내보낸 포켓몬의 도구 · 특성 · 고정된 기술은 뺀다 (상대의 지닌 도구는 알리지 않는다).
+    """
+    def rel(pk):
+        if pk in POSITIONS:
+            return ("me" if pk[0] == who else "foe") + pk[1]
+        return pk
+
+    out = []
+    for e in events:
+        x = dict(e) if who == "a" else flip(e)
+        if "at" in x:
+            x["at"] = rel(x["at"])
+        if "to" in x:
+            x["to"] = rel(x["to"])
+        if "tos" in x:
+            x["tos"] = [rel(p) for p in x["tos"]]
+        t = x.get("t")
+        mine = x.get("who") == "me"
+        if t == "switch":
+            if not mine:
+                x["mon"] = L.public_mon(x.get("mon"))
+            x["text"] = ("가랏! %s!" if mine else "상대는 %s 을(를) 내보냈다!") % x.get("name")
+        elif t == "recall" and x.get("say") == "back":
+            x["text"] = ("%s, 돌아와!" if mine else "상대는 %s 을(를) 불러들였다!") % x.get("name")
+        elif t == "intro":
+            x["text"] = "%s 님과의 더블배틀이 시작됐다!" % x.get("foe")
+        out.append(x)
+    return out
+
+
 class DoubleBattle(object):
     fmt = "double"
 
@@ -1532,36 +1565,8 @@ class DoubleBattle(object):
         return out
 
     def events_for(self, who, events):
-        """일 목록을 그 사람 시점으로. 자리는 me0 · me1 · foe0 · foe1, b 에게는 편을 뒤집는다.
-
-        상대가 내보낸 포켓몬의 도구 · 특성 · 고정된 기술은 뺀다 (상대의 지닌 도구는 알리지 않는다).
-        """
-        def rel(pk):
-            if pk in POSITIONS:
-                return ("me" if pk[0] == who else "foe") + pk[1]
-            return pk
-
-        out = []
-        for e in events:
-            x = dict(e) if who == "a" else flip(e)
-            if "at" in x:
-                x["at"] = rel(x["at"])
-            if "to" in x:
-                x["to"] = rel(x["to"])
-            if "tos" in x:
-                x["tos"] = [rel(p) for p in x["tos"]]
-            t = x.get("t")
-            mine = x.get("who") == "me"
-            if t == "switch":
-                if not mine:
-                    x["mon"] = L.public_mon(x.get("mon"))
-                x["text"] = ("가랏! %s!" if mine else "상대는 %s 을(를) 내보냈다!") % x.get("name")
-            elif t == "recall" and x.get("say") == "back":
-                x["text"] = ("%s, 돌아와!" if mine else "상대는 %s 을(를) 불러들였다!") % x.get("name")
-            elif t == "intro":
-                x["text"] = "%s 님과의 더블배틀이 시작됐다!" % x.get("foe")
-            out.append(x)
-        return out
+        """일 목록을 그 사람 시점으로 (view_log)."""
+        return view_log(events, who)
 
     # ---------------- 저장 ----------------
     def _dump_side(self, p):
