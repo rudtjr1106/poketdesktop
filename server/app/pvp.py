@@ -1171,7 +1171,12 @@ def match_view(uid, mid):
         return None
     mine_is_a = uid == m["a_id"]
     events = unpack(m["log"])
-    if not mine_is_a:
+    if m["kind"] == "double":
+        # 2:2 랭크 (시즌 7, pvp2): 자리(a0 · b1 …)까지 보는 사람 시점(me0 · foe1 …)으로 바꾸고, 상대 포켓몬의
+        # 도구 · 특성은 뺀다 - 독도 더블과 같은 함수다
+        from common import double_battle as DBL
+        events = DBL.view_log(events, "a" if mine_is_a else "b")
+    elif not mine_is_a:
         # 저장은 a 시점이다. b 에게는 뒤집어서 준다. 한 군데서만 뒤집어야
         # 화면마다 어긋나지 않는다.
         events = PB.flip_log(events)
@@ -1205,7 +1210,7 @@ def match_view(uid, mid):
         "reward": m["a_reward"] if mine_is_a else m["b_reward"],
         # 랭크 배틀은 레벨 상한을 걸고 싸웠다. 화면이 알려야 "내 Lv.80 이
         # 왜 50 이지" 가 안 된다.
-        "levelCap": season.LEVEL_CAP if m["kind"] == "random" else None,
+        "levelCap": season.LEVEL_CAP if m["kind"] in ("random", "double") else None,
         "rpDelta": rec["rp_delta"] if rec else 0,
         "rp": rec["rp"] if rec else None,
         # 연습판 (하루 20판 뒤): 결과 화면이 '연습판 · 점수 변화 없음' 을 적는다
@@ -1229,14 +1234,18 @@ def mark_seen(uid, mid):
     return True
 
 
-def records(uid, limit=30):
+def records(uid, limit=30, fmt="single"):
     """내 전적. 화면에서 목록으로 보고 다시 붙을 수 있게 만든다.
 
     상대 id 와 **지금 다시 걸 수 있는지**를 같이 준다. 화면이 조건을
     다시 따지면(쿨다운·하루 상한·차단) 서버 판정과 어긋난다.
+
+    fmt: single = 1:1 전적 (2:2 판은 뺀다) · double = 2:2 랭크 판만 (시즌 7, pvp2). 2:2 는 랜덤 배틀만 있어서
+    '다시 붙기' 를 안 띄운다.
     """
-    rows = db.q("SELECT * FROM battle_record WHERE user_id=?"
-                " ORDER BY id DESC LIMIT ?", (uid, limit))
+    double = fmt == "double"
+    rows = db.q("SELECT * FROM battle_record WHERE user_id=? AND kind %s 'double'"
+                " ORDER BY id DESC LIMIT ?" % ("=" if double else "<>"), (uid, limit))
     s2 = _season2_opened()
     # 아직 다시 볼 수 있는 판 (1.12.1). 로그는 KEEP_DAYS 가 지나면 치워지는데(prune) 전적은 남아서,
     # 화면이 '다시 보기' 를 띄울지 날짜로 따지면 이 규칙과 어긋난다 - 로그가 있는지를 그대로 본다.
@@ -1250,7 +1259,9 @@ def records(uid, limit=30):
     out = []
     for r in rows:
         fid = r["foe_id"]
-        if fid is not None and fid not in why:
+        if double:
+            why[fid] = "2:2 랭크는 랜덤 배틀로만 붙습니다."
+        elif fid is not None and fid not in why:
             why[fid] = can_fight(uid, fid)
         # **시즌 2 판의 숨은 점수 변화는 싣지 않는다.** 1.4.1 전적 목록은 RP 변화가
         # 0 이고 RP 도 0 이면(바닥에서 진 판) delta 를 '점수 -N' 으로 적어서, 안

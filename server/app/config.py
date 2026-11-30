@@ -203,6 +203,9 @@ FEED_GAIN = _int("POKET_FEED_GAIN", 10)                     # 열매 먹이기 �
 # 숨바꼭질 (시즌 7, main._make_grass) - 낚시와 같이 부를 때마다 season.SEASON 과 견준다 (main._hide_open). 열리기 전에는
 # 앱이 hide=1 을 보내도 무시하고 풀숲은 바이트 단위로 지금과 같다. 로컬 시험은 POKET_HIDE_FROM=6 · POKET_HIDE_CHANCE=1.0.
 HIDE_FROM = _int("POKET_HIDE_FROM", 7)
+# 2:2 랭크 (시즌 7, pvp2.py) - 1:1 랭크와 따로 세는 더블 랭크. 부를 때마다 season.SEASON 과 견준다 (pvp2.is_open).
+# 로컬 시험은 POKET_DOUBLE_RANK_FROM=6.
+DOUBLE_RANK_FROM = _int("POKET_DOUBLE_RANK_FROM", 7)
 # 풀숲 차례마다 숨길 확률. 부지런히 잡는 사람의 풀숲은 약 400초마다 = 8시간 72번 x 0.042 ≈ 3번
 # (11/27 사용자: "하루 8시간에 3번 나오는 확률로"). 앱이 '지금 보여 줄 수 있다'(hide=1) 고 할 때만 굴린다.
 HIDE_CHANCE = _float("POKET_HIDE_CHANCE", 0.042)

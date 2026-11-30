@@ -640,6 +640,36 @@ CREATE TABLE IF NOT EXISTS rank_team (
     PRIMARY KEY (user_id, pos)
 );
 
+-- 2:2 랭크 (시즌 7, 2026-11-30 사용자 '1:1 / 2:2 랭크 별개 · 4마리를 직접'). 팀은 꼭 4마리 (앞 둘이 먼저 나간다).
+-- 정하지 않았으면 랭크 팀(없으면 바탕화면 파티)의 앞 4마리로 싸운다 (pvp2.team).
+CREATE TABLE IF NOT EXISTS rank2_team (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pos         INTEGER NOT NULL,
+    pokemon_id  INTEGER NOT NULL REFERENCES pokemon(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, pos)
+);
+
+-- 2:2 랭크 점수 - 1:1 의 rank_stat 과 **따로** 센다 (숨은 점수 · RP · 판수 · 연승 · 하루 판수 · 하루 첫 승).
+-- 상금의 하루 한도는 1:1 과 같이 쓴다 (rank_stat.earned). 친구 배틀 칸은 없다.
+CREATE TABLE IF NOT EXISTS rank2_stat (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    rating      INTEGER NOT NULL DEFAULT 1000,
+    games       INTEGER NOT NULL DEFAULT 0,
+    wins        INTEGER NOT NULL DEFAULT 0,
+    losses      INTEGER NOT NULL DEFAULT 0,
+    draws       INTEGER NOT NULL DEFAULT 0,
+    streak      INTEGER NOT NULL DEFAULT 0,
+    best        INTEGER NOT NULL DEFAULT 1000,
+    ranked      INTEGER NOT NULL DEFAULT 0,
+    fought_day  TEXT NOT NULL DEFAULT '',
+    fought      INTEGER NOT NULL DEFAULT 0,
+    rp          INTEGER NOT NULL DEFAULT 0,
+    peak_rp     INTEGER NOT NULL DEFAULT 0,
+    win_day     TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rank2_board ON rank2_stat(ranked, rp DESC);
+
 -- 독도 팀 (2.5.8, 게시판 #858 '랭크 팀과 독도 팀을 따로'). 랭크 팀과 같은 꼴 · 같은 규칙 (pvp.check_team).
 -- 없으면 독도에서도 랭크 팀(없으면 바탕화면 파티)으로 싸운다 (champion.team).
 CREATE TABLE IF NOT EXISTS champion_team (
