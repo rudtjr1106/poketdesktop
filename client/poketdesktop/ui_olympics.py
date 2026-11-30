@@ -55,15 +55,24 @@ def menu_row(app, pet):
     o = getattr(app, "olympics", None)
     if o is None or not hasattr(o, "card") or (getattr(pet, "id", 0) or 0) <= 0:
         return None          # (App 메서드를 빌려 쓰는 검사의 가짜 앱 - 올림픽 기능이 없다)
-    if not o.on():
+    if not o.on() or not tab_open():
         return None
     if (o.card or {}).get("phase") != "entry":
         return {"text": "포스크탑 올림픽...", "command": lambda: open_olympics(app)}
     return {"text": "올림픽에 출전...", "command": lambda: open_olympics(app, pet)}
 
 
+def tab_open():
+    """허브에 올림픽 탭이 있나. 12/1 에 탭을 뺐다 (ui_hub.TABS) - 없으면 트레이 · 오른쪽 클릭 줄도 안 띄운다
+    (눌러도 열 탭이 없다). 다음 올림픽 때 탭을 되살리면 줄도 같이 돌아온다."""
+    from . import ui_hub
+    return "olympics" in ui_hub.GROUP_OF
+
+
 def open_olympics(app, pet=None):
     """허브를 이벤트 탭(올림픽)으로 연다. pet 을 주면(오른쪽 클릭) 그 포켓몬으로 신청 창까지."""
+    if not tab_open():
+        return None
     pane = None
     try:
         pane = app._tab("olympics")                          # 허브를 열고 그 탭으로 (app._tab)

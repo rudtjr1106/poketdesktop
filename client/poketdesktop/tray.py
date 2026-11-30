@@ -84,6 +84,9 @@ def olympics_items(tray, app):
     o = getattr(app, "olympics", None)
     if o is None or not o.on():
         return []
+    from . import ui_olympics
+    if not ui_olympics.tab_open():
+        return []                    # 12/1 허브에서 올림픽 탭을 뺐다 - 눌러도 열 탭이 없다
     return [Item(lambda: o.label(), lambda: tray.call(app.open_olympics))]
 
 

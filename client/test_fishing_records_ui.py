@@ -350,7 +350,7 @@ def hub(root):
     row_ = next((t for t in ui_hub.TABS if t[0] == "fishing"), None)
     chk("탭 '낚시' 가 있다 (FishRecords, root 없이)", row_ is not None and row_[1] == "낚시"
         and row_[2] is F.FishRecords and row_[3] is False, row_)
-    chk("  '이벤트' 묶음, 올림픽 다음", ui_hub.GROUP_TABS["event"] == ["arche", "olympics", "fishing"]
+    chk("  '이벤트' 묶음 (12/1 아르케 · 올림픽을 뺀 뒤 낚시 하나)", ui_hub.GROUP_TABS["event"] == ["fishing"]
         and ui_hub.GROUP_OF["fishing"] == "event", ui_hub.GROUP_TABS["event"])
     chk("  마이페이지는 여전히 맨 끝", ui_hub.TABS[-1][0] == "my" and ui_hub.GROUPS[-1][0] == "my")
     api = BoardApi()

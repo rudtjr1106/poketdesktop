@@ -831,8 +831,11 @@ def window_part(root, ov, app):
     print("=== 이벤트 탭 ===")
     from poketdesktop import ui_hub
     groups = [g[0] for g in ui_hub.GROUPS]
-    chk("허브 묶음: 커뮤니티와 마이페이지 사이에 '이벤트' (올림픽 탭)", groups[-2:] == ["event", "my"]
-        and ui_hub.GROUP_OF.get("olympics") == "event" and any(t[0] == "olympics" for t in ui_hub.TABS), groups)
+    chk("허브 묶음: 커뮤니티와 마이페이지 사이에 '이벤트' - 올림픽 탭은 12/1 에 뺐다", groups[-2:] == ["event", "my"]
+        and "olympics" not in ui_hub.GROUP_OF and not any(t[0] == "olympics" for t in ui_hub.TABS)
+        and not UO.tab_open(), groups)
+    real_tab_open = UO.tab_open
+    UO.tab_open = lambda: True                     # 아래는 탭을 되살렸을 때의 화면 (다음 올림픽)
     app.api.state = state_sample()
     holder = tk.Toplevel(root)
     holder.geometry("900x640+40+40")
@@ -942,6 +945,12 @@ def window_part(root, ov, app):
     chk("오른쪽 클릭: '올림픽에 출전...'", row and row["text"] == "올림픽에 출전...", row)
     app.olympics.card = {"phase": "closed"}
     chk("기간 밖이면 줄이 없다", UO.menu_row(app, pet) is None)
+    UO.tab_open = real_tab_open
+    app.olympics.card = {"phase": "entry"}
+    chk("탭을 뺀 지금은 기간이어도 오른쪽 클릭 줄 · 열기가 없다 (12/1)",
+        UO.menu_row(app, pet) is None and UO.open_olympics(app) is None)
+    from poketdesktop import tray as TR
+    chk("트레이에도 올림픽 줄이 없다", TR.olympics_items(None, app) == [])
     app.olympics.card = None
     # 리본 글
     chk("관리 창 리본: 가장 귀한 것과 개수",
