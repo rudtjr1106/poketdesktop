@@ -43,7 +43,6 @@
 import os
 import tkinter as tk
 
-from . import platform_os as PLAT
 from . import ui_common as _U
 
 MIN_K, MAX_K = 0.8, 1.8
@@ -322,12 +321,8 @@ class Resizable(object):
     def zoom_open(self):
         """처음 뜰 크기와 자리 (ww, wh, x, y). 기억해 둔 크기가 있으면 그것, 없으면 기본 크기.
         화면(독·작업표시줄을 뺀 자리)보다 크게는 안 뜬다."""
-        root = self.root
-        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-        try:
-            x1, y1, x2, y2 = PLAT.work_area(sw, sh)
-        except Exception:                                   # noqa: BLE001
-            x1, y1, x2, y2 = 0, 0, sw, sh
+        # 설정 '창을 띄울 화면' 의 작업 영역 (게시판 #1060, 듀얼 모니터 - 고르지 않았으면 주 화면)
+        x1, y1, x2, y2 = _U.work_rect(self.root)
         w, h, h_min = self._zoom_base()
         size = remembered(self.app, self.ZOOM_KIND)
         forced = os.environ.get("POKET_BATTLE_ZOOM")        # 검사용: 기본 크기의 몇 배로 띄운다

@@ -382,6 +382,7 @@ class SettingsWindow(object):
             # 긴 설명은 상수 폭으로는 스크롤바 옆에서 끝이 잘린다 (_catch_row)
             U.wrap_to_width(lbl)
         self._area_row(box, s)
+        self._win_screen_row(box)
         self._catch_row(box, s)
         self._zoom_row(box, s)
         self._boss_row(box, s)
@@ -413,6 +414,38 @@ class SettingsWindow(object):
                                    height=30)
                 b.pack(side="left", padx=(0 if i == 0 else 8, 0))
                 self.screen_btns.append((name, rect, b))
+
+    WIN_SCREEN_NOTE = ("포스크탑 창(관리 · 설정 · 관장 · 배틀 등)이 뜰 모니터입니다. '포켓몬이 돌아다니는 화면' 이면 "
+                       "돌아다닐 영역을 다른 모니터로 옮길 때 창도 따라갑니다. 이미 떠 있는 창은 그대로 두고, 다음에 "
+                       "여는 창부터 그 화면에 뜹니다.")
+
+    def _win_screen_row(self, box):
+        """창을 띄울 화면 (게시판 #1060, 듀얼 모니터). 모니터가 한 대면 안 그린다 (고를 것이 없다)."""
+        get = getattr(self.app, "win_screen_choices", None)
+        self.win_screen = None
+        self.win_screen_options = list(get()) if get else []
+        if not self.win_screen_options:
+            return
+        tk.Label(box, text="창을 띄울 화면", bg=U.BG, fg=U.FG, font=U.FONT_S,
+                 anchor="w").pack(fill="x", pady=(4, 0))
+        self.win_screen = tk.StringVar(value=self.app.win_screen_now())
+        for value, label in self.win_screen_options:
+            tk.Radiobutton(
+                box, text=label, value=value, variable=self.win_screen,
+                bg=U.BG, fg=U.FG, selectcolor=U.INK, activebackground=U.BG,
+                activeforeground=U.FG, font=U.FONT_S, anchor="w",
+                highlightthickness=0, bd=0,
+                command=self._set_win_screen).pack(fill="x", padx=(22, 0))
+        note = tk.Label(box, text=self.WIN_SCREEN_NOTE, bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w",
+                        justify="left", wraplength=W - 60)
+        note.pack(fill="x", padx=(22, 0), pady=(0, 6))
+        U.wrap_to_width(note)
+
+    def _set_win_screen(self):
+        value = self.win_screen.get()
+        self.app.set_win_screen(value)
+        name = dict(self.win_screen_options).get(value, "주 화면")
+        U.set_status(self.status, "다음에 여는 창부터 %s에 뜹니다." % name, U.GOOD)
 
     def _area_text(self, s):
         rect = s.get("areaRect")
@@ -868,6 +901,8 @@ class SettingsWindow(object):
             fn()
             self.show_boss()
         self._paint_area()          # 직접 그린 영역도 기본값으로 빠졌다
+        if getattr(self, "win_screen", None) is not None:
+            self.win_screen.set("main")     # 창을 띄울 화면도 주 화면으로 (#1060)
         # 풀숲은 **무조건 다시 맞춘다.** 위에서 설정 값이 이미 기본값으로
         # 바뀌어 있어서, set_show_grass 로 가면 "안 바뀌었다" 며 그냥
         # 돌아온다. 그러면 껐던 사람은 되돌렸는데도 풀숲이 안 돋는다.

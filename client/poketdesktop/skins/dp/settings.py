@@ -203,6 +203,14 @@ class SettingsWindow(ST.SettingsWindow):
             btns.append(("%s 전체" % name, (lambda r, n: lambda: self._pick_screen(r, n))(rect, name)))
         self.rows.append({"kind": "buttons", "label": "돌아다닐 영역", "note": None, "buttons": btns,
                           "value": lambda: self._area_text(self.app.settings)})
+        # 창을 띄울 화면 (게시판 #1060, 듀얼 모니터) - 기본 창과 같은 값 (ST._win_screen_row). 모니터가 한 대면 없다
+        get = getattr(self.app, "win_screen_choices", None)
+        self.win_screen_options = list(get()) if get else []
+        self.win_screen = tk.StringVar(value=self.app.win_screen_now()) if self.win_screen_options else None
+        if self.win_screen_options:
+            self.rows.append({"kind": "choice", "label": "창을 띄울 화면", "note": self.WIN_SCREEN_NOTE,
+                              "choices": list(self.win_screen_options), "get": lambda: self.win_screen.get(),
+                              "put": lambda v: (self.win_screen.set(v), self._set_win_screen())})
         self.rows.append({"kind": "buttons", "label": "배틀 창 크기",
                           "note": "관장·레이드·실시간 배틀 창은 다른 창처럼 가장자리를 끌어서 크기를 바꿀 수 있습니다. 창을 "
                                   "키우면 장면과 글자가 함께 커지고, 줄이면 작아집니다. 바꾼 크기는 기억해서 다음 배틀도 그 "

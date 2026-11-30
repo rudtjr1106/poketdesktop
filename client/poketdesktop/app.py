@@ -257,6 +257,8 @@ class App(object):
         # 창 투명도 (게시판 #566): 테두리 있는 창이 뜰 때마다 설정의 '창 투명도' 를 입힌다.
         from . import win_alpha
         win_alpha.install(self.root, lambda: self.settings)
+        # 창을 띄울 화면 (게시판 #1060, 듀얼 모니터): ui_common.work_rect 가 창을 놓을 때마다 묻는다.
+        self.root._poket_win_work = self._win_work
         # 긴급 숨기기 (1.10.3): 떠 있는 것을 전부 치웠다 되돌린다. 단축키는 설정에서 고른
         # 사람에게만 등록한다 (기본은 꺼짐). 트레이 메뉴에는 늘 있다.
         from . import hotkey as HOTKEY
@@ -2903,6 +2905,48 @@ class App(object):
         except Exception as e:                              # noqa: BLE001
             config.log("화면 목록을 못 읽었습니다: %s" % e)
             return []
+
+    def win_screen_choices(self):
+        """'창을 띄울 화면' 에서 고를 것 [(값, 이름)] (게시판 #1060). 모니터가 한 대면 빈 목록 - 설정 줄도 없다."""
+        from . import win_screen
+        try:
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            return win_screen.choices(PLAT.screens(sw, sh), PLAT.screen_works(sw, sh))
+        except Exception as e:                              # noqa: BLE001
+            config.log("화면 목록을 못 읽었습니다: %s" % e)
+            return []
+
+    def win_screen_now(self):
+        """설정 '창을 띄울 화면' 을 지금 고를 것 가운데 하나로 (설정 화면이 칠할 값)."""
+        from . import win_screen
+        try:
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            return win_screen.current(self.settings.get("winScreen"), self.win_screen_choices(),
+                                      PLAT.screens(sw, sh), PLAT.screen_works(sw, sh))
+        except Exception:                                   # noqa: BLE001
+            return win_screen.MAIN
+
+    def set_win_screen(self, value):
+        """'창을 띄울 화면' 을 바꾼다. 떠 있는 창은 그대로 두고, 다음에 여는 창부터 그 화면에 뜬다."""
+        self.settings["winScreen"] = value or "main"
+        config.save_settings(self.settings)
+
+    def _win_work(self):
+        """창을 띄울 작업 영역 (root._poket_win_work - ui_common.work_rect 가 부른다). 주 화면이면 None.
+
+        창을 열 때마다 부른다 - 모니터를 빼거나 활동 영역을 옮긴 것을 그때그때 본다 (화면 목록을 읽는 값은 싸다)."""
+        want = self.settings.get("winScreen")
+        if not want or want == "main":
+            return None
+        from . import win_screen
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        area = None
+        if self.overlay is not None:
+            try:
+                area = self.overlay.area()
+            except Exception:                               # noqa: BLE001
+                area = None
+        return win_screen.pick(want, area, PLAT.screens(sw, sh), PLAT.screen_works(sw, sh))
 
     def set_area_screen(self, rect, name=""):
         """그 화면 전체를 활동 영역으로 (트레이·설정의 '왼쪽 화면 / 오른쪽 화면')."""

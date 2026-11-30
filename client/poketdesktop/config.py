@@ -136,6 +136,9 @@ DEFAULTS = {
     "areaMarginR": 24,
     "areaMarginB": 24,
     "areaMargin": 4,
+    # 창을 띄울 화면 (게시판 #1060, 듀얼 모니터 - win_screen.py): "main" 주 화면 · "pets" 포켓몬이 돌아다니는 화면 ·
+    # "x1,y1,x2,y2" 고른 화면. 관리 · 설정 · 관장 · 배틀 창이 그 화면 가운데에 뜬다. 모니터가 한 대면 설정 줄이 없다.
+    "winScreen": "main",
     # --- 동작 ---
     "syncSeconds": 90,       # 서버와 목록을 맞추는 주기(초)
     # 야생 배틀에서 잡기 좋게 싸울지 (desktop_battle 의 잡기 모드).

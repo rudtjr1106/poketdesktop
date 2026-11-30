@@ -244,9 +244,10 @@ class ForgetAsk(object):
         # **자리도 같이 잡는다.** 크기만 주면 창이 처음 자리(작은 높이로
         # 가운데 잡은 곳)에서 아래로만 늘어나서, 큰 창은 아래 단추가 화면
         # 밖(맥은 Dock 뒤)으로 나갔다.
-        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        self.win.geometry("%dx%d+%d+%d" % (W, h, max(0, (sw - W) // 2),
-                                           max(0, (sh - h) // 3)))
+        # 설정 '창을 띄울 화면' 의 가운데 (게시판 #1060, 듀얼 모니터 - 고르지 않았으면 주 화면)
+        x1, y1, x2, y2 = U.work_rect(self.win)
+        self.win.geometry("%dx%d+%d+%d" % (W, h, x1 + max(0, (x2 - x1 - W) // 2),
+                                           y1 + max(0, (y2 - y1 - h) // 3)))
         # **update_idletasks 로는 모자란다.** 창 크기는 창 관리자가
         # 나중에 알려 준다(ConfigureNotify). idle 만 돌리면 그 소식을
         # 못 받아서, 바로 재면 옛 크기가 나온다.
