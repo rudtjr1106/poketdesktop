@@ -23,10 +23,10 @@ import datetime
 
 from . import db
 
-SEASON = 6
+SEASON = 7
 # 화면에 적는 날짜. 시즌은 운영자가 migrations 로 닫는다 - 이 날짜가 지났다고
 # 저절로 닫히지 않는다. 시즌 2 는 9/15~10/1, 시즌 3 은 10/2~10/16, 시즌 4 는 10/17~10/31, 시즌 5 는 11/1~11/15,
-# 시즌 6 은 11/16 부터 같은 2주다 (티어 경계 150/350/600 이 2주에 맞춰져 있다).
+# 시즌 6 은 11/16~11/30, 시즌 7 은 12/1 부터 같은 2주다 (티어 경계 150/350/600 이 2주에 맞춰져 있다).
 #
 # 시즌 4 에서 바뀐 것: Z기술 (common/zmoves), 점수가 가까운 사람부터 붙는
 # 매칭 (pvp.RP_BANDS), 길드전 (guild_war - 시즌이 시작한 순간부터 센다), 악당 출현 (boss).
@@ -35,9 +35,13 @@ SEASON = 6
 #
 # 시즌 6 (2.5.0, 2026-11-16): 길드전 1:1 맞대결 · 보상은 길드 코인만 · 코인 상점 '길드 전용' (guild_war.MATCH_FROM ·
 # guild.EXCLUSIVE_FROM) · 아르케의 여섯 봉인 이벤트 · 테라스탈 (common/tera, 관장 8곳 = 테라오브). 랭크 규칙은
-# 시즌 5 그대로 (rules_v5) - 랭크 AI 가 테라스탈도 알아서 쓴다.
-SEASON_STARTS = "2026-11-16"
-SEASON_ENDS = "2026-11-30"   # 11/16 사용자: 시즌 6 은 11/30 까지 (12/1 0시에 닫는다 - 다른 시즌보다 하루 길다)
+# 시즌 5 그대로 (rules_v5) - 랭크 AI 가 테라스탈도 알아서 쓴다. 시즌 6 은 11/30 까지였다 (11/16 사용자 - 12/1 0시에 닫았다).
+#
+# 시즌 7 (2026-12-01): 2:2 랭크 (pvp2 - 1:1 과 따로 세는 장부 rank2_stat, config.DOUBLE_RANK_FROM) · 독도 더블배틀 ·
+# 새 기술 연출 · 낚시 (fishing, config.FISH_FROM) · 열매 텃밭 (garden, config.GARDEN_FROM) · 숨바꼭질 (config.HIDE_FROM) ·
+# 공략 게시판. 랭크 규칙은 시즌 6 그대로 (rules_v5). 보상표도 같은 틀 (S7_*). 2:2 랭크는 시즌 끝 보상이 아직 없다.
+SEASON_STARTS = "2026-12-01"
+SEASON_ENDS = "2026-12-15"   # 시즌 4~6 과 같은 2주로 잡았다 (사용자 확인 전)
 
 
 def rules_v5():
@@ -162,6 +166,12 @@ TITLES = {
     "s6_master": "시즌 6 마스터볼",
     "s6_hyper": "시즌 6 하이퍼볼",
     "s6_super": "시즌 6 슈퍼볼",
+    # 시즌 7. 1:1 랭크 칭호만 - 2:2 랭크(pvp2)는 시즌 끝 보상이 아직 없다.
+    "s7_champion": "시즌 7 챔피언",
+    "s7_elite": "시즌 7 사천왕",
+    "s7_master": "시즌 7 마스터볼",
+    "s7_hyper": "시즌 7 하이퍼볼",
+    "s7_super": "시즌 7 슈퍼볼",
 }
 # 이름 둘레의 색. 랭킹·친구·투기장에서 남에게 보인다.
 FRAMES = {
@@ -242,7 +252,8 @@ S5_REWARDS = [
 ]
 S5_ITEMS = dict(S4_ITEMS)
 S5_PERKS = dict(S4_PERKS)
-# 시즌 6 이 끝날 때 줄 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다.
+# 시즌 6 이 끝날 때 준 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다. 실제로 나간 숫자는 migrations 에 있다
+# (_season7_open, 여기는 보여 주기용이다).
 S6_REWARDS = [
     ("champion", "s6_champion", "gold", 1, "legendary"),
     ("elite", "s6_elite", "silver", 1, "mythical"),
@@ -252,6 +263,16 @@ S6_REWARDS = [
 ]
 S6_ITEMS = dict(S5_ITEMS)
 S6_PERKS = dict(S5_PERKS)
+# 시즌 7 이 끝날 때 줄 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다 (1:1 랭크만 - 2:2 랭크는 보상 없음).
+S7_REWARDS = [
+    ("champion", "s7_champion", "gold", 1, "legendary"),
+    ("elite", "s7_elite", "silver", 1, "mythical"),
+    ("master", "s7_master", "master", 1, None),
+    ("hyper", "s7_hyper", None, 0, None),
+    ("super", "s7_super", None, 0, None),
+]
+S7_ITEMS = dict(S6_ITEMS)
+S7_PERKS = dict(S6_PERKS)
 
 
 def _now_iso():
@@ -489,16 +510,16 @@ def rules_public():
                      "frameColor": FRAMES[frame][1] if frame else None,
                      "shiny": n, "egg": EGG_KR.get(egg),
                      # 도구와 도구가 아닌 보상 (시즌 4 부터). 옛 클라이언트는 모르는 칸이라 안 그린다.
-                     "items": _reward_items(t), "perks": list(S6_PERKS.get(t, ()))}
-                    for t, title, frame, n, egg in S6_REWARDS],
+                     "items": _reward_items(t), "perks": list(S7_PERKS.get(t, ()))}
+                    for t, title, frame, n, egg in S7_REWARDS],
     }
 
 
 def _reward_items(tier):
-    """그 자리에 더 주는 도구 [{id, kr, count}] (지금 시즌의 표 - S6_ITEMS)."""
+    """그 자리에 더 주는 도구 [{id, kr, count}] (지금 시즌의 표 - S7_ITEMS)."""
     from . import items                 # 늦게 부른다 - items 가 선물을 줄 때 season 을 부른다
     out = []
-    for item_id, n in S6_ITEMS.get(tier, ()):
+    for item_id, n in S7_ITEMS.get(tier, ()):
         it = items.get(item_id) or {}
         out.append({"id": item_id, "kr": it.get("kr") or item_id, "count": int(n)})
     return out

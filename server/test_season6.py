@@ -10,7 +10,7 @@
      뽑기권도 (1등 타입 확정 · 2~5등 랜덤, season.S5_ITEMS).
   3. 그다음에 RP 를 0, 숨은 점수를 1000 쪽으로 절반만 남긴다. 친구 전적은 그대로.
   4. 두 번 돌려도 선물을 또 넣지 않는다.
-  5. 시즌 6 의 날짜 · 규칙표 · 칭호 목록이 시즌 6 것으로 나온다. 랭크 규칙은 시즌 5 그대로(rules_v5), 길드전은 1:1.
+  5. 시즌 6 칭호가 있다 (지금 시즌의 규칙표는 test_season7.py).
 """
 import os
 import sys
@@ -57,32 +57,17 @@ def main():
     db.init()
 
     print("=== 시즌 6 ===")
-    chk("시즌 6 은 11/16 ~ 11/30 (11/16 사용자)", (season.SEASON, season.SEASON_STARTS, season.SEASON_ENDS)
-        == (6, "2026-11-16", "2026-11-30"))
-    chk("랭크 규칙은 시즌 5 그대로 (양쪽 길드전 AI · 같은 도구 한 마리 · 점수 폭)", season.rules_v5()
-        and season.rp_bounds() == (20, 3, 15, 3))
-    chk("길드전은 1:1 맞대결 · 코인 상점 길드 전용이 켜진다", GW.match_mode() is True)
-    chk("티어 경계는 그대로", [(k, rp) for k, _n, rp in season.TIERS] == migrations.S5_TIER_RP, season.TIERS)
-    rules = season.rules_public()
-    chk("규칙표가 시즌 6 것", rules["season"] == 6 and rules["endsAt"] == "2026-11-30"
-        and [r["title"] for r in rules["rewards"]]
-        == ["시즌 6 챔피언", "시즌 6 사천왕", "시즌 6 마스터볼", "시즌 6 하이퍼볼", "시즌 6 슈퍼볼"],
-        [r["title"] for r in rules["rewards"]])
-    chk("보상의 틀은 그대로 (챔피언 전설의 알 + 타입 확정 뽑기권 + 관장 등록, 사천왕 환상의 알 + 랜덤 뽑기권)",
-        rules["rewards"][0]["egg"] == "전설의 포켓몬 알" and rules["rewards"][1]["egg"] == "환상의 포켓몬 알"
-        and [x["id"] for x in rules["rewards"][0]["items"]] == ["RANKTICKETTMTYPE"]
-        and [x["id"] for x in rules["rewards"][1]["items"]] == ["RANKTICKETTM"]
-        and rules["rewards"][0]["perks"] == ["관장 등록"] and rules["rewards"][2]["egg"] is None, rules["rewards"][:2])
-    chk("시즌 6 칭호가 정해져 있다 (길드전 칭호는 없다 - 1:1)",
+    # 지금 시즌의 날짜 · 규칙표 · 칭호 목록은 test_season7.py 가 본다 (시즌 7, 2026-12-01). 여기는 시즌 6 을 연 손질만.
+    chk("길드전은 시즌 6 부터 1:1 맞대결 · 코인 상점 길드 전용", GW.match_mode(6) is True and GW.match_mode(5) is False)
+    chk("시즌 6 칭호가 있다 (길드전 칭호는 없다 - 1:1)",
         all(k in season.TITLES for k in ("s6_champion", "s6_elite", "s6_master", "s6_hyper", "s6_super"))
         and "s6_guildwar" not in season.TITLES)
-    seasonal = [o for o in migrations.ONCE if "season" in o[0]]
-    chk("시즌 손질 가운데 맨 끝이 시즌 6 열기",
-        seasonal[-1] == ("0370-season6-open", migrations._season6_open), seasonal[-1][0])
+    chk("시즌 6 열기 손질이 있다", ("0370-season6-open", migrations._season6_open) in migrations.ONCE)
+    chk("티어 경계는 시즌 5 와 같다", migrations.S5_TIER_RP == migrations.S4_TIER_RP
+        and [(k, rp) for k, _n, rp in season.TIERS] == migrations.S5_TIER_RP, season.TIERS)
     howto = dict((t, (g, can)) for t, g, _how, can in achievements._season_titles())
-    chk("칭호 목록: 시즌 6 은 지금 얻을 수 있고 시즌 5 (길드전 칭호 포함)는 지난 시즌",
-        howto["s6_champion"][1] and not howto["s5_champion"][1] and not howto["s5_guildwar"][1],
-        dict((k, howto[k]) for k in ("s6_champion", "s5_champion", "s5_guildwar")))
+    chk("칭호 목록: 시즌 5 (길드전 칭호 포함)는 지난 시즌", not howto["s5_champion"][1]
+        and not howto["s5_guildwar"][1], dict((k, howto[k]) for k in ("s5_champion", "s5_guildwar")))
 
     print("\n=== 시즌 5 -> 6 전환 ===")
     # 시즌 5 가 끝난 상태: 마스터볼 여섯(자리는 다섯), 하이퍼·슈퍼·몬스터, 배치 못 마친 사람.
