@@ -741,12 +741,28 @@ def style_window(win, title, w=None, h=None):
     return win
 
 
-def _work_area(win):
+def work_rect(win):
+    """창을 놓을 작업 영역 (x1, y1, x2, y2) - 작업표시줄 · 독을 뺀 자리.
+
+    설정 '창을 띄울 화면' (게시판 #1060, 듀얼 모니터) 을 따른다: 앱이 root._poket_win_work 에 둔 함수
+    (app.App._win_work → win_screen.pick) 가 고른 화면의 작업 영역을 주면 그것, None 이면 주 화면의 것.
+    함수가 없으면(검사 · 앱이 아직 안 켜짐) 늘 주 화면 - 예전과 같다.
+    """
+    try:
+        fn = getattr(win._root(), "_poket_win_work", None)
+        got = fn() if fn is not None else None
+        if got:
+            return tuple(int(v) for v in got)
+    except Exception:                                       # noqa: BLE001
+        pass
     sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
     try:
         return PLAT.work_area(sw, sh)
     except Exception:                                       # noqa: BLE001
         return 0, 0, sw, sh
+
+
+_work_area = work_rect
 
 
 def work_size(win):

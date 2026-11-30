@@ -369,11 +369,12 @@ class NewVersionAsk(object):
         try:
             self.win.update_idletasks()
             h = max(ASK_H, self.win.winfo_reqheight())
-            sh = self.win.winfo_screenheight()
-            h = min(h, max(320, sh - 120))
-            sw = self.win.winfo_screenwidth()
+            # 설정 '창을 띄울 화면' 의 가운데 (게시판 #1060, 듀얼 모니터 - 고르지 않았으면 주 화면)
+            x1, y1, x2, y2 = U.work_rect(self.win)
+            sh = y2 - y1                    # 작업 영역 높이 - 작업표시줄을 이미 뺐다 (예전에는 화면 높이 - 120)
+            h = min(h, max(320, sh - 80))
             self.win.geometry("%dx%d+%d+%d" % (
-                ASK_W, h, (sw - ASK_W) // 2, max(0, (sh - h) // 3)))
+                ASK_W, h, x1 + max(0, (x2 - x1 - ASK_W) // 2), y1 + max(0, (sh - h) // 3)))
         except Exception:                                   # noqa: BLE001
             pass
 

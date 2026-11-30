@@ -473,6 +473,10 @@ jobs:
       - name: 듀얼 모니터 이펙트 레이어 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/test_dual_monitor.py
+      # 창을 띄울 화면 (#1060): 관리 · 설정 · 관장 · 배틀 창을 고른 모니터 가운데에 (기본은 주 화면 - 예전 그대로)
+      - name: 창을 띄울 화면 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/test_win_screen.py
       # 멈춤 감지 (1.13.3): 앱이 멈추면 강제 종료를 묻는다 (맥은 Dock 에 안 떠서 '강제 종료' 창에 안 나온다)
       - name: 멈춤 감지 (진짜로 멈춘 프로세스)
         if: matrix.shard == 2
@@ -791,6 +795,9 @@ jobs:
       # 듀얼 모니터 (#268): 주 화면 왼쪽 모니터에서도 체력바 · 이름표가 보인다, 실시간 배틀 무대는 그 모니터 안
       - name: 듀얼 모니터 이펙트 레이어 (진짜 Tk)
         run: python client/test_dual_monitor.py
+      # 창을 띄울 화면 (#1060): 관리 · 설정 · 관장 · 배틀 창을 고른 모니터 가운데에 (기본은 주 화면 - 예전 그대로)
+      - name: 창을 띄울 화면 (진짜 Tk)
+        run: python client/test_win_screen.py
       # 멈춤 감지 (1.13.3): 앱이 멈추면 강제 종료를 묻는다 (맥은 Dock 에 안 떠서 '강제 종료' 창에 안 나온다)
       - name: 멈춤 감지 (진짜로 멈춘 프로세스)
         run: python client/test_watchdog.py
