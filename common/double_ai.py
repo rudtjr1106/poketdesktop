@@ -5,8 +5,13 @@
 그것을 재생한다. 판정은 더블 엔진(double_battle.DoubleBattle) 그대로이고, 여기서 정하는 것은 '무엇을 고르느냐' 뿐이다.
 
 **같은 팀 · 같은 시드면 같은 로그**다 (한 글자도 안 다르다). 난수는 판의 rng 와 AI 의 rng (둘 다 시드에서 나온다)만
-쓴다 - 시간 · 전역 random 을 안 쓴다. 셈이 싸서(수읽기 없이 어림만 한다) 시간 상한(party_battle 의 WAR_MATCH_BUDGET)도
-없다. 시간에 따라 수가 바뀌지 않으니 기계가 느려도 같은 판이 나온다.
+쓴다 - 전역 random 을 안 쓴다. 시간은 셈의 비상 상한에만 본다 (아래 '수읽기').
+
+수는 두 층으로 고른다. 싱글 랭크 · 길드전 AI (trainer_battle._war_search) 와 같은 틀이다:
+
+    어림 셈 (_ranked)   셈 없이 어림만 - 짝마다 값을 매긴다 (아래 '고르는 법'). 사본 안에서 양쪽이 두는 수이기도 하다.
+    수읽기 (_search)    어림 셈의 위 몇 짝을 상대가 할 법한 수와 함께 **판의 사본에서 굴려 보고**, 끝난 형세를
+                        poke-engine (github.com/pmariglia/poke-engine, MIT) 의 평가 식으로 잰다 (아래 '수읽기').
 
 ## 고르는 법 (셈 없이 어림만)
 
@@ -40,12 +45,12 @@
   · choose() 가 내놓는 것은 엔진이 받는 것이다 - 엔진의 검사(_check_picks)에 미리 넣어 보고, 거절되거나 셈이 터지면
     엔진의 대신 고르기(auto_choice)로 둔다 (서버가 500 을 내지 않는다). 검사(test_double_ai)는 STRICT 로 터뜨린다.
   · 셈 중에 엔진에 둘을 앉혔다 놓는다 (_seat). 돌아가기 전에 늘 기본 짝으로 되돌린다 (view · auto_choice 와 같다).
-  · 잰 값 (2026-11-30, 이 맥): 챔피언급 4:4 Lv.50 100판 한 판 중앙값 0.020초 · p95 0.030초 · 최대 0.045초
-    (tools/double_ai_bench.py - 싱글 랭크는 0.8초). 엔진의 대신 고르기(auto_choice)와 같은 팀으로 쪽을 바꿔 붙여
-    승률 67% (test_double_ai 의 200판) · 60% (관장 팀 300판). 무게(아래 상수)는 여럿 바꿔 봐도 1~2%p 안에서
-    흔들려 손대지 않았다 - 판정을 가르는 것은 쓰러뜨릴 확률 셈(_p_ko)과 교체 차례의 고르기다.
+  · 잰 값은 '수읽기' 절 끝에 (tools/double_ai_bench.py · tools/double_ai_eval.py).
 """
+import itertools
+import json
 import random
+import time
 
 from . import abilities as A
 from . import battle as B
@@ -61,7 +66,8 @@ from . import zmoves as ZM
 MAX_TURNS = 60
 
 STRICT = False          # 검사에서만 켠다: AI 안의 오류를 삼키지 않고 터뜨린다
-STATS = {"choices": 0, "fallback": 0, "error": 0}     # 대신 고르기로 둔 횟수 (검사 · 벤치가 본다)
+STATS = {"choices": 0, "fallback": 0, "error": 0,   # 대신 고르기로 둔 횟수 (검사 · 벤치가 본다)
+         "searched": 0, "plain": 0, "cut": 0, "sims": 0, "sim_error": 0, "search_error": 0}   # 수읽기 (SEARCH)
 
 # ---- 데미지 난수 (battle._EstRng 가 넣는 값 0.977 을 1 로 본 폭) ----
 EST_ROLL = 0.85 + 0.15 * 0.8444218515250481
@@ -742,38 +748,59 @@ def _joint(ctx, o1, o2):
     return v
 
 
-def _turn_picks(db, who, rng):
+def _ranked(db, who, rng, k=1, meta=None):
+    """어림 셈의 짝을 값 순서로 k 개: [(값, [pick ...]) ...]. 첫째가 어림 셈의 수 (_turn_picks).
+
+    짝마다 rng 를 한 번씩 굴려 JITTER 를 얹는 차례 · 같은 값이면 앞의 짝 - 예전 _turn_picks 와 똑같이 고른다
+    (SEARCH 를 끄면 한 글자도 안 다른 판이 나온다)."""
     ctx = _Ctx(db, who)
     if not ctx.mine or not ctx.foes:
-        return None
+        return []
     _read(ctx)
     # 짝이 대신 때려 줄 수 있나 (방어의 값) - 공격 몫만 먼저 본다
     for u in ctx.mine:
         best = 0.0
-        for k in ctx.moves[u]:
-            if MC.attacks(ctx.bt.move_of(k)):
+        for key in ctx.moves[u]:
+            if MC.attacks(ctx.bt.move_of(key)):
                 for t in ctx.foes:
-                    best = max(best, _frac(MEAN * ctx.dmg.get((u, t, k), 0.0), ctx.mon[t]))
+                    best = max(best, _frac(MEAN * ctx.dmg.get((u, t, key), 0.0), ctx.mon[t]))
         ctx.best_att[u] = best
     opts = [_options(ctx, u) for u in ctx.mine]
-    best, best_v = None, None
+    rows = []
     if len(opts) == 1:
         for o in opts[0]:
-            v = _joint(ctx, o, None) + rng.random() * JITTER
-            if best_v is None or v > best_v:
-                best, best_v = (o,), v
+            rows.append((_joint(ctx, o, None) + rng.random() * JITTER, (o,)))
     else:
         for o1 in opts[0]:
             for o2 in opts[1]:
                 v = _joint(ctx, o1, o2)
                 if v is None:
                     continue
-                v += rng.random() * JITTER
-                if best_v is None or v > best_v:
-                    best, best_v = (o1, o2), v
-    picks = [o.pick() for o in best]
-    _gimmicks(ctx, best, picks)
+                rows.append((v + rng.random() * JITTER, (o1, o2)))
+    if not rows:
+        return []
+    order = sorted(range(len(rows)), key=lambda i: -rows[i][0])      # 같은 값이면 앞의 짝 (안정 정렬)
+    if meta is not None:
+        meta["ctx"] = ctx
+        meta["rows"] = [rows[i] for i in order]                     # 수읽기가 후보를 더 찾을 때 (_search)
+    out = []
+    for i in order[:max(1, k)]:
+        v, combo = rows[i]
+        out.append((v, _combo_picks(ctx, combo)))
+        if meta is not None:
+            meta.setdefault("combos", []).append(combo)
+    return out
+
+
+def _combo_picks(ctx, combo):
+    picks = [o.pick() for o in combo]
+    _gimmicks(ctx, combo, picks)
     return picks
+
+
+def _turn_picks(db, who, rng):
+    got = _ranked(db, who, rng, 1)
+    return got[0][1] if got else None
 
 
 def _gimmicks(ctx, chosen, picks):
@@ -830,11 +857,412 @@ def _switch_picks(db, who):
     return out
 
 
+# ---------------------------------------------------------------- 형세 평가 (poke-engine 식)
+# github.com/pmariglia/poke-engine (MIT) 의 src/genx/evaluate.rs 를 더블로 옮긴 것. 싱글 랭크 · 길드전의 _eval_pe
+# (common/trainer_battle.py, WAR_PE_EVAL) 와 같은 값 · 같은 단위다 (그 값 / 100 = 체력 100% 한 마리가 1.0). 테라스탈 항목은
+# 거기처럼 뺐다.
+#   팀 전체      살아 있는 포켓몬마다 max(0, 체력 비율 + 상태이상 + 도구) + 살아 있음 + 깔린 것
+#   나와 있는 것  대타출동 · 씨뿌리기 · 혼란 · 랭크 - **두 자리 다** (싱글은 한 마리)
+#   편           벽 · 순풍 · 신비의부적 · 치유소원 (남은 턴마다)
+# 더블에서 하나만 더한다: 트릭룸 (남은 턴마다 PE_TR, 나와 있는 둘의 스피드 합이 느린 편에). 순풍은 원래 식에 있는데
+# 트릭룸은 없다 - 1:1 에서는 드물지만 더블에서는 판을 가르는 수이고, 굴려 보는 턴(SEARCH_DEPTH)이 짧아 5턴짜리 값을
+# 사본이 다 못 본다. 크기는 순풍과 같게 뒀다.
+PE_ALIVE = 0.30
+PE_ITEM = 0.10
+PE_SUB, PE_SEED, PE_CONFUSED = 0.75, -0.30, -0.20
+PE_BOOST_W = {"atk": 0.30, "def": 0.15, "spa": 0.30, "spd": 0.15, "spe": 0.30}
+PE_BOOST_MULT = {6: 3.3, 5: 3.15, 4: 3.0, 3: 2.5, 2: 2.0, 1: 1.0, 0: 0.0,
+                 -1: -1.0, -2: -2.0, -3: -2.5, -4: -3.0, -5: -3.15, -6: -3.3}
+PE_SIDE = {"reflect": 0.20, "lightscreen": 0.20, "auroraveil": 0.40, "safeguard": 0.05, "tailwind": 0.07,
+           "healingwish": 0.30, "lunardance": 0.30}
+PE_TR = 0.07
+PE_WIN = 100.0          # 끝난 판: 이겼다 +100 · 졌다 -100 · 무승부 0
+
+
+def _pe_n(v):
+    """장 상태의 값 -> 수 (남은 턴 · 겹 수. 참/거짓이나 dict 면 0/1)."""
+    if isinstance(v, bool):
+        return 1.0 if v else 0.0
+    if isinstance(v, (int, float)):
+        return float(v)
+    return 1.0 if v else 0.0
+
+
+def _pe_status(dex, f):
+    s = f.status
+    if s == "burn":
+        if A.has(f, "GUTS", "MARVELSCALE", "QUICKFEET"):
+            return 0.50
+        phys = sum(1 for k in f.moves if MC.attacks(dex.move(k) or {}) and (dex.move(k) or {}).get("cat") == "physical")
+        v = -0.25 * phys
+        return v / 2 if f.stat("spa", stages=False) > f.stat("atk", stages=False) else v
+    if s == "freeze":
+        return -0.40
+    if s in ("sleep", "paralysis"):
+        return -0.25
+    if s == "poison":
+        if A.has(f, "POISONHEAL"):
+            return 0.15
+        if A.has(f, "GUTS", "MARVELSCALE", "QUICKFEET", "TOXICBOOST", "MAGICGUARD"):
+            return 0.10
+        return -0.30 if f.cond.get("toxic") else -0.10
+    return 0.0
+
+
+def _pe_hazards(f, sd):
+    """깔린 것이 이 포켓몬에게 매기는 값 - 겹 수에 비례, 상성은 안 본다 (poke-engine 그대로)."""
+    if H.no_hazards(f):
+        return 0.0
+    v = 0.0
+    ground = SM.grounded(f)
+    if not A.has(f, "MAGICGUARD"):
+        v -= 0.10 * _pe_n(sd.get("stealthrock"))
+        if ground:
+            v -= 0.07 * (_pe_n(sd.get("spikes")) + _pe_n(sd.get("toxicspikes")))
+    if ground:
+        v -= 0.25 * _pe_n(sd.get("stickyweb"))
+    return v
+
+
+def _pe_side(db, w):
+    p = db.side(w)
+    sd = db.field.side(D.SIDE[w])
+    actives = [db.mon(w, pos) for pos in (0, 1)]
+    v = 0.0
+    for f in p.team:
+        if not f.alive():
+            continue
+        x = f.hp / float(f.maxhp or 1) + _pe_status(db.dex, f) + (PE_ITEM if f._held else 0.0)
+        v += max(0.0, x) + PE_ALIVE + _pe_hazards(f, sd)
+        if any(f is a for a in actives):
+            if f.cond.get("sub"):
+                v += PE_SUB
+            if f.seeded:
+                v += PE_SEED
+            if f.cond.get("confused"):
+                v += PE_CONFUSED
+            v += sum(wt * PE_BOOST_MULT[max(-6, min(6, int(f.stages.get(k, 0))))] for k, wt in PE_BOOST_W.items())
+    return v + sum(wt * _pe_n(sd.get(k)) for k, wt in PE_SIDE.items())
+
+
+def _pe_speed(db, w):
+    return sum(db._speed("%s%d" % (w, pos)) for pos in (0, 1) if db._live("%s%d" % (w, pos)))
+
+
+def _eval_pe(db, who):
+    """판을 who 쪽에서 본 값 (poke-engine 식 + 트릭룸). 클수록 who 에게 좋다."""
+    o = db.other(who)
+    if db.over:
+        return 0.0 if db.result == "draw" else (PE_WIN if db.result == who else -PE_WIN)
+    v = _pe_side(db, who) - _pe_side(db, o)
+    tr = _pe_n(db.field.rooms.get("trickroom"))
+    if tr:
+        mine, theirs = _pe_speed(db, who), _pe_speed(db, o)
+        if mine != theirs:
+            v += PE_TR * tr * (1.0 if mine < theirs else -1.0)
+    return v
+
+
+# ---------------------------------------------------------------- 수읽기 (사본에서 굴려 본다)
+# 싱글 랭크 · 길드전 AI (trainer_battle._war_search · _war_pick, party_battle 의 WAR_MATCH_BUDGET) 와 같은 틀을 더블로:
+#   내 후보   어림 셈(_ranked)의 짝 가운데 위의 SEARCH_K 개 (첫째가 어림 셈의 수). 후보가 다 '확실한 KO' 를 놓치면
+#            그것을 쓰러뜨리는 다음 짝 하나를 더한다.
+#   상대의 수 상대 쪽 어림 셈의 첫째 (무게 0.65) 와 엔진의 auto_choice - 가장 센 기술을 가장 아픈 상대에게 (0.35).
+#            싱글의 WAR_REPLY ('가장 아픈 기술' · 둘째 · 교체) 와 같은 생각 - 사람이 할 법한 수 몇 개.
+#   굴리기   후보 x 상대의 수 x 시드(SEARCH_SEEDS)마다 판을 떠서(dump -> json -> load) 그 턴을 돌리고, 양쪽 다 어림
+#            셈으로 SEARCH_DEPTH 턴 더 둔 뒤(교체 차례도 어림 셈) _eval_pe 로 잰다. 시드는 후보끼리 같다 (같은 운으로 견준다).
+#   점수     (1 - RISK) x 평균 + RISK x 최악 + (어림 셈의 수면 PRIOR) - 체감 감점 (_feel_pen: 효과 없는 공격 · 헛수 ·
+#            아군을 크게 때리는데 아무도 못 쓰러뜨리는 광역기 · 확실한 KO 를 놓침 - 싱글의 WAR_NOEFFECT_PEN ·
+#            WAR_WASTE_PEN · _secure_ko 와 같은 크기 0.3). 가장 높은 후보.
+#   교체 차례 남은 포켓몬을 놓는 경우마다 같은 식으로 굴린다 (SEARCH_SWITCH - 싱글의 _war_pick).
+# 판마다 사본 수(MATCH_SIMS)와 셈 시간(MATCH_BUDGET) 상한이 있다 - 쪽마다 절반. 다 쓰면 남은 수는 어림 셈 그대로 둔다.
+# 한 수의 시간 상한(TURN_CAP)을 넘으면 그때까지 본 후보 중에서 고른다 (어림 셈의 수는 늘 먼저 본다). 셈 안에서 무엇이
+# 터져도 그 수는 어림 셈이다. 끄면(SEARCH = False) 예전 AI (어림 셈) 와 한 글자도 안 다른 판이 나온다.
+# 사본 수로 세는 상한은 기계와 상관없이 같은 판을 낸다. **시간 상한에 걸리면 그 수부터 기계마다 달라질 수 있다** -
+# 싱글 랭크와 같은 사정이고, 로그를 저장해 재생하므로 괜찮다 (이 맥에서는 안 걸린다 - 아래 잰 값).
+#
+# 잰 값 (2026-11-30, 이 맥 - tools/double_ai_eval.py · tools/double_ai_bench.py, 팀은 쪽을 바꿔 두 번씩):
+#   수읽기 대 어림 셈     관장 팀 800판 55.2% (95% 구간 53.2~57.3) · 검사 팀 400판 58.5% (54.9~62.1)
+#   멍청해 보이는 수      판 100개당 21.6 대 36.0 (관장) · 23.0 대 36.5 (검사) - 아군을 때리는 광역기 · 확실한 KO 놓침 ...
+#   auto_choice 상대      수읽기 68.0% · 60.9% / 어림 셈 65.2% · 60.5% (검사 · 관장 팀 400판씩 - 차이는 오차 안)
+#   한 판 시간 (양쪽 셈)  관장 팀 중앙값 0.72초 · p95 1.09 · 최대 1.72 / 검사 팀 0.91 · 1.45 · 2.90 (어림 셈만은 0.02초)
+#                         3배 느린 기계인 셈(--slow 3): 2.10 · 3.15 · 4.20 / 2.76 · 4.15 · 4.59 (셈 상한에 몇 번 걸린다)
+#   더 본 것 (관장 팀 400판): 굴리는 턴 0 · 1 · 2 = 51.7 · 53.9 · 56.4%, 후보 3 -> 5 -> 8 은 오르지만 시간이 늘어 5 ·
+#   시드 1 로 (시드 2 는 +1%p 에 시간 두 배). 체감 감점을 끄면 승률은 같고(오차 안) 멍청한 수만 20.0 -> 27.0 으로 는다.
+SEARCH = True
+SEARCH_K = 5            # 내 후보 짝 수
+SEARCH_R = 2            # 상대의 수 (짝) 수
+SEARCH_REPLY = (0.65, 0.35)
+SEARCH_GREEDY = True    # 상대의 둘째 수를 auto_choice (가장 센 기술) 로
+SEARCH_SEEDS = 1
+SEARCH_DEPTH = 2        # 그 턴 뒤 양쪽 다 어림 셈으로 더 두는 턴
+SEARCH_RISK = 0.35      # 싱글의 WAR2_RISK
+SEARCH_PRIOR = 0.3      # 싱글의 WAR2_PRIOR - 셈이 이만큼 넘게 나아야 어림 셈의 수를 뒤집는다
+SEARCH_GAP = 9.0        # 어림 셈의 첫째가 둘째보다 이만큼 넘게 높으면 굴리지 않는다 (끄려면 크게)
+MATCH_SIMS = 700        # 판 하나에 굴리는 사본 수 상한 (양쪽 합 - 쪽마다 절반)
+MATCH_BUDGET = 4.0      # 판 하나에 셈에 쓰는 시간 상한 (초, 양쪽 합 - 쪽마다 절반)
+TURN_CAP = 0.35         # 한 수에 셈에 쓰는 시간 상한 (초)
+ROLLOUT = "plain"       # 사본에서 더 굴리는 턴의 수: plain = 어림 셈 · auto = 엔진의 대신 고르기
+
+
+class Budget(object):
+    """한 쪽의 한 판 셈 상한 (simulate 가 쪽마다 만든다 - 판 상한의 절반씩, 한쪽이 다른 쪽 몫을 못 먹게).
+    사본 수 · 시간 둘 다 본다."""
+
+    def __init__(self, sims=None, secs=None):
+        self.sims = MATCH_SIMS // 2 if sims is None else sims
+        self.secs = MATCH_BUDGET / 2.0 if secs is None else secs
+        self.used = 0
+        self.spent = 0.0
+
+    def out(self):
+        return self.used >= self.sims or self.spent >= self.secs
+
+
+def _quiet_picks(db, who, rng):
+    """사본 안의 수 - 어림 셈 그대로 (검사 · 대신 고르기 없이, 엔진이 거절하면 부르는 쪽이 대신 고르기로).
+    ROLLOUT = "auto" 면 엔진의 대신 고르기 (싸지만 서툴다 - 실험용)."""
+    if db.phase() == "switch":
+        return _switch_picks(db, who)
+    if ROLLOUT == "auto":
+        return db.auto_choice(who)[1]
+    return _turn_picks(db, who, rng) or db.auto_choice(who)[1]
+
+
+def _put(db, who, picks):
+    try:
+        db.choose(who, "picks", picks)
+    except ValueError:
+        try:
+            db.choose(who, "picks", db.auto_choice(who)[1])
+        except ValueError:
+            pass                                   # 안 고른 채 두면 resolve 가 대신 고른다
+
+
+def _roll(db, who, mine, theirs, seed, depth):
+    """판(사본)에서 이번 턴을 mine / theirs 로 돌리고 depth 턴 더 굴려 who 쪽 값."""
+    o = db.other(who)
+    db.rng.seed(seed)
+    rng = random.Random(seed ^ 0x5DEECE66D)
+    _put(db, who, mine)
+    if theirs is not None and db.can_act(o):
+        _put(db, o, theirs)
+    db.resolve()
+    left, guard = depth, 0
+    while not db.over and guard < 4 * depth + 6:
+        guard += 1
+        if db.phase() != "switch":
+            if left <= 0:
+                break
+            left -= 1
+        for w in ("a", "b"):
+            if db.can_act(w):
+                _put(db, w, _quiet_picks(db, w, rng))
+                db._seat(*db._default_pair())
+        db.resolve()
+    return _eval_pe(db, who)
+
+
+SEARCH_NOEFFECT_PEN = 0.3   # 고른 대상에게 아무것도 안 들어가는 공격 (싱글의 WAR_NOEFFECT_PEN)
+SEARCH_WASTE_PEN = 0.3      # 지금 쓰면 아무 일도 없는 변화기 (싱글의 WAR_WASTE_PEN)
+SEARCH_ALLY_PEN = 0.3       # 아군에게 15% 넘게 들어가는데 상대를 하나도 못 쓰러뜨리는 광역기 (더블 - 체감)
+SEARCH_SECURE_PEN = 0.3     # 확실한 KO 를 두고 안 쓰러뜨리는 짝 (싱글의 _secure_ko 를 감점으로)
+SECURE_P = 0.95             # 확실한 KO: 혼자 먼저 움직여 이만큼 넘게 쓰러뜨린다 · 그 상대의 위협이 SECURE_DANGER 넘게
+SECURE_DANGER = 0.3
+
+
+def _secure_targets(ctx):
+    """확실히 쓰러뜨릴 수 있는 위협적인 상대 - 내 포켓몬 하나가 그 상대보다 먼저 움직여 혼자 SECURE_P 넘게."""
+    out = []
+    for u in ctx.mine:
+        for k in ctx.moves[u]:
+            md = ctx.bt.move_of(k)
+            if not MC.attacks(md) or ctx.db._aim(ctx.mon[u], k, md) != "one":
+                continue
+            pri = ctx.pri.get((u, k), 0)
+            for t in ctx.foes:
+                if t in out or ctx.danger.get(t, 0) < SECURE_DANGER or not ctx.first(u, pri, t, ctx.fpri[t]):
+                    continue
+                if _p_ko([ctx.hit(u, t, k)], ctx.mon[t]) >= SECURE_P:
+                    out.append(t)
+    return out
+
+
+def _combo_ko(ctx, combo):
+    hits = {}
+    for o in combo:
+        for t, h in o.hits.items():
+            if t[0] != ctx.who:
+                hits.setdefault(t, []).append(h)
+    return dict((t, _p_ko(hits.get(t, []), ctx.mon[t])) for t in ctx.foes)
+
+
+def _misses(ctx, combo, secure):
+    """확실한 KO 를 놓치는 짝인가 - 그 상대들을 절반도 못 쓰러뜨리고, 다른 상대도 90% 넘게 못 쓰러뜨린다."""
+    if not secure:
+        return False
+    pko = _combo_ko(ctx, combo)
+    return not any(v >= 0.9 for v in pko.values()) and all(pko[t] < 0.5 for t in secure)
+
+
+def _feel_pen(ctx, combo, secure):
+    """사람이 보면 '아 멍청하네' 할 짝의 감점 (싱글 _war_search 의 헛수 · 무효 감점과 같은 크기 - 비슷할 때 뒤로 민다)."""
+    pen = 0.0
+    for o in combo:
+        if o.kind != "move" or not o.key or o.key == B.STRUGGLE:
+            continue
+        other = next((x for x in combo if x is not o), None)
+        if o.attack:
+            foe = dict((t, h) for t, h in o.hits.items() if t[0] != ctx.who)
+            aim = "one" if o.z else ctx.db._aim(ctx.mon[o.pk], o.key, ctx.bt.move_of(o.key))
+            if not foe and aim in ("one",) + SPREAD_AIMS:
+                pen += SEARCH_NOEFFECT_PEN
+            for t, h in o.hits.items():
+                if t[0] != ctx.who or (other is not None and other.prot and other.pk == t):
+                    continue
+                f = ctx.mon[t]
+                if _mean([h]) >= 0.15 * f.maxhp and all(_p_ko([fh], ctx.mon[ft]) <= 0 for ft, fh in foe.items()):
+                    pen += SEARCH_ALLY_PEN
+        elif not o.prot and not o.help and o.center <= 0 and o.bonus <= 0 and MC.key(ctx.bt.move_of(o.key)) not in MINOR_ALLY:
+            pen += SEARCH_WASTE_PEN
+    if _misses(ctx, combo, secure):
+        pen += SEARCH_SECURE_PEN
+    return pen
+
+
+def _valid(db, who, picks):
+    try:
+        db._check_picks(who, [dict(x) for x in picks])
+        return True
+    except ValueError:
+        return False
+    finally:
+        db._seat(*db._default_pair())
+
+
+def _search(db, who, rng, budget):
+    """(고른 짝, 셈했나). 어림 셈의 후보를 사본에서 굴려 본다 (위 설명)."""
+    t0 = time.time()
+    meta = {}
+    ranked = _ranked(db, who, rng, SEARCH_K, meta=meta)
+    if not ranked:
+        return None, False
+    ctx = meta["ctx"]
+    secure = _secure_targets(ctx)
+    cands = list(zip(ranked, meta["combos"]))
+    if secure and all(_misses(ctx, c, secure) for _r, c in cands):
+        # 후보가 다 확실한 KO 를 놓치면, 어림 셈의 순서에서 그것을 쓰러뜨리는 첫 짝을 후보에 더한다
+        for v, combo in meta["rows"][len(cands):]:
+            if not _misses(ctx, combo, secure):
+                cands.append(((v, _combo_picks(ctx, combo)), combo))
+                break
+    mine = [(v, p, _feel_pen(ctx, c, secure)) for (v, p), c in cands if _valid(db, who, p)]
+    if not mine:
+        return None, False
+    plain = mine[0][1]
+    if len(mine) == 1 or mine[0][0] - mine[1][0] > SEARCH_GAP or budget.out():
+        return plain, False
+    o = db.other(who)
+    theirs = []
+    if db.can_act(o):
+        theirs = [p for _v, p in _ranked(db, o, random.Random(rng.randrange(1 << 30)), SEARCH_R) if _valid(db, o, p)]
+        if SEARCH_GREEDY and theirs:
+            # 둘째 수는 '가장 센 기술을 가장 아픈 상대에게' (엔진의 auto_choice) - 사람이 흔히 두는 수 (싱글 WAR_REPLY 의
+            # '가장 아픈 기술' 몫). 어림 셈의 첫째와 같으면 어림 셈의 둘째 그대로
+            greedy = db.auto_choice(o)[1]
+            db._seat(*db._default_pair())
+            if greedy != theirs[0] and _valid(db, o, greedy):
+                theirs = [theirs[0], greedy] + theirs[2:]
+    if not theirs:
+        theirs = [None]
+    w = list(SEARCH_REPLY[:len(theirs)]) + [SEARCH_REPLY[-1]] * max(0, len(theirs) - len(SEARCH_REPLY))
+    blob = json.dumps(db.dump())
+    seeds = [[rng.randrange(1 << 30) for _s in range(SEARCH_SEEDS)] for _r in theirs]
+    best, best_sc, seen = None, None, 0
+    for ci, (_hv, picks, pen) in enumerate(mine):
+        if ci > 0 and (budget.out() or time.time() - t0 > TURN_CAP):
+            STATS["cut"] += 1
+            break
+        vals = []
+        for wt, rep, ss in zip(w, theirs, seeds):
+            for sd in ss:
+                sim = D.DoubleBattle.load(db.dex, json.loads(blob))
+                try:
+                    vals.append((wt, _roll(sim, who, picks, rep, sd, SEARCH_DEPTH)))
+                except Exception:                          # noqa: BLE001 - 그 사본은 셈에서 뺀다
+                    if STRICT:
+                        raise
+                    STATS["sim_error"] += 1
+                budget.used += 1
+                STATS["sims"] += 1
+        if not vals:
+            continue
+        seen += 1
+        mean = sum(a * v for a, v in vals) / sum(a for a, _v in vals)
+        sc = (1 - SEARCH_RISK) * mean + SEARCH_RISK * min(v for _a, v in vals) + rng.random() * 0.01
+        if ci == 0:
+            sc += SEARCH_PRIOR
+        sc -= pen
+        if best_sc is None or sc > best_sc:
+            best, best_sc = picks, sc
+    budget.spent += time.time() - t0
+    return (best or plain), seen > 0
+
+
+SEARCH_SWITCH = True        # 교체 차례(쓰러진 자리 · 유턴)의 고르기도 사본에서 굴려 본다 (싱글의 _war_pick)
+SWITCH_SEEDS = 2
+
+
+def _search_switch(db, who, rng, budget):
+    """(낼 포켓몬, 셈했나) - 남은 포켓몬을 자리에 놓는 경우마다 사본에서 내보내고 굴려 본다. 상대도 고르는 중이면
+    상대는 어림 셈의 고르기로 (싱글 _war_pick 과 같은 틀)."""
+    t0 = time.time()
+    p = db.side(who)
+    plain = _switch_picks(db, who)
+    need = list(p.need)
+    cands = [[{"pos": pos, "kind": "switch", "slot": s} for pos, s in zip(need, perm)]
+             for perm in itertools.permutations(sorted(p.reserves()), len(need))]
+    if len(cands) <= 1 or budget.out():
+        return plain, False
+    o = db.other(who)
+    reply = _switch_picks(db, o) if db.can_act(o) else None
+    db._seat(*db._default_pair())
+    blob = json.dumps(db.dump())
+    seeds = [rng.randrange(1 << 30) for _s in range(SWITCH_SEEDS)]
+    cands.sort(key=lambda c: c != plain)                # 어림 셈의 고르기부터
+    best, best_sc = None, None
+    for ci, c in enumerate(cands):
+        if ci > 0 and (budget.out() or time.time() - t0 > TURN_CAP):
+            STATS["cut"] += 1
+            break
+        vals = []
+        for sd in seeds:
+            sim = D.DoubleBattle.load(db.dex, json.loads(blob))
+            try:
+                vals.append(_roll(sim, who, c, reply, sd, SEARCH_DEPTH))
+            except Exception:                              # noqa: BLE001
+                if STRICT:
+                    raise
+                STATS["sim_error"] += 1
+            budget.used += 1
+            STATS["sims"] += 1
+        if not vals:
+            continue
+        sc = (1 - SEARCH_RISK) * sum(vals) / len(vals) + SEARCH_RISK * min(vals) + rng.random() * 0.01
+        if c == plain:
+            sc += SEARCH_PRIOR
+        if best_sc is None or sc > best_sc:
+            best, best_sc = c, sc
+    budget.spent += time.time() - t0
+    return (best or plain), best is not None
+
+
 # ---------------------------------------------------------------- 입구
-def choose(db, who, rng=None):
+def choose(db, who, rng=None, search=None, budget=None):
     """그 사람(who = "a" / "b")이 지금 보낼 것 ([pick ...]). 엔진의 choose(who, "picks", ...) 가 늘 받는다.
 
-    rng: AI 의 난수 (거의 같은 수 사이에서만 쓴다). 안 주면 고정된 것.
+    rng: AI 의 난수 (거의 같은 수 사이 · 사본의 시드). 안 주면 고정된 것.
+    search: 수읽기를 하나 (None 이면 SEARCH). budget: 판의 셈 상한 (Budget, 없으면 이 수만의 상한).
     """
     if db.over or not db.can_act(who):
         return []
@@ -842,9 +1270,33 @@ def choose(db, who, rng=None):
     STATS["choices"] += 1
     picks = None
     try:
+        on = SEARCH if search is None else search
         if db.phase() == "switch":
-            picks = _switch_picks(db, who)
+            picks = None
+            if on and SEARCH_SWITCH:
+                try:
+                    picks, did = _search_switch(db, who, rng, budget or Budget())
+                    STATS["searched" if did else "plain"] += 1
+                except Exception:                          # noqa: BLE001 - 셈이 터지면 어림 셈의 고르기
+                    if STRICT:
+                        raise
+                    STATS["search_error"] += 1
+                    picks = None
+            if picks is None:
+                picks = _switch_picks(db, who)
             db._check_switches(who, [dict(x) for x in picks])
+        elif on:
+            try:
+                picks, did = _search(db, who, rng, budget or Budget())
+                STATS["searched" if did else "plain"] += 1
+            except Exception:                              # noqa: BLE001 - 셈이 터지면 그 수는 어림 셈
+                if STRICT:
+                    raise
+                STATS["search_error"] += 1
+                picks = None
+            if picks is None:
+                picks = _turn_picks(db, who, rng)
+            db._check_picks(who, [dict(x) for x in picks or []])
         else:
             picks = _turn_picks(db, who, rng)
             db._check_picks(who, [dict(x) for x in picks or []])
@@ -870,10 +1322,11 @@ def choose(db, who, rng=None):
 
 
 def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb=None, max_turns=MAX_TURNS,
-             names=("A", "B")):
+             names=("A", "B"), search=None):
     """랭크 더블 한 판을 끝까지 돈다 (양쪽 다 이 AI). mon 은 이미 레벨을 맞춘 것 (편마다 넷, 앞의 둘이 먼저 나간다).
 
     keystone · zring · tera_orb = {"me": a 가 가졌나, "foe": b 가 가졌나} (party_battle.simulate 와 같은 꼴).
+    search: 수읽기를 하나 (None 이면 SEARCH - 서버는 안 넘긴다).
     돌려주는 것: {"winner": "me"|"foe"|"draw", "turns", "events", "left": {"me", "foe"}, "seed"}.
     일 목록은 **a 시점** (who me/foe, 자리 a0..b1 - DoubleBattle 이 내는 그대로). 맨 앞에 teams, 맨 끝에 match.
     """
@@ -887,6 +1340,7 @@ def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb
     db.tera_orb = {"me": bool((tera_orb or {}).get("me")), "foe": bool((tera_orb or {}).get("foe"))}
     db.bt.tera_orb = db.tera_orb
     ai_rng = random.Random(seed * 2 + 1)          # 판정의 난수와 따로 (셈이 바뀌어도 판정 쪽 순서는 그대로)
+    budget = {"a": Budget(), "b": Budget()}        # 이 판의 셈 상한 (쪽마다 절반)
     events = [{"t": "teams", "me": [PB._side_view(f) for f in db.a.team],
                "foe": [PB._side_view(f) for f in db.b.team]}]
     events += db.start()
@@ -897,7 +1351,7 @@ def simulate(dex, a_mons, b_mons, seed=None, keystone=None, zring=None, tera_orb
         for who in ("a", "b"):
             if not db.can_act(who):
                 continue
-            picks = choose(db, who, ai_rng)
+            picks = choose(db, who, ai_rng, search=search, budget=budget[who])
             try:
                 db.choose(who, "picks", picks)
             except ValueError:

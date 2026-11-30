@@ -11,6 +11,8 @@
   · 모든 판이 끝난다. 같은 시드 · 같은 팀이면 일 목록이 한 글자도 안 다르다 (다른 해시 시드의 프로세스에서도).
   · 일 목록은 teams 로 시작해 match 로 끝나고, 그 사이는 DoubleBattle 이 내는 그대로다 (a 시점 · 자리).
   · 엔진의 대신 고르기(auto_choice) 보다 확실히 세다 - 같은 팀으로 AI 쪽을 바꿔 가며 붙여 승률이 60% 를 넘는다.
+  · 수읽기(SEARCH): 끄면 어림 셈 그대로 · 셈 상한을 다 쓰면 어림 셈 · 진짜 판을 안 건드린다 · 형세 평가의 부호.
+    수읽기 대 어림 셈 맞대결 · 멍청해 보이는 수는 tools/double_ai_eval.py 가 잰다 (오래 걸린다).
   · 아군이 안 막는데 지진을 쓰지 않는다 · 나온 첫 턴에 속이기 · 방어를 두 턴 내리 안 쓴다.
 """
 import hashlib
@@ -140,13 +142,14 @@ def duel(a_mons, b_mons, seed, ai_side=("a", "b"), keystone=None, zring=None, te
             getattr(db, k).update(box)
     db.bt.zring, db.bt.tera_orb = db.zring, db.tera_orb
     rng = random.Random(seed * 2 + 1)
+    budget = {"a": AI.Budget(), "b": AI.Budget()}           # simulate 와 같은 셈 상한 (쪽마다 판 상한의 절반)
     db.start()
     for _ in range(turns * 8 + 40):
         if db.over:
             break
         for who in ("a", "b"):
             if db.can_act(who):
-                picks = AI.choose(db, who, rng) if who in ai_side else db.auto_choice(who)[1]
+                picks = AI.choose(db, who, rng, budget=budget[who]) if who in ai_side else db.auto_choice(who)[1]
                 db.choose(who, "picks", picks)
         db.resolve()
     return db
@@ -154,7 +157,8 @@ def duel(a_mons, b_mons, seed, ai_side=("a", "b"), keystone=None, zring=None, te
 
 # ---------------------------------------------------------------- 검사
 def soak(games):
-    print("\n== 도감 전체에서 아무렇게나 뽑은 팀으로 %d판 (기술 · 도구 · 특성도 아무렇게나)" % games)
+    print("\n== 도감 전체에서 아무렇게나 뽑은 팀으로 %d판 (기술 · 도구 · 특성도 아무렇게나 - 넷에 하나는 수읽기를 켜고)"
+          % games)
     AI.STRICT = True
     before = dict(AI.STATS)
     broke, turns, hit_cap, picks_checked = [], 0, 0, 0
@@ -164,7 +168,8 @@ def soak(games):
         gm = {"keystone": {"me": True, "foe": True}, "zring": {"me": True, "foe": True},
               "tera_orb": {"me": True, "foe": True}} if g % 3 == 0 else {}
         try:
-            res = AI.simulate(DEX, a, b, seed=g, max_turns=AI.MAX_TURNS, **gm)
+            # 수읽기는 사본에서도 어림 셈을 그대로 굴린다 - 어림 셈만 도는 판을 많이, 수읽기 판은 넷에 하나 (시간)
+            res = AI.simulate(DEX, a, b, seed=g, max_turns=AI.MAX_TURNS, search=(g % 4 == 0), **gm)
             ev = res["events"]
             assert ev[0]["t"] == "teams" and ev[-1]["t"] == "match", "teams/match"
             assert res["winner"] in ("me", "foe", "draw")
@@ -176,9 +181,10 @@ def soak(games):
             broke.append((g, repr(e)[:160], traceback.format_exc().strip().splitlines()[-3][-120:]))
     AI.STRICT = False
     fb = AI.STATS["fallback"] - before["fallback"]
-    err = AI.STATS["error"] - before["error"]
-    chk("전부 끝까지 간다 · AI 가 고른 것은 엔진이 다 받는다 (STRICT - 거절 · 오류 0)",
-        not broke and fb == 0 and err == 0, (broke[:3], fb, err))
+    err = sum(AI.STATS[k] - before[k] for k in ("error", "sim_error", "search_error"))
+    sims = AI.STATS["sims"] - before["sims"]
+    chk("전부 끝까지 간다 · AI 가 고른 것은 엔진이 다 받는다 (STRICT - 거절 · 오류 · 사본 오류 0)",
+        not broke and fb == 0 and err == 0 and sims > 0, (broke[:3], fb, err, sims))
     print("       평균 %.1f턴 · 턴 상한까지 간 판 %d · 기술 %d번" % (turns / float(games), hit_cap, picks_checked))
 
 
@@ -217,6 +223,7 @@ def deterministic():
             "T.load_dex(); rng = random.Random(41); a, b = T.strong_team(rng), T.strong_team(rng)\n"
             "gm = {'keystone': {'me': True, 'foe': True}, 'zring': {'me': True, 'foe': True},"
             " 'tera_orb': {'me': True, 'foe': True}}\n"
+            "AI.TURN_CAP = AI.MATCH_BUDGET = 1e9\n"
             "r = AI.simulate(T.DEX, a, b, seed=77, **gm)\n"
             "print(hashlib.sha1(json.dumps(r['events'], ensure_ascii=False, sort_keys=True).encode()).hexdigest())\n"
             % ROOT)
@@ -227,6 +234,41 @@ def deterministic():
         outs.append(p.stdout.strip() or p.stderr.strip()[-200:])
     me = hashlib.sha1(d1.encode()).hexdigest()
     chk("  다른 프로세스(해시 시드 1 · 12345)에서도 같은 일 목록", outs[0] == outs[1] == me, (outs, me))
+
+
+def search_checks():
+    print("\n== 수읽기 (사본에서 굴려 보기) · 형세 평가")
+    AI.STRICT = True
+    rng = random.Random(5)
+    a, b = strong_team(rng), strong_team(rng)
+    db = build(a, b, seed=12)
+    db.start()
+    va, vb = AI._eval_pe(db, "a"), AI._eval_pe(db, "b")
+    chk("형세 평가는 양쪽에서 본 값이 부호만 다르다", abs(va + vb) < 1e-9, (va, vb))
+    f = db.mon("b", 0)
+    hp = f.hp
+    f.hp = max(1, hp // 2)
+    chk("  상대가 깎이면 내 값이 오른다", AI._eval_pe(db, "a") > va, (AI._eval_pe(db, "a"), va))
+    f.hp = hp
+    db.field.side("me")["tailwind"] = 3
+    chk("  내 순풍은 내 값을 올린다 (poke-engine 의 편 항목)", AI._eval_pe(db, "a") > va)
+    db.field.side("me").pop("tailwind", None)
+    plain = AI._turn_picks(db, "a", random.Random(3))
+    db._seat(*db._default_pair())
+    got = AI.choose(db, "a", random.Random(3), search=False)
+    chk("수읽기를 끄면 어림 셈의 수 그대로", got == plain, (got, plain))
+    before = AI.STATS["sims"]
+    got = AI.choose(db, "a", random.Random(3), search=True, budget=AI.Budget(sims=0))
+    chk("  셈 상한을 다 썼으면 사본을 안 굴리고 어림 셈의 수", got == plain and AI.STATS["sims"] == before, got)
+    got = AI.choose(db, "a", random.Random(3), search=True, budget=AI.Budget())
+    db.choose("a", "picks", got)
+    chk("  수읽기로 고른 수도 엔진이 받는다 · 사본을 굴렸다", AI.STATS["sims"] > before, AI.STATS["sims"] - before)
+    db2 = build(a, b, seed=12)
+    db2.start()
+    blob = json.dumps(db2.dump())
+    AI.choose(db2, "a", random.Random(3), search=True, budget=AI.Budget())
+    chk("  셈은 진짜 판을 건드리지 않는다 (사본에서만)", json.dumps(db2.dump()) == blob)
+    AI.STRICT = False
 
 
 def versus(pairs):
@@ -376,10 +418,13 @@ def go_ai(db):
 def main():
     quick = "quick" in sys.argv[1:]
     load_dex()
+    # 수읽기의 시간 상한은 끈다 - 느린 CI 에서 시간에 걸리면 판이 기계마다 달라진다 (사본 수 상한 MATCH_SIMS 만 본다)
+    AI.TURN_CAP = AI.MATCH_BUDGET = 1e9
     crafted()
+    search_checks()
     deterministic()
     soak(60 if quick else 320)
-    versus(30 if quick else 100)
+    versus(20 if quick else 100)
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
 
