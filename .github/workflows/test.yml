@@ -164,6 +164,10 @@ jobs:
       # 유턴 멈춤 · 저장/되살리기. 1:1 엔진에 자리를 바꿔 앉히며 돈다 (무작위 120판을 끝까지)
       - name: 더블배틀 (엔진)
         run: python common/test_double_battle.py
+      # 2:2 랭크의 더블 AI (시즌 7): 고른 것이 늘 받아들여진다 · 같은 씨앗이면 같은 판 · auto 보다 세다 · 아군 지진 안 함 ·
+      # 속이기 첫 턴 · 방어 연달아 안 함 (quick = 판 수를 줄인 것)
+      - name: 2:2 랭크 더블 AI
+        run: python common/test_double_ai.py quick
       # 낚시 (시즌 7): 낚시 위주 종 · 크기 굴리기(대물 · 왕대물 비율) · 주 열쇠(한국 시각 월요일) · 풀숲 표에서 빼기 · 낚시 표(물 타입만)
       - name: 낚시 (규칙)
         run: python common/test_fishing_common.py
@@ -356,6 +360,10 @@ jobs:
       - name: 더블배틀 화면 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/test_live_double_ui.py
+      # 2:2 랭크 (시즌 7): 랭크 창 [1:1 | 2:2] · 2:2 팀 4마리 · 2:2 랜덤 배틀 · 시즌 7 전에는 잠김 (기본 + DP 계열 테마)
+      - name: 2:2 랭크 화면 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/test_rank_double_ui.py
       # 게시판 #664 뒤 (11/19): 붙잡히면 교체 단추를 잠그고 까닭 · 이름표 꼬리표를 띄운다 (관장 · 실시간, 기본 + DP 계열 테마)
       - name: 붙잡힘 표시 · 교체 잠금 (진짜 Tk)
         if: matrix.shard == 3
@@ -441,6 +449,9 @@ jobs:
       # 11/23 게시판 #800: 다시 보기에서 faint 없이 쓰러진(스텔스록) 포켓몬을 ko 에서 쓰러뜨린다
       - name: 다시 보기 - faint 없는 쓰러짐
         run: python client/test_arena_silent_faint.py
+      # 2:2 랭크 다시 보기 (시즌 7): 투기장에 넷이 둘씩 - 자리 · 이름표 · 광역기 · 쓰러짐/교체 · 사이드체인지 · b 시점 · 끝나면 바탕화면 그대로
+      - name: 2:2 랭크 투기장 (진짜 Tk)
+        run: python client/test_arena_double.py
       # 2.5.5 게시판 #777: 관장 · 실시간 · 레이드 배틀 도트 키를 도감의 키로 (따라큐가 그란돈만 하게 보였다)
       - name: 배틀 도트 키
         run: python client/test_mon_size.py
@@ -921,7 +932,8 @@ jobs:
           python test_gimmick.py         # Z링 · 테라오브 · 테라 타입 · 테라피스 (2.5.0) · Z크리스탈
           python test_season4.py
           python test_season5.py         # 시즌 4 -> 5 손질 0350
-          python test_season6.py         # 시즌 5 -> 6 손질 0370 (2.5.0, 11/16 - 시즌 5 보상 · 시즌 6 규칙표)
+          python test_season6.py         # 시즌 5 -> 6 손질 0370 (2.5.0, 11/16 - 시즌 5 보상)
+          python test_season7.py         # 시즌 6 -> 7 손질 0390 (12/1 - 시즌 6 보상 · 시즌 7 규칙표 · 2:2 장부는 그대로)
           python test_boss.py
           python test_fishing.py         # 낚시 (시즌 7): 야생 끝내기 한 곳(풀숲 시계) · 던지기 · 입질 · 챔질 · 풀숲 보류 · 떨굼 없음 · 순위 · 주간 정산
           python test_garden.py          # 열매 텃밭 (시즌 7): 심기 · 단계마다 물 · 거두기(하루 20개 · 다시 심기) · 뽑기 · 친구 물(받는 쪽 하루 한 번) · 먹이(+10 · 진화)
@@ -998,6 +1010,8 @@ jobs:
           python test_sprite_back.py    # 2.5.8 뒷모습 도트 (?back=true): 받는 곳 · b 이름 · 없으면 404 + 없음 표시 (밖으로 안 나간다)
           python test_cpu_1124.py       # 11/24 부하 줄이기: 도감 해시 한 번 · 관장 · 실시간 만료 접기 간격
           python test_pvp.py            # + 연습판 (하루 20판 뒤): 양쪽 점수 그대로 · 이기면 100원 · 하루 상한 같이 · 쿨타임 그대로
+          # 2:2 랭크 (시즌 7, pvp2): 팀 꼭 4마리 · 장부 따로 · 판은 kind 'double' · 다시 보기 시점 · 연습판 · 상대 고르기
+          python test_pvp2.py
           python test_held_v5.py        # 시즌 5 랭크 팀 같은 지닌 도구 한 마리 (시즌 4 는 그대로인지도)
           python test_held_all.py       # 2.0.2: 같은 지닌 도구 한 마리를 모든 팀 배틀에 (막기 · 판에서만 빼기 · 시즌 4 그대로)
           python test_gw_rewards.py     # 2.0.2: 길드전 결산 - 순위 · 활약 기술머신 뽑기권 · 꾸미기 바꿔 주기
