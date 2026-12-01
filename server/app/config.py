@@ -128,6 +128,13 @@ BOARD_ADMINS = tuple(x.strip() for x in
                      os.environ.get("POKET_BOARD_ADMINS", "나여조경석").split(",")
                      if x.strip())
 
+# 랭크(1:1 · 2:2)에 안 나오는 닉네임들 (쉼표로 나눈다, pvp.hidden_ids). 상대 · 짝으로 안 뽑고 스스로 걸지도 못한다.
+# 게시판 운영자 명단과 **따로다** (12/01 사용자 "나여조경석만") - 운영 서버의 명단에는 랭크를 하는 '지우' 도 있다.
+# 운영 도구로 포켓몬을 넣은 계정을 여기에 둔다. 이름이 정확히 같아야 한다.
+RANK_HIDDEN = tuple(x.strip() for x in
+                    os.environ.get("POKET_RANK_HIDDEN", "나여조경석").split(",")
+                    if x.strip())
+
 # ---------------------------------------------------------------- 이벤트
 # 50명 기념. 업데이트 뒤 **처음 돋는 풀숲**에 이 종이 숨어 있다.
 #

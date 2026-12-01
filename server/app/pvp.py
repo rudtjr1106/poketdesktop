@@ -869,14 +869,15 @@ HIDDEN_TEXT = "운영자 계정은 랭크 배틀에 나가지 않습니다."
 
 
 def hidden_ids():
-    """랭크(1:1 · 2:2)에서 빼는 계정 - 운영자 (config.BOARD_ADMINS, board.is_admin 처럼 이름이 정확히 같은 것).
+    """랭크(1:1 · 2:2)에서 빼는 계정 - config.RANK_HIDDEN 과 이름이 정확히 같은 것 (기본 '나여조경석').
 
     12/01 사용자 "내 파티는 이제 치트를 썼으니 랭크에서 사람들이 나 만나지 않도록": 운영 도구로 넣은 포켓몬이
-    랭크에 섞이지 않게 한다. 상대 · 짝으로 안 뽑고 (find_opponent · pvp2.find_group), 운영자가 거는 것도 막는다
+    랭크에 섞이지 않게 한다. 상대 · 짝으로 안 뽑고 (find_opponent · pvp2.find_group), 그 계정이 거는 것도 막는다
     (can_start · pvp2.can_start) - 걸게 두면 붙은 사람의 RP 가 움직인다. 친구 배틀 · 독도처럼 사람이 직접 고르는
-    판은 그대로 둔다.
+    판은 그대로 둔다. 처음엔 게시판 운영자 명단(BOARD_ADMINS)을 썼는데, 거기 든 '지우' 는 랭크를 하는 사람이라
+    따로 뗐다 (같은 날 사용자 "나여조경석만").
     """
-    names = [n for n in config.BOARD_ADMINS if n]
+    names = [n for n in config.RANK_HIDDEN if n]
     if not names:
         return set()
     return set(r["id"] for r in db.q(
