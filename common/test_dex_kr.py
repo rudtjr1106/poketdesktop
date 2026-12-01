@@ -21,6 +21,7 @@ sys.path.insert(0, ROOT)
 from common.ability_kr import DESC as HAND                  # noqa: E402
 from common.ability_kr import OVERRIDE                      # noqa: E402
 from common.move_kr import DESC as MOVE_HAND                # noqa: E402
+from common.move_kr import OVERRIDE as MOVE_OVERRIDE       # noqa: E402
 
 DEX = os.environ.get("POKET_POKEDEX",
                      os.path.join(ROOT, "server", "data", "pokedex.json"))
@@ -113,6 +114,12 @@ def main():
     lazy = [k for k, v in MOVE_HAND.items()
             if v.strip().rstrip(".") == (mv.get(k) or {}).get("kr", "")]
     chk("이름만 적어 둔 것이 없다", not lazy, lazy[:5])
+    # 이 게임에서 효과가 본가 설명과 다른 기술 - 도감을 다시 만들어도 이 설명이어야 한다 (#1081 고양이돈받기 ·
+    # 골드러시: 게임 경제 때문에 배틀 뒤 돈을 주지 않는다 - 설명이 '돈을 받을 수 있다' 라 관장전을 돌며 기다렸다)
+    moff = [k for k, v in MOVE_OVERRIDE.items() if (mv.get(k) or {}).get("desc") != v]
+    chk("효과가 본가와 다른 기술 %d개는 도감 설명이 이 게임의 것" % len(MOVE_OVERRIDE), not moff, moff)
+    paid = [k for k, v in mv.items() if "돈을 받" in (v.get("desc") or "") and "않는다" not in v["desc"]]
+    chk("'배틀 뒤 돈을 받는다' 는 기술 설명이 없다 (돈을 주는 기술은 없다)", not paid, paid)
 
     print()
     print("합계  OK %d   FAIL %d" % (OK, FAIL))

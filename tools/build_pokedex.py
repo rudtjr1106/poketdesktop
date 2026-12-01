@@ -26,6 +26,7 @@ from common.ability_kr import DESC as ABILITY_KR  # noqa: E402
 from common.ability_kr import OVERRIDE as ABILITY_OVERRIDE  # noqa: E402
 from common.ability_kr import NAME as ABILITY_NAME  # noqa: E402
 from common.move_kr import DESC as MOVE_KR  # noqa: E402
+from common.move_kr import OVERRIDE as MOVE_OVERRIDE  # noqa: E402
 
 CSV_BASE = "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv"
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_cache")
@@ -87,7 +88,12 @@ def _move_desc(ident, got):
     **9세대 기술에는 PokeAPI 에 한국어 줄이 없다.** 88개가 영어로,
     5개는 아예 빈 채로 나왔다. 저쪽에 한국어가 들어오면 위에서 이미
     한국어를 골랐으므로 자동으로 그쪽이 이긴다.
+
+    **이 게임에서 효과가 다른 기술**(common/move_kr.OVERRIDE - 고양이돈받기 · 골드러시는 돈을 안 준다)은 한국어가
+    있어도 그것을 쓴다.
     """
+    if ident in MOVE_OVERRIDE:
+        return MOVE_OVERRIDE[ident]
     if got and _has_hangul(got):
         return got
     return MOVE_KR.get(ident) or got or ""
