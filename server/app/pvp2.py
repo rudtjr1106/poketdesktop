@@ -176,6 +176,8 @@ def can_start(uid, practice_ok=False):
     """내 쪽 조건만 (상대를 고르기 전에)."""
     if not is_open():
         return closed_text()
+    if uid in pvp.hidden_ids():
+        return pvp.HIDDEN_TEXT          # 운영자는 랭크에 안 나온다 (12/01, pvp.hidden_ids)
     if not team(uid):
         return "데리고 다니는 포켓몬이 없습니다."
     why = short(uid)
@@ -237,11 +239,15 @@ def find_group(uid, rng=None):
       · 짝    셋 가운데 두 편의 RP 합이 가장 가까워지는 사람 (같으면 전력 합이 가까운 쪽, 그래도 같으면 rng).
     """
     rng = rng or random
+    hidden = pvp.hidden_ids()           # 운영자는 짝으로도 상대로도 안 뽑는다 (12/01)
+    if uid in hidden:
+        return None
     teams = _all_teams()
     mons = teams.get(uid)
     if not mons or not ready(mons)[0]:
         return None
-    skip = set(_met(uid, REPEAT_MIN, practice=False)) | set(_met(uid, PAIR_COOLDOWN_MIN)) | pvp._blocked_ids(uid)
+    skip = (set(_met(uid, REPEAT_MIN, practice=False)) | set(_met(uid, PAIR_COOLDOWN_MIN))
+            | pvp._blocked_ids(uid) | hidden)
     skip.add(uid)
     my_power = pvp.team_power(mons) or 1.0
     points, ratings = {}, {}

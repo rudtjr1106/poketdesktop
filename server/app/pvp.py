@@ -864,6 +864,26 @@ def _blocked_ids(uid):
     return out
 
 
+# ---------------------------------------------------------------- 운영자는 랭크에 안 나온다 (12/01)
+HIDDEN_TEXT = "운영자 계정은 랭크 배틀에 나가지 않습니다."
+
+
+def hidden_ids():
+    """랭크(1:1 · 2:2)에서 빼는 계정 - 운영자 (config.BOARD_ADMINS, board.is_admin 처럼 이름이 정확히 같은 것).
+
+    12/01 사용자 "내 파티는 이제 치트를 썼으니 랭크에서 사람들이 나 만나지 않도록": 운영 도구로 넣은 포켓몬이
+    랭크에 섞이지 않게 한다. 상대 · 짝으로 안 뽑고 (find_opponent · pvp2.find_group), 운영자가 거는 것도 막는다
+    (can_start · pvp2.can_start) - 걸게 두면 붙은 사람의 RP 가 움직인다. 친구 배틀 · 독도처럼 사람이 직접 고르는
+    판은 그대로 둔다.
+    """
+    names = [n for n in config.BOARD_ADMINS if n]
+    if not names:
+        return set()
+    return set(r["id"] for r in db.q(
+        "SELECT id FROM users WHERE username COLLATE BINARY IN (%s)" % ",".join("?" * len(names)),
+        tuple(names)))
+
+
 def can_defend(my_count, foe_count):
     """상대를 받는 쪽으로 세워도 되는가 — 마릿수만 본다.
 
@@ -883,6 +903,9 @@ def find_opponent(uid, rng=None):
     때' 를 기다리면 배틀이 거의 안 성사된다.
     """
     rng = rng or random
+    hidden = hidden_ids()
+    if uid in hidden:
+        return None
     teams = _all_teams()
     mine = teams.get(uid)
     if not mine or not rank_ready(mine)[0]:
@@ -891,7 +914,7 @@ def find_opponent(uid, rng=None):
     # 연습판이라도 뺀다 - 안 빼면 골라 놓고 can_fight 의 같은 상대 쿨타임에 걸려 '30분에 한 번' 으로 끝난다.
     # 30분도 오늘 판만 본다 (11/16) - can_fight 의 랜덤 배틀 쿨타임과 같은 셈이어야 골라 놓고 막히지 않는다.
     skip = (_recent_foes(uid, RANDOM_REPEAT_MIN, practice=False, today_only=True)
-            | _recent_foes(uid, today_only=True) | _blocked_ids(uid))
+            | _recent_foes(uid, today_only=True) | _blocked_ids(uid) | hidden)
     skip.add(uid)
 
     my_power = team_power(mine) or 1.0
@@ -1047,6 +1070,8 @@ def can_start(uid, kind="random", practice_ok=False):
     **안 알린 옛 앱은 20판에서 예전처럼 막는다.** 옛 앱은 연습판을 모르니 막지 않으면 21판째도
     점수판인 줄 알고 걸고, 화면에는 'RP +0' 만 남는다 - 왜 점수가 안 오르는지 알 길이 없다.
     """
+    if kind == "random" and uid in hidden_ids():
+        return HIDDEN_TEXT
     team = ranked_team(uid) if kind == "random" else _party(uid)
     if not team:
         return "데리고 다니는 포켓몬이 없습니다."
