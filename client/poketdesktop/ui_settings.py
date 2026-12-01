@@ -122,7 +122,8 @@ class SettingsWindow(object):
         # 값이 없던 옛 설정 파일에서도 그대로 보인다.
         Row(p, "포켓몬 투명도",
             "올릴수록 뒤가 비쳐 보입니다. 바탕화면을 걸어다니는 포켓몬과 "
-            "거기서 싸우는 포켓몬에 적용됩니다. 99% 면 거의 보이지 않습니다.",
+            "거기서 싸우는 포켓몬, 그 배틀의 기술 연출에 적용됩니다 (체력바와 글씨는 "
+            "또렷하게 둡니다). 99% 면 거의 보이지 않습니다.",
             0, 100 - config.PET_OPACITY_MIN,
             100 - int(round(config.pet_alpha(s) * 100)), "%.0f%%",
             lambda v: self._set_alpha(int(round(v))), step=1)

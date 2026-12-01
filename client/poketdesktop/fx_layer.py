@@ -74,6 +74,9 @@ class FxLayer(object):
 
     def __init__(self, root, area, alpha=None):
         self.root = root
+        self._area = tuple(area)
+        self.twin = None                    # 기술 연출만 흐리게 그리는 쌍둥이 레이어 (faded, 게시판 #1083)
+        self._twin_bad = None               # 이 alpha 로는 쌍둥이를 못 열었다 - 연출마다 다시 열어 보지 않는다
         x1, y1, x2, y2 = area
         # 이펙트가 활동 영역 밖으로 조금 튀어도 잘리지 않게 넉넉히
         pad = 90
@@ -125,10 +128,42 @@ class FxLayer(object):
         따로 맡는다 - 그 둘을 한 함수에 두었던 것이 메뉴 위로 체력바가
         올라오던 원인이었다.
         """
+        if self.twin is not None:
+            self.twin.keep_alive()
         try:
             PLAT.keep_click_through(self.win)
         except Exception:                                   # noqa: BLE001
             pass
+
+    def faded(self, alpha):
+        """기술 연출을 그릴 캔버스 (게시판 #1083 - 기술 연출도 설정의 '포켓몬 투명도' 를 따른다).
+
+        alpha 가 1 보다 작으면 이 레이어와 꼭 같은 자리에 그만큼 비치는 쌍둥이 레이어를 열어 그 캔버스를 준다 (처음
+        한 번 · 투명도를 바꿨으면 다시). 체력바 · 글씨(HpBar · FloatText)는 이 레이어에 그대로 두어 또렷하다 - 이름표
+        · 체력바가 포켓몬 투명도를 안 따르는 것과 같다 (Overlay.apply_alpha). 자리가 같아서 좌표도 같다.
+        1.0 · None 이거나 쌍둥이를 못 열면 이 레이어의 캔버스 (예전 그대로).
+        """
+        if alpha is None or alpha >= 1.0:
+            return self.cv
+        tw = self.twin
+        if tw is not None and abs(tw.alpha - alpha) > 1e-6:
+            tw.destroy()
+            tw = self.twin = None
+        if tw is None:
+            if self._twin_bad == alpha:
+                return self.cv
+            try:
+                tw = FxLayer(self.root, self._area, alpha)
+            except Exception:                               # noqa: BLE001
+                tw = None
+            if tw is None or not tw.click_through or tw.alpha >= 1.0 or (tw.x, tw.y) != (self.x, self.y):
+                # 클릭이 안 통하면 화면을 덮는다 · 비치게 못 했으면 쌍둥이가 쓸모없다 · 자리가 다르면 좌표가 어긋난다
+                if tw is not None:
+                    tw.destroy()
+                self._twin_bad = alpha
+                return self.cv
+            self.twin = tw
+        return tw.cv
 
     def raise_above(self):
         """레이어를 '항상 위' 무리의 맨 위로 올린다.
@@ -140,6 +175,8 @@ class FxLayer(object):
         만들 때 한 번만 올리기 때문에 메뉴 뒤로 얌전히 들어갔고, 레이어만
         메뉴를 뚫고 나왔다.
         """
+        if self.twin is not None:
+            self.twin.raise_above()         # 쌍둥이(연출)를 먼저 - 이 레이어(체력바 · 글씨)가 그 위에 온다
         try:
             PLAT.raise_above(self.win)
             self.win.lift()
@@ -150,12 +187,17 @@ class FxLayer(object):
 
     def clear(self):
         self.floats = []
+        if self.twin is not None:
+            self.twin.clear()
         try:
             self.cv.delete("all")
         except Exception:
             pass
 
     def destroy(self):
+        if self.twin is not None:
+            self.twin.destroy()
+            self.twin = None
         try:
             self.win.destroy()
         except Exception:

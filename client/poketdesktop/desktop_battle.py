@@ -385,7 +385,9 @@ class DesktopBattle(object):
 
         if t == "move" and src and dst and self.layer:
             move = self.find_move(ev)
-            self.fx = FX.Effect(self, move, self.center(src), self.center(dst),
+            # 기술 연출도 '포켓몬 투명도' 를 따른다 (게시판 #1083) - 체력바 · 글씨는 또렷하게
+            stage = FX.faded(self, self.layer, FX.pet_alpha(self.app))
+            self.fx = FX.Effect(stage, move, self.center(src), self.center(dst),
                                 lambda: self.after(140, done), who=who, ev=ev)
             return self.fx.play()
         if t == "hit":

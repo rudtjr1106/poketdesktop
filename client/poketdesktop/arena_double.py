@@ -1175,8 +1175,9 @@ class ArenaDouble(A.Arena):
         self.after(FX_SAFE_MS, lambda: over(True))
         from . import move_fx                   # (battle_fx 와 서로 부른다 - 쓸 때 불러온다)
         lag = 0
+        fade = FX.pet_alpha(self.app)           # 기술 연출도 '포켓몬 투명도' 를 따른다 (게시판 #1083)
         for i, k in enumerate(targets):
-            stage = _SpreadStage(self, k, i == 0) if spread else self
+            stage = FX.faded(_SpreadStage(self, k, i == 0) if spread else self, self.layer, fade)
             fev = ev if i == 0 else dict(ev, charge=None, z=None)    # 숨는 기술 · Z기술은 첫 대상의 연출만
             try:
                 fx = FX.Effect(stage, move, self.center(src), self.center(self.active[k]), part,

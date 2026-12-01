@@ -451,6 +451,44 @@ class Hiding(object):
                 raise
 
 
+class _Faded(object):
+    """무대를 그대로 따르되 연출은 흐린 쌍둥이 레이어의 캔버스에 그린다 (faded, 게시판 #1083)."""
+
+    def __init__(self, stage, cv):
+        self._stage = stage
+        self.cv = cv
+
+    def __getattr__(self, name):
+        return getattr(self._stage, name)
+
+
+def pet_alpha(app):
+    """설정의 '포켓몬 투명도' (1.0 = 그대로). 바탕화면 배틀의 기술 연출이 이것을 따른다 (게시판 #1083)."""
+    from . import config
+    try:
+        return config.pet_alpha(getattr(app, "settings", None) or {})
+    except Exception:                                       # noqa: BLE001
+        return 1.0
+
+
+def faded(stage, layer, alpha):
+    """바탕화면 배틀의 Effect 에 넘길 무대 (게시판 #1083 - 기술 연출도 '포켓몬 투명도' 를 따른다).
+
+    포켓몬을 비치게 해 둔 사람에게 새 기술 연출만 또렷하게 터지면 눈에 띈다. 연출은 레이어의 흐린 쌍둥이
+    (fx_layer.FxLayer.faded)에 그리고 체력바 · 글씨는 원래 레이어에 또렷하게 둔다. 투명도가 그대로(1.0)거나
+    쌍둥이를 못 열면 무대를 그대로 준다 - 예전과 똑같다.
+    """
+    if layer is None or alpha is None or alpha >= 1.0:
+        return stage
+    try:
+        cv = layer.faded(alpha)
+    except Exception:                                       # noqa: BLE001
+        cv = None
+    if cv is None or cv is getattr(stage, "cv", None) or cv is getattr(layer, "cv", None):
+        return stage
+    return _Faded(stage, cv)
+
+
 class Effect(object):
     """캔버스 위에서 도는 연출 하나. 시간표(fx_kit.Show) 하나로 스스로 굴러간다.
 

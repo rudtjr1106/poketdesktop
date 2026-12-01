@@ -127,8 +127,8 @@ class SettingsWindow(ST.SettingsWindow):
     def _rows(self, s):
         self._num("포켓몬 크기", "도트를 이 높이에 맞춰 통일합니다.", 24, 120, 4, "%.0f px",
                   lambda: self.app.settings["targetHeight"], lambda v: self._set_size(int(v)))
-        self._num("포켓몬 투명도", "올릴수록 뒤가 비쳐 보입니다. 바탕화면을 걸어다니는 포켓몬과 거기서 싸우는 포켓몬에 "
-                  "적용됩니다. 99% 면 거의 보이지 않습니다.", 0, 100 - config.PET_OPACITY_MIN, 1, "%.0f%%",
+        self._num("포켓몬 투명도", "올릴수록 뒤가 비쳐 보입니다. 바탕화면을 걸어다니는 포켓몬과 거기서 싸우는 포켓몬, 그 "
+                  "배틀의 기술 연출에 적용됩니다 (체력바와 글씨는 또렷하게 둡니다). 99% 면 거의 보이지 않습니다.", 0, 100 - config.PET_OPACITY_MIN, 1, "%.0f%%",
                   lambda: 100 - int(round(config.pet_alpha(self.app.settings) * 100)),
                   lambda v: self._set_alpha(int(round(v))), big=10)
         self._num("창 투명도", "올릴수록 포스크탑 창(관리 · 가방 · 게시판 · 설정 등) 뒤가 비쳐 보입니다. 바탕화면 포켓몬은 "
