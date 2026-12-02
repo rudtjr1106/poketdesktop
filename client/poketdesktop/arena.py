@@ -17,6 +17,7 @@
 그래서 cleanup() 은 몇 번을 불러도 안전하고, 중간에 무엇이 터지든
 반드시 불린다.
 """
+import time
 import tkinter as tk
 import traceback
 
@@ -130,9 +131,10 @@ class StopPlate(object):
     있을 때만 온다 - 마우스를 올리면 포커스를 가져온다 (남의 창에서 타이핑하는 중에 뺏지 않는다).
     """
 
-    def __init__(self, root, rect, work, on_stop, label="대전 다시 보기"):
+    def __init__(self, root, rect, work, on_stop, label="대전 다시 보기", speed=None, on_speed=None):
         self.root = root
         self.on_stop = on_stop
+        self.on_speed = on_speed
         self.alive = True
         win = self.win = tk.Toplevel(root)
         win.overrideredirect(True)
@@ -141,6 +143,13 @@ class StopPlate(object):
         row.pack(padx=1, pady=1)
         tk.Label(row, text=label, bg=U.BG, fg=U.FG, font=U.FONT_S
                  ).pack(side="left", padx=(8, 4), pady=3)
+        # 빠르기 (게시판 #1096): 누를 때마다 1배 -> 2배 -> 4배 -> 1배. on_speed(배수) 를 부른다
+        self.speed_lbl = None
+        if on_speed is not None:
+            self.speed_lbl = tk.Label(row, text="", bg=U.BG2, fg=U.FG, font=U.FONT_S, cursor="hand2", padx=6)
+            self.speed_lbl.pack(side="left", padx=(4, 2), pady=3)
+            self.speed_lbl.bind("<Button-1>", lambda _e: self.next_speed())
+            self.paint_speed(speed or 1)
         self.x = tk.Label(row, text="×", bg=U.BG, fg=U.FG_DIM, font=U.FONT_B,
                           cursor="hand2", padx=5)
         self.x.pack(side="left")
@@ -168,6 +177,24 @@ class StopPlate(object):
             self.win.focus_set()
         except tk.TclError:
             pass
+
+    def paint_speed(self, n):
+        self.speed = n
+        if self.speed_lbl is None:
+            return
+        try:
+            self.speed_lbl.configure(text="%d배속" % n, fg=U.ACCENT if n > 1 else U.FG)
+        except tk.TclError:
+            pass
+
+    def next_speed(self):
+        """빠르기 단추를 눌렀다 - 다음 배수로 (#1096)."""
+        if not self.alive or self.on_speed is None:
+            return
+        speeds = config.ARENA_SPEEDS
+        n = speeds[(speeds.index(self.speed) + 1) % len(speeds)] if self.speed in speeds else speeds[0]
+        self.paint_speed(n)
+        self.on_speed(n)
 
     def stop(self):
         """× 나 Esc. 한 번만 알린다."""
@@ -219,14 +246,46 @@ class Arena(object):
         # 이름표를 막아 둔 Overlay. _setup 이 막고 cleanup 이 한 번만 푼다.
         self._names_ov = None
         self.stop_plate = None        # 그만 보기 × 판 (_setup 이 띄우고 cleanup 이 닫는다)
+        # 빠르기 (2026-12-02, 게시판 #1096 - 랭크전을 매일 스무 판씩 보는데 시간이 오래 걸린다): 1 · 2 · 4 배.
+        # 기다리는 간격(after 의 60ms 넘는 것) · 걸음 · 기술 연출의 시계를 그 배수만큼 줄인다. 그림을 다시 그리는 틱
+        # (33ms 걸음 한 칸 · 체력바)은 그대로라 빠르게 해도 CPU 가 늘지 않는다. 재생 중에 바꿔도 연출이 튀지 않게
+        # 연출 시계는 바꾼 순간에 이어 붙인다 (_sclock).
+        self.speed = config.arena_speed(getattr(app, "settings", None))
+        self._clk_at = time.monotonic() * 1000.0
+        self._clk_val = self._clk_at
+        if self.speed > 1 and not hasattr(type(self), "fx_clock"):
+            # 1배면 예전 그대로 (Effect 가 제 시계를 쓴다). 더블(ArenaDouble)은 제 fx_clock 이 _sclock 을 본다
+            self.fx_clock = self._sclock
 
     # ---------------- 도구 ----------------
     def after(self, ms, fn):
         if self.closed:
             return None
+        if self.speed > 1 and ms >= 60:
+            ms = max(30, int(ms / self.speed))      # 기다리는 간격만 줄인다 (그리는 틱은 그대로, #1096)
         j = self.root.after(ms, fn)
         self.jobs.append(j)
         return j
+
+    def _sclock(self):
+        """빨리 감는 시계 (ms) - 빠르기를 바꾼 순간부터 그 배수로 간다 (기술 연출이 본다, #1096)."""
+        now = time.monotonic() * 1000.0
+        return self._clk_val + (now - self._clk_at) * self.speed
+
+    def set_speed(self, n):
+        """빠르기를 바꾼다 (그만 보기 판의 빠르기 단추). 다음 판도 이 빠르기로 (설정 arenaSpeed)."""
+        n = config.arena_speed({"arenaSpeed": n})
+        self._clk_val, self._clk_at = self._sclock(), time.monotonic() * 1000.0
+        self.speed = n
+        if n > 1 and "fx_clock" not in self.__dict__ and not hasattr(type(self), "fx_clock"):
+            self.fx_clock = self._sclock
+        st = getattr(self.app, "settings", None)
+        if isinstance(st, dict) and st.get("arenaSpeed") != n:
+            st["arenaSpeed"] = n
+            try:
+                config.save_settings(st)
+            except Exception:                               # noqa: BLE001
+                pass
 
     def _cancel_jobs(self):
         for j in self.jobs:
@@ -305,7 +364,8 @@ class Arena(object):
         self.layer = FL.open_layer(self.root, rect)
         # 언제든 끌 수 있게 (×, Esc). 끄는 길은 끝나는 다른 길들과 같은 cleanup 이다.
         try:
-            self.stop_plate = StopPlate(self.root, rect, self.work, self.stop)
+            self.stop_plate = StopPlate(self.root, rect, self.work, self.stop, speed=self.speed,
+                                        on_speed=self.set_speed)
         except Exception as e:                              # noqa: BLE001
             self.stop_plate = None
             config.log("투기장 그만 보기 단추를 못 띄웠습니다: %s" % e)
@@ -523,7 +583,7 @@ class Arena(object):
         """
         tx, ty = L.feet_to_topleft(sx, sy, pet.fw, pet.fh)
         x0, y0 = pet.x, pet.y
-        steps = max(1, int(ms / 33))
+        steps = max(1, int(ms / 33 / self.speed))           # 빠르기만큼 걸음 수를 줄인다 (한 걸음 33ms 는 그대로, #1096)
         pet.state = "walk"
 
         def go(i):

@@ -139,6 +139,9 @@ DEFAULTS = {
     # 창을 띄울 화면 (게시판 #1060, 듀얼 모니터 - win_screen.py): "main" 주 화면 · "pets" 포켓몬이 돌아다니는 화면 ·
     # "x1,y1,x2,y2" 고른 화면. 관리 · 설정 · 관장 · 배틀 창이 그 화면 가운데에 뜬다. 모니터가 한 대면 설정 줄이 없다.
     "winScreen": "main",
+    # 대전 다시 보기 빠르기 (2026-12-02, 게시판 #1096 - 랭크전 스무 판을 다 보려니 시간이 오래 걸린다): 1 · 2 · 4 배.
+    # 재생 위의 '대전 다시 보기 ×' 판에서 누를 때마다 바꾸고, 다음 판도 그 빠르기로 튼다 (arena_speed).
+    "arenaSpeed": 1,
     # --- 동작 ---
     "syncSeconds": 90,       # 서버와 목록을 맞추는 주기(초)
     # 야생 배틀에서 잡기 좋게 싸울지 (desktop_battle 의 잡기 모드).
@@ -274,6 +277,18 @@ def hide_seek(settings):
     """지금 숨바꼭질을 하나 - 고른 값이 켜짐이고 풀숲 보이기도 켜짐 (풀숲을 끄면 같이 꺼진다)."""
     s = settings or {}
     return bool(s.get("showGrass", True)) and hide_pref(s)
+
+
+ARENA_SPEEDS = (1, 2, 4)      # 대전 다시 보기 빠르기 (#1096) - 누를 때마다 다음 것으로
+
+
+def arena_speed(settings):
+    """대전 다시 보기 빠르기 (1 · 2 · 4). 이상한 값은 1."""
+    try:
+        v = int((settings or {}).get("arenaSpeed", 1))
+    except (TypeError, ValueError):
+        return 1
+    return v if v in ARENA_SPEEDS else 1
 
 
 def pet_alpha(settings):

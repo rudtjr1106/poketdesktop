@@ -693,7 +693,7 @@ class ArenaDouble(A.Arena):
 
     def fx_clock(self):
         """기술 연출의 시계 (battle_fx.Effect 가 본다). 빨리 돌리면 연출이 그만큼 짧아진다."""
-        return time.monotonic() * 1000.0 * self.fx_speed
+        return self._sclock() * self.fx_speed              # 빠르기(#1096)까지 - 바꿔도 이어 붙는다 (A.Arena._sclock)
 
     # ---------------- 도트 찾기 ----------------
     def _pet_for(self, side, slot):
@@ -738,7 +738,7 @@ class ArenaDouble(A.Arena):
         """
         tx, ty = L.feet_to_topleft(sx, sy, pet.fw, pet.fh)
         x0, y0 = pet.x, pet.y
-        steps = max(1, int(ms / 33))
+        steps = max(1, int(ms / 33 / self.speed))           # 빠르기 (A.Arena.speed, #1096)
         self._walk_no += 1
         tok = self._walk_no
         self._moving[id(pet)] = tok

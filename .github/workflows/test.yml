@@ -493,6 +493,10 @@ jobs:
       - name: 기술 연출 투명도 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/test_fx_fade.py
+      # 대전 다시 보기 빠르기 (#1096): 그만 보기 판의 1 · 2 · 4배속 - 기다리는 간격 · 걸음 · 연출 시계
+      - name: 대전 다시 보기 빠르기 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/test_arena_speed.py
       # 멈춤 감지 (1.13.3): 앱이 멈추면 강제 종료를 묻는다 (맥은 Dock 에 안 떠서 '강제 종료' 창에 안 나온다)
       - name: 멈춤 감지 (진짜로 멈춘 프로세스)
         if: matrix.shard == 2
@@ -817,6 +821,9 @@ jobs:
       # 기술 연출도 포켓몬 투명도를 따른다 (#1083): 흐린 쌍둥이 레이어에 연출만 - 체력바 · 글씨는 또렷하게
       - name: 기술 연출 투명도 (진짜 Tk)
         run: python client/test_fx_fade.py
+      # 대전 다시 보기 빠르기 (#1096): 그만 보기 판의 1 · 2 · 4배속 - 기다리는 간격 · 걸음 · 연출 시계
+      - name: 대전 다시 보기 빠르기 (진짜 Tk)
+        run: python client/test_arena_speed.py
       # 멈춤 감지 (1.13.3): 앱이 멈추면 강제 종료를 묻는다 (맥은 Dock 에 안 떠서 '강제 종료' 창에 안 나온다)
       - name: 멈춤 감지 (진짜로 멈춘 프로세스)
         run: python client/test_watchdog.py
