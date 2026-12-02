@@ -43,6 +43,19 @@ def chk(name, cond, got=""):
         print("  FAIL %s   %s" % (name, got))
 
 
+class Clock(object):
+    """arena 모듈이 보는 time 대신 (연출 시계를 정확히 잰다 - CI 기기는 sleep 이 늘어난다)."""
+
+    def __init__(self):
+        self.t = 1000.0                       # 초
+
+    def monotonic(self):
+        return self.t
+
+    def tick(self, sec):
+        self.t += sec
+
+
 class SpeedApp(TC.FakeApp):
     def __init__(self, root, speed=None):
         TC.FakeApp.__init__(self, root)
@@ -101,16 +114,22 @@ def main():
         finally:
             root.after = real_after
         chk("기다리는 간격만 줄인다 (240 -> 60, 80 -> 30) · 그리는 틱 33 은 그대로", asked == [240, 33, 60, 33, 30], asked)
-        t0 = four.fx_clock()
-        time.sleep(0.05)
-        d4 = four.fx_clock() - t0
-        chk("4배: 연출 시계가 네 배로 간다", 150 <= d4 <= 400, round(d4))
-        four.set_speed(1)
-        t1 = four.fx_clock()
-        chk("빠르기를 바꿔도 시계가 이어진다 (거꾸로 · 크게 튀지 않는다)", 0 <= t1 - (t0 + d4) < 60, round(t1 - (t0 + d4)))
-        time.sleep(0.05)
-        d1 = four.fx_clock() - t1
-        chk("  1배로 돌리면 제 속도", 35 <= d1 <= 120, round(d1))
+        clock = Clock()
+        A.time = clock                         # 연출 시계만 흉내 낸 시계로 (sleep 없이 정확히)
+        try:
+            four.set_speed(4)                  # 흉내 낸 시계에서 다시 잡는다
+            t0 = four.fx_clock()
+            clock.tick(0.05)
+            d4 = four.fx_clock() - t0
+            chk("4배: 연출 시계가 네 배로 간다 (50ms -> 200)", abs(d4 - 200) < 1e-6, d4)
+            four.set_speed(1)
+            t1 = four.fx_clock()
+            chk("빠르기를 바꿔도 시계가 이어진다 (튀지 않는다)", abs(t1 - (t0 + d4)) < 1e-6, t1 - (t0 + d4))
+            clock.tick(0.05)
+            d1 = four.fx_clock() - t1
+            chk("  1배로 돌리면 제 속도 (50ms -> 50)", abs(d1 - 50) < 1e-6, d1)
+        finally:
+            A.time = time
         chk("단추로 바꾸면 설정에 남는다 (다음 판도)", four.app.settings.get("arenaSpeed") == 1)
         four.set_speed(2)
         chk("  2배로 바꾸면 2", four.app.settings.get("arenaSpeed") == 2 and four.speed == 2)
@@ -152,10 +171,16 @@ def main():
         print("\n=== 2:2 투기장 ===")
         dbl = AD.ArenaDouble(SpeedApp(root, 2), {"id": 2, "events": [{"t": "teams", "me": [], "foe": []}]})
         dbl.fx_speed = 1.5
-        t0 = dbl.fx_clock()
-        time.sleep(0.05)
-        d = dbl.fx_clock() - t0
-        chk("2:2: 연출 시계 = 빠르기 2 x 판 줄이기 1.5 (= 3배)", 110 <= d <= 300, round(d))
+        clock = Clock()
+        A.time = clock
+        try:
+            dbl.set_speed(2)
+            t0 = dbl.fx_clock()
+            clock.tick(0.05)
+            d = dbl.fx_clock() - t0
+        finally:
+            A.time = time
+        chk("2:2: 연출 시계 = 빠르기 2 x 판 줄이기 1.5 (= 3배, 50ms -> 150)", abs(d - 150) < 1e-6, d)
         chk("  2:2 는 제 fx_clock 을 그대로 쓴다 (빠르기로 덮지 않는다)", "fx_clock" not in dbl.__dict__)
 
         print("\n=== 4. 진짜로 열고 닫는다 ===")
