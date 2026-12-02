@@ -97,6 +97,10 @@ IV_GYM = 31                 # 관장 포켓몬의 개체값 (tools/build_gyms.py
 
 # 추정 데미지(EST_RNG 는 난수 0.977 쯤)를 평균 난수(0.925)로 낮춰 "쓰러뜨릴 수 있나" 를 본다
 KO_ROLL = 0.95
+# 쓰러뜨리는 기술끼리는 뒤탈(내 능력 하락 · 반동 · 내 체력 · 다음 턴 쉬기)이 있는 쪽을 이만큼 덜 친다 (_foe_move, 게시판 #1095)
+KO_DRAWBACK_MULT = 0.9
+# 상대가 무엇을 하느냐에 따라 실패하는 공격 - '확실한 KO' 가 이것만 남으면 뒤탈 있는 KO 를 빼지 않는다 (_secure_ko)
+KO_IFFY = set(AF.NEED_FOE_ATTACK) | {"UPPERHAND", "FOCUSPUNCH"}
 
 
 def works(md):
@@ -500,6 +504,10 @@ class TrainerBattle(object):
                 score = target.hp * acc                    # 맞으면 끝, 명중률이 곧 값이다
             elif d * KO_ROLL >= target.hp:
                 score = target.hp * acc * (3.0 if first else 1.6)
+                if self.KO_DRAWBACK and self._drawback(user, md):
+                    # 쓰러뜨리는 값은 같아도 뒤탈 있는 기술은 뒤로 (게시판 #1095). 위의 KO 점수가 바로 위 감점(반동 ·
+                    # 내 능력 하락)을 덮어써서, 아무 기술로나 쓰러뜨릴 상대에게도 오버히트가 라이트닝드라이브와 같은 값이었다.
+                    score *= KO_DRAWBACK_MULT
             if their_ko and not first:
                 score *= 0.35                              # 쓰기 전에 쓰러질 공산이 크다
             score *= am
@@ -734,6 +742,27 @@ class TrainerBattle(object):
     # 꺼진다). 사람의 수 어림(_human_replies) · 바꿔 들어갈 자리(_safe_switches) · 확실한 KO 가 막힐 기술을 세지 않는다.
     # 벤치마크에서 한쪽만 끄려고 따로 둔다.
     EST_WONDERGUARD = True
+    # 뒤탈 없는 KO 를 먼저 (2026-12-02, 게시판 #1095 우가우가 '아무 기술이나 쓰면 킬하는데 오버히트'). 랭크 80526: 미라이돈 앞의
+    # 따라큐(115/131, 탈은 이미 벗겨짐)를 라이트닝드라이브 · 볼트체인지 · 오버히트가 다 확실히 쓰러뜨렸는데 셋이 같은 '확실한 KO'
+    # 로 셈에 들어가, 아래 WAR_LOCKED_REPLY 의 헛갈래에 밀려 오버히트가 뽑혔다 (특공 -2 의 값은 형세 평가에서 0.6 뿐).
+    #   - WAR_KO_CLEAN: _secure_ko 가 여럿이면 뒤탈(_drawback) 없는 것만 남긴다 (하나라도 남을 때).
+    #   - KO_DRAWBACK: 관장 AI 의 KO 점수(_foe_move)가 반동 · 능력 하락 감점을 덮어쓰지 않게 다시 얹는다 (관장 배틀에도 든다).
+    WAR_KO_CLEAN = True
+    KO_DRAWBACK = True
+    # 상대가 이번 턴에 교체할 수 없으면 사람의 수(_human_replies)에서 교체 갈래를 뺀다 (같은 #1095). 랭크는 양쪽이 다 AI 라
+    # 막 쓰러진 자리에 낸 선수(RANK_FRESH_LOCK) · 지난 턴에 바꾼 선수는 그 턴에 안 바꾼다 - 그런데 거울 판은 그것을 몰라서,
+    # 일어날 수 없는 '따라큐 -> 하마돈' 갈래(무게 0.20)를 최악 섞기(WAR2_RISK)가 끌어와 라이트닝드라이브를 -1.95 로 쳤다.
+    # me_locked 는 랭크 거울 판(party_battle._RankedWar)만 채운다 - 길드전의 사람은 언제든 바꿀 수 있다.
+    WAR_LOCKED_REPLY = True
+    me_locked = False
+    # 상대의 테라스탈을 내다본다 (2026-12-02, 게시판 #1100 TOMOONG '효과 없는 기술'). 랭크는 양쪽 다 엔진의 같은 규칙
+    # (Battle._tera_worth, 난수 없음)으로 턴 처음에 테라스탈하는데, 거울 판은 상대(사람 자리)의 테라스탈을 안 켜서 비행 테라로
+    # 바꿀 대도각참에게 지진 · 페어리 테라로 바꿀 미라이돈에게 용성군을 썼다 (488 의 1:1 무효 공격 40번 가운데 5번). 켜면
+    #   - 사본(_war_search · _war_pick)에서 상대도 그 규칙대로 테라스탈한다 (기술을 쓸 때만 - 진짜 판과 같다).
+    #   - 무효 판정(_no_effect) · 확실한 KO(_secure_ko)는 이번 턴에 테라스탈할 타입으로 본다 (_opp_tera_now).
+    # opp_tera 는 랭크 거울 판만 켠다 - 길드전 · 관장의 사람은 스스로 정한다.
+    WAR_OPP_TERA = True
+    opp_tera = False
     # 헛수(지금 쓰면 아무 일도 없는 변화기)에 매기는 감점 (2026-11-01, 사용자 '아 멍청하네 하는 느낌이 없으면'). 깔기를
     # 또 깔기 · 벽을 또 세우기 · 방어 연달아 · 체력이 가득한데 회복 · 랭크가 꽉 찼는데 또 올리기, 그 밖에 관장 AI 가
     # '소용없다(0)' 고 보는 것 (이미 혼란인 상대에게 이상한빛 · 넘길 것 없는 배턴터치 ...). 사본에서는 한 턴을 그냥 넘긴
@@ -854,6 +883,7 @@ class TrainerBattle(object):
                     sim = TrainerBattle.load(self.dex, json.loads(blob))
                     sim._sim = True
                     sim.rng.seed(seed)
+                    self._sim_opp_tera(sim)
                     ev = []
                     sim._switch("foe", i, ev, trigger=True, fresh=False)
                     sim.foe_switched_last = False
@@ -890,13 +920,73 @@ class TrainerBattle(object):
             out.append(i)
         return out
 
+    def _opp_tera_now(self):
+        """이번 턴에 상대(사람 자리)가 테라스탈할 타입, 안 하면 None (WAR_OPP_TERA - 랭크 거울 판만, opp_tera).
+
+        진짜 랭크 판과 같은 규칙이다 - 엔진의 Battle._tera_worth (난수 없음, 지금 나와 있는 둘을 보고 정한다).
+        """
+        if not (self.WAR_OPP_TERA and self.opp_tera):
+            return None
+        me, bt = self.me, self.bt
+        if me is None or not me.alive() or me.tera or bt.me is not me:
+            return None
+        # 한 수를 고르는 동안 _no_effect 가 기술마다 부른다 - 판이 그대로면 한 번만 센다 (_tera_worth 는 어림 넷)
+        key = (self.turn, self.mi, self.fi, me.hp, self.foe.hp, tuple(sorted(bt.tera_done)))
+        c = self.__dict__.get("_opp_tera_c")
+        if c is not None and c[0] == key:
+            return c[1]
+        t = bt.can_tera("me") if bt._tera_worth("me") else None
+        self._opp_tera_c = (key, t)
+        return t
+
+    def _sim_opp_tera(self, sim):
+        """셈의 사본에서도 상대(사람 자리)가 진짜 랭크 판처럼 테라스탈하게 한다 (WAR_OPP_TERA, act 가 기술을 쓸 때만 켠다)."""
+        if self.WAR_OPP_TERA and self.opp_tera:
+            sim.bt.auto_tera["me"] = True
+
+    def _with_opp_tera(self, fn, *args):
+        """fn(*args) 를 상대가 이번 턴에 테라스탈한 셈 치고 센다 (_opp_tera_now). 셈이 끝나면 되돌린다."""
+        me = self.me
+        t = None if (me is None or me.tera) else self._opp_tera_now()
+        if not t:
+            return fn(*args)
+        me.tera = t
+        try:
+            return fn(*args)
+        finally:
+            me.tera = None
+
+    @staticmethod
+    def _drawback(user, md):
+        """쓰면 내 쪽이 손해를 보는 공격인가 (게시판 #1095): 내 능력이 떨어진다(오버히트 · 용성군 · 인파이트) · 반동
+        (브레이브버드) · 내 체력을 깎는다(철거침 · 대폭발) · 다음 턴을 쉰다(파괴광선). 심술꾸러기 · 돌머리는 뒤탈이 아니다."""
+        md = md or {}
+        k = MC.key(md)
+        if md.get("statSelf") and any(c < 0 for _st, c in (md.get("stat") or [])) and not A.has(user, "CONTRARY"):
+            return True
+        if (md.get("drain") or 0) < 0 and not A.has(user, "ROCKHEAD", "MAGICGUARD"):
+            return True
+        return k in AF.SELF_KO or k in AF.SELF_HALF or "recharge" in SM.flags(md)
+
     def _secure_ko(self):
         """이번 턴에 확실히 쓰러뜨리는 기술들 - 데미지가 넉넉하고(KO_ROLL), 명중 90% 이상, 먼저 쓰러지지 않는다.
 
         체력이 가득한 상대의 기합의띠 · 옹골참은 확실하지 않으니 뺀다. **상대가 이번 턴에 내 남은 체력의
         KO_FORCE_THREAT 도 못 깎으면 강제하지 않는다** - 그 앞에서 랭크를 쌓는 것은 공짜다 (셈이 정한다).
         벤치마크에서 늘 강제했더니 승률이 0.528 -> 0.490 으로 내려갔다.
+
+        여럿이면 뒤탈(_drawback) 없는 것만 남긴다 (WAR_KO_CLEAN, 하나라도 남을 때). 상대가 이번 턴에 테라스탈하면
+        그 타입으로 센다 (WAR_OPP_TERA).
         """
+        out = self._with_opp_tera(self._secure_ko_now)
+        if self.WAR_KO_CLEAN and len(out) > 1:
+            clean = [k for k in out if not self._drawback(self.foe, self.bt.move_of(k))]
+            # 기습 · 선더클랩 · 선취 · 힘껏펀치는 상대가 무엇을 하느냐에 달렸다 - 그것만 남는다고 뒤탈 있는 KO 를 빼지 않는다
+            if any(k not in KO_IFFY for k in clean):
+                out = clean
+        return out
+
+    def _secure_ko_now(self):
         foe, me = self.foe, self.me
         if not foe.alive() or not me.alive():
             return []
@@ -957,6 +1047,7 @@ class TrainerBattle(object):
                     sim._sim = True
                     sim._forced = opt
                     sim.rng.seed(seed)
+                    self._sim_opp_tera(sim)
                     try:
                         sim.act(kind, value)
                         sim._rollout(self.WAR2_DEPTH)
@@ -1056,7 +1147,11 @@ class TrainerBattle(object):
         return 0.0
 
     def _no_effect(self, key):
-        """이 공격 기술이 지금 나와 있는 상대에게 아무 효과가 없나 (타입 무효 · 막는 특성). 변화기는 아니다."""
+        """이 공격 기술이 지금 나와 있는 상대에게 아무 효과가 없나 (타입 무효 · 막는 특성). 변화기는 아니다.
+        상대가 이번 턴에 테라스탈하면 그 타입으로 본다 (WAR_OPP_TERA - 비행 테라로 바꿀 상대에게 지진)."""
+        return self._with_opp_tera(self._no_effect_now, key)
+
+    def _no_effect_now(self, key):
         md = self.bt.move_of(key)
         if not md or not MC.attacks(md):
             return False
@@ -1167,7 +1262,8 @@ class TrainerBattle(object):
             moves.append((self._est(me, foe, k) * self._hit_rate(self.bt.move_of(k), me, foe), k))
         moves.sort(key=lambda x: (-x[0], x[1]))
         out = [(w, "move", k) for w, (_d, k) in zip(self.WAR_REPLY[:2], moves)]
-        if not (SM.trapped(self.bt, me) or SM.must_stay(me)):
+        # 이번 턴에 못 바꾸는 상대(랭크의 막 낸 선수 · 지난 턴에 바꾼 선수 - me_locked)의 교체 갈래는 없다 (WAR_LOCKED_REPLY, #1095)
+        if not (SM.trapped(self.bt, me) or SM.must_stay(me) or (self.WAR_LOCKED_REPLY and self.me_locked)):
             sw = [(self._standing(f, foe), i) for i, f in enumerate(self.me_team) if f.alive() and i != self.mi]
             if sw:
                 out.append((self.WAR_REPLY[2], "switch", max(sw)[1]))
@@ -1501,10 +1597,14 @@ class TrainerBattle(object):
         # 바꿔 넣은 포켓몬을 그 턴에 바로 테라스탈시켜 내 기술을 받았다 (본가는 기술을 고를 때만 테라스탈한다).
         keep_tera = bt.auto_tera.get("foe")
         bt.auto_tera["foe"] = bool(keep_tera) and foe_slot is None
+        # 사람 자리의 저절로 테라스탈은 랭크 거울 판의 사본만 켠다 (_sim_opp_tera) - 그것도 기술을 쓸 때만 (진짜 랭크 판과 같다)
+        keep_me_tera = bt.auto_tera.get("me")
+        bt.auto_tera["me"] = bool(keep_me_tera) and kind == "move"
         try:
             bt.tera_step({"me": bool(tera) and kind == "move"}, ev)
         finally:
             bt.auto_tera["foe"] = keep_tera
+            bt.auto_tera["me"] = keep_me_tera
         bt.z_request("me", me_move, bool(z) and kind == "move")
         bt._auto_z("foe", foe_move)            # 길드전 방어 AI 만 켜져 있다 (관장은 auto_z 가 꺼져 있다)
 

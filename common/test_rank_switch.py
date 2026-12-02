@@ -36,6 +36,12 @@
    18. 그래서 노말 테라피스 껍질몬이 악 기술 앞에서 테라스탈한다 (_tera_worth). 노말에 굉장한 격투 기술이 있으면 안 한다.
    19. 노말 테라 껍질몬 앞의 토게키스: 사람의 수 어림 맨 위가 파동탄 · 방탄 짜랑고우거는 '안전한 교체' 에 든다.
    20. 판 전체: 드닐레이브(깨물어부수기) 앞의 선봉 껍질몬이 첫 턴에 노말 테라스탈하고 살아남는다.
+   21. 이번 턴에 못 바꾸는 상대(막 쓰러진 자리에 낸 선수 · 지난 턴에 바꾼 선수)는 셈의 '상대가 바꾸면' 갈래가 없다
+       (2026-12-02 게시판 #1095, WAR_LOCKED_REPLY). 길드전(사람 상대)은 그대로 교체 갈래가 있다.
+   22. #1095 장면(미라이돈 앞의 탈 벗겨진 따라큐, 뒤에 하마돈): 아무 기술로나 쓰러뜨리면 오버히트 대신 라이트닝드라이브.
+       '확실한 KO' 가 여럿이면 뒤탈(능력 하락 · 반동 ...) 없는 것만 남긴다 (WAR_KO_CLEAN). 21 · 22 하나씩만 켜도 고친다.
+   23. 상대가 이번 턴에 테라스탈할 타입을 내다본다 (2026-12-02 게시판 #1100, WAR_OPP_TERA): 비행 테라피스 대도각참 앞의
+       한카리아스가 지진을 안 쓴다. 셈의 사본에서도 상대가 기술을 쓸 때만 테라스탈한다. 길드전은 안 내다본다.
 """
 import os
 import sys
@@ -44,6 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
+import json                                  # noqa: E402
 import random                                # noqa: E402
 
 from common import battle as B               # noqa: E402
@@ -586,6 +593,156 @@ def t_껍질몬_테라(dex):
     chk("20. (견줌) 끄면 테라스탈 없이 첫 턴에 쓰러졌다", all(not t and d for t, d in off), off)
 
 
+WAR_1095 = ("WAR_LOCKED_REPLY", "WAR_KO_CLEAN", "KO_DRAWBACK", "WAR_OPP_TERA")
+
+
+def ranked(dex, a, b, seed=7, orb=False):
+    """fresh 와 같고 테라오브를 줄 수 있다."""
+    pb = PB.PartyBattle(dex, a, b, seed, keystone={"me": False, "foe": False}, zring={"me": False, "foe": False},
+                        war_ai=True, tera_orb={"me": orb, "foe": orb})
+    pb.events.append({"t": "teams"})
+    pb.round_no = 1
+    bt = pb._round_battle()
+    pb._entry_abilities(bt)
+    return pb, bt
+
+
+def flags(**kw):
+    """TrainerBattle 의 #1095 · #1100 스위치를 바꾸고 예전 값을 돌려준다 (restore(keep) 로 되돌린다)."""
+    keep = dict((k, getattr(TB.TrainerBattle, k)) for k in WAR_1095)
+    for k, v in kw.items():
+        setattr(TB.TrainerBattle, k, v)
+    return keep
+
+
+def restore(keep):
+    for k, v in keep.items():
+        setattr(TB.TrainerBattle, k, v)
+
+
+def t_1095(dex):
+    """21 · 22 · 23: 아무 기술로나 쓰러뜨릴 상대에게 오버히트 (게시판 #1095) · 같은 턴 테라스탈에 막히는 기술 (#1100)."""
+    print("\n=== 랭크 AI: 뒤탈 없는 KO · 못 바꾸는 상대 · 상대의 테라스탈 (게시판 #1095 · #1100) ===")
+    mira = mon("MIRAIDON", ["DRAGONPULSE", "OVERHEAT", "ELECTRODRIFT", "VOLTSWITCH"], ability="HADRONENGINE",
+               nature="MODEST")
+    mimi = mon("MIMIKYU", ["SHADOWCLAW", "SHADOWSNEAK", "PLAYROUGH", "SWORDSDANCE"], ability="DISGUISE",
+               nature="ADAMANT")
+    hippo = mon("HIPPOWDON", ["EARTHQUAKE", "STONEEDGE", "ICEFANG", "FIREFANG"], held="CHOICEBAND",
+                ability="SANDSTREAM", nature="ADAMANT")
+    zac = mon("ZACIAN", ["PLAYROUGH", "SACREDSWORD", "IRONHEAD", "SWORDSDANCE"], ability="INTREPIDSWORD")
+
+    # 21. 한쪽만 쓰러져 낸 선수는 그 턴에 못 바꾼다 (RANK_FRESH_LOCK) - 상대(미라이돈 쪽)의 거울 판이 그것을 안다
+    pb, bt = ranked(dex, [mira], [zac, mimi, hippo])
+    bt.foe.hp = 0
+    pb._war_advance("foe")
+    m = pb._mirror("me")
+    chk("21. 막 낸 상대는 거울 판에서 '못 바꾼다' (me_locked)", m.me_locked is True, m.me_locked)
+    chk("21. 못 바꾸는 상대의 교체 갈래가 없다", all(r[1] != "switch" for r in m._human_replies()), m._human_replies())
+    pb.switched_last["foe"] = False
+    m = pb._mirror("me")
+    chk("21. 바꿀 수 있는 상대면 교체 갈래가 있다", not m.me_locked and any(r[1] == "switch" for r in m._human_replies()),
+        m._human_replies())
+    gw = TB.TrainerBattle(dex, [mimi, hippo], {"id": "gw:t", "name": "AI", "role": "[t]", "level": 50, "ai": "war",
+                                              "team": [mira, zac], "noMega": True}, random.Random(1))
+    gw.start()
+    chk("21. 길드전(사람 상대)은 그대로 - 교체 갈래가 있다",
+        not gw.me_locked and any(r[1] == "switch" for r in gw._human_replies()), gw._human_replies())
+
+    # 22. #1095 장면: 탈이 벗겨진 따라큐(라이트닝드라이브 · 볼트체인지 · 오버히트가 다 확실한 KO), 뒤에 하마돈.
+    def scene(seed):
+        pb, bt = ranked(dex, [mira], [mimi, hippo], seed=seed)
+        bt.foe.ab["busted"] = True
+        bt.foe.hp = int(bt.foe.maxhp * 0.5)
+        pb.switched_last["foe"] = True                 # 막 쓰러진 자리에 낸 따라큐 (RANK_FRESH_LOCK)
+        return pb
+
+    def plans(**kw):
+        keep = flags(**kw)
+        try:
+            return [scene(s)._war_plan("me")[1] for s in range(10)]
+        finally:
+            restore(keep)
+    m = scene(0)._mirror("me")
+    chk("22. 뒤탈 없는 확실한 KO 만 남는다 (오버히트 빠짐)", "OVERHEAT" not in m._secure_ko()
+        and "ELECTRODRIFT" in m._secure_ko(), m._secure_ko())
+    keep = flags(WAR_KO_CLEAN=False)
+    chk("22. (견줌) 끄면 오버히트도 '확실한 KO' 다", "OVERHEAT" in m._secure_ko(), m._secure_ko())
+    restore(keep)
+    m._secure_ko_now = lambda: ["SUCKERPUNCH", "OVERHEAT"]
+    chk("22. 남는 것이 기습(상대가 공격해야 통한다)뿐이면 뒤탈 있는 KO 를 빼지 않는다",
+        m._secure_ko() == ["SUCKERPUNCH", "OVERHEAT"], m._secure_ko())
+    m._secure_ko_now = lambda: ["SUCKERPUNCH", "OVERHEAT", "ELECTRODRIFT"]
+    chk("  확실한 기술이 하나라도 남으면 뺀다", m._secure_ko() == ["SUCKERPUNCH", "ELECTRODRIFT"], m._secure_ko())
+    got = plans()
+    chk("22. 열 판 다 라이트닝드라이브", got == ["ELECTRODRIFT"] * 10, got)
+    off = plans(WAR_LOCKED_REPLY=False, WAR_KO_CLEAN=False, KO_DRAWBACK=False)
+    chk("22. (견줌) 끄면 오버히트를 골랐다 (#1095)", "OVERHEAT" in off, off)
+    lock_only = plans(WAR_KO_CLEAN=False, KO_DRAWBACK=False)
+    clean_only = plans(WAR_LOCKED_REPLY=False)
+    chk("22. 교체 갈래만 빼도 고친다", "OVERHEAT" not in lock_only, lock_only)
+    chk("22. 뒤탈 없는 KO 만 남겨도 고친다", "OVERHEAT" not in clean_only, clean_only)
+
+    # 23. 비행 테라피스 대도각참 - 지진은 효과가 굉장하지만 테라스탈하면 무효. 랭크에서는 그 턴에 테라스탈한다 (_tera_worth)
+    kg = mon("KINGAMBIT", ["KOWTOWCLEAVE", "SUCKERPUNCH", "IRONHEAD", "SWORDSDANCE"], held="FLYINGTERASHARD",
+             ability="SUPREMEOVERLORD", nature="ADAMANT")
+    gar = mon("GARCHOMP", ["EARTHQUAKE", "DRAGONCLAW", "FIREFANG", "SWORDSDANCE"], ability="ROUGHSKIN")
+    pb, bt = ranked(dex, [kg], [gar], orb=True)
+    chk("23. (전제) 대도각참은 한카리아스 앞에서 비행 테라스탈한다 (엔진 규칙)", bt._tera_worth("me") is True)
+    m = pb._mirror("foe")
+    chk("23. 거울 판이 상대의 테라스탈 타입을 안다", m._opp_tera_now() == "FLYING", m._opp_tera_now())
+    chk("23. 지진은 효과 없음으로 본다 (테라스탈할 타입으로)", m._no_effect("EARTHQUAKE"))
+    chk("23. 셈이 끝나면 상대의 타입이 그대로다", m.me.tera is None, m.me.tera)
+
+    def gar_plans(**kw):
+        keep = flags(**kw)
+        try:
+            return [ranked(dex, [kg], [gar], seed=s, orb=True)[0]._war_plan("foe")[1] for s in range(6)]
+        finally:
+            restore(keep)
+    got = gar_plans()
+    off = gar_plans(WAR_OPP_TERA=False)
+    chk("23. 테라스탈할 대도각참에게 지진을 안 고른다", "EARTHQUAKE" not in got, got)
+    chk("23. (견줌) 끄면 지진을 골랐다 (#1100)", "EARTHQUAKE" in off, off)
+
+    # 셈의 사본: 상대(사람 자리)는 기술을 쓸 때만 테라스탈한다 - 바꾸는 턴에는 안 한다 (진짜 랭크 판의 _switch_turn 과 같다)
+    def sim_tera(kind, value):
+        pb, bt = ranked(dex, [kg, mimi], [gar], orb=True)
+        m = pb._mirror("foe")
+        sim = TB.TrainerBattle.load(dex, json.loads(json.dumps(m.dump())))
+        sim._sim = True
+        m._sim_opp_tera(sim)
+        ev = sim.act(kind, value)
+        return any(e.get("t") == "tera" and e.get("who") == "me" for e in ev)
+    chk("23. 사본: 기술을 쓰면 상대가 테라스탈한다", sim_tera("move", "KOWTOWCLEAVE"))
+    chk("23. 사본: 바꾸는 턴에는 테라스탈하지 않는다", not sim_tera("switch", 1))
+    gw = TB.TrainerBattle(dex, [kg], {"id": "gw:t", "name": "AI", "role": "[t]", "level": 50, "ai": "war",
+                                      "team": [gar], "noMega": True}, random.Random(1))
+    gw.tera_orb["me"] = True
+    gw.start()
+    chk("23. 길드전은 사람의 테라스탈을 내다보지 않는다", gw._opp_tera_now() is None and not gw._no_effect("EARTHQUAKE"))
+
+    # 판 전체: 대도각참이 테라스탈하는 턴에 한카리아스가 지진을 쓰지 않는다
+    def eq_into_tera(seed, on=True):
+        keep = flags(WAR_OPP_TERA=on)
+        try:
+            out = PB.simulate(dex, [kg, mimi], [gar, hippo], seed=seed, keystone={"me": False, "foe": False},
+                              zring={"me": False, "foe": False}, war_ai=True, tera_orb={"me": True, "foe": True})
+        finally:
+            restore(keep)
+        n, tera_now = 0, False
+        for e in out["events"]:
+            if e.get("t") == "tera" and e.get("who") == "me":
+                tera_now = True
+            elif e.get("t") == "move" and e.get("who") == "foe" and tera_now:
+                n += e.get("move") == "지진"             # 대도각참이 테라스탈한 그 턴의 한카리아스 기술
+                tera_now = False
+        return n
+    on = [eq_into_tera(s) for s in range(4)]
+    off = [eq_into_tera(s, False) for s in range(4)]
+    chk("23. 판 전체: 대도각참이 테라스탈한 턴에 지진을 안 쓴다", sum(on) == 0, on)
+    chk("23. (견줌) 끄면 그 턴에 지진을 썼다", sum(off) > 0, off)
+
+
 def t_묶은_쪽이_쓰러지면(dex):
     """조이기류: 묶은 쪽이 쓰러지면 묶기가 풀린다 (본가 · 관장 판과 같다). 랭크는 라운드마다 판을 새로 세워서
     묶인 쪽 cond 의 bound 가 다음 라운드까지 따라가, 새로 나온 상대에게도 데미지와 교체 봉인이 이어졌다 (11/19 #664 검토)."""
@@ -616,6 +773,7 @@ def main():
     t_다_막힘(dex)
     t_껍질몬(dex)
     t_껍질몬_테라(dex)
+    t_1095(dex)
     t_묶은_쪽이_쓰러지면(dex)
     print("\n합계 OK %d · FAIL %d" % (OK, FAIL))
     return 1 if FAIL else 0

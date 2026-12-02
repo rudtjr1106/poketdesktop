@@ -161,6 +161,8 @@ class _RankedWar(TB.TrainerBattle):
 
     WAR_NOEFFECT_PEN = 0.3               # 지금 상대에게 효과 없는 공격 기술은 비슷할 때 뒤로 (TrainerBattle 의 설명)
     rank_cost = None                     # {자리: 교체에 붙는 감점} - PartyBattle._rank_cost 가 채운다
+    # 상대도 같은 AI 라 그 테라스탈은 엔진 규칙(Battle._tera_worth)대로 온다 - 셈이 내다본다 (TrainerBattle.WAR_OPP_TERA, #1100)
+    opp_tera = True
 
     def _switch_cost(self, slot):
         """랭크에서만 교체 수에 붙는 감점 (길드전 TrainerBattle 은 0). 거울 판 셈(_war_search)이 본다."""
@@ -610,6 +612,9 @@ class PartyBattle(object):
         m.rng.seed(self.ai_rng.randrange(1 << 30))
         m.war_notes = {}
         m.rank_cost = self._rank_cost(who, mine)
+        # 상대가 이번 턴에 못 바꾸면(막 쓰러진 자리에 낸 선수 RANK_FRESH_LOCK · 지난 턴에 바꿨거나 기술로 물러난 선수) 셈의
+        # '상대가 바꾸면' 갈래를 뺀다 - 상대의 거울 판이 foeSwitchedLast 로 보는 것과 같은 값이다 (TrainerBattle.WAR_LOCKED_REPLY, #1095)
+        m.me_locked = bool(self.switched_last[other] or self.moved_out[other])
         m._war_pre = blob             # 셈이 사본을 뜨는 판 = 이번 턴을 열기 전의 판 (길드전의 act 와 같다)
         return m
 

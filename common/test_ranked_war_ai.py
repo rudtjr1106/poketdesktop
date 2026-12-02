@@ -284,6 +284,19 @@ def main():
     m.foe_team[0].pp = {}
     after = json.dumps([TB.TrainerBattle._dump_fighter(f) for f in pb.a + pb.b], sort_keys=True)
     chk("  거울 판을 고쳐도 진짜 판은 그대로", before == after)
+    # 상대 쪽 교체 잠금 · 테라스탈을 거울 판이 안다 (2026-12-02 게시판 #1095 · #1100)
+    pb.switched_last = {"me": False, "foe": True}
+    chk("  상대(b)가 이번 턴에 못 바꾸면 a 의 거울 판은 그것을 안다 · b 의 거울 판에서 a 는 바꿀 수 있다",
+        pb._mirror("me").me_locked is True and pb._mirror("foe").me_locked is False)
+    chk("  랭크 거울 판은 상대의 테라스탈을 내다본다 · 길드전 판은 아니다",
+        m.opp_tera is True and TB.TrainerBattle.opp_tera is False)
+
+    print("\n=== 7. 테라오브를 주어도 같은 시드 = 같은 판 (상대의 테라스탈을 내다보는 셈도 난수가 없다) ===")
+    with Budget(10 ** 6, 10 ** 6):
+        _pb, t1, _ = run(dex, teams[3], teams[11], seed=77, tera_orb={"me": True, "foe": True})
+        _pb, t2, _ = run(dex, teams[3], teams[11], seed=77, tera_orb={"me": True, "foe": True})
+    chk("같은 시드 두 번 = 같은 로그 (테라오브 양쪽)", t1["events"] == t2["events"])
+    chk("  로그 꼴도 맞다", shape_ok(t1["events"], 6, 6) is None, shape_ok(t1["events"], 6, 6))
 
     print("\n======================================================")
     print("  합계  OK %d   FAIL %d" % (OK, FAIL))

@@ -448,6 +448,23 @@ def t_상대_AI(dex, gyms):
     got = picks(tb)
     chk("한 방에 끝낼 수 있으면 그 기술 (지진 -> 히드런)", got["EARTHQUAKE"] == 40, got)
 
+    # 둘 다 쓰러뜨리면 뒤탈 없는 기술 (2026-12-02 게시판 #1095 - KO 점수가 능력 하락 · 반동 감점을 덮어써서 앞 칸의
+    # 인파이트 · 브레이브버드가 비긴 채 뽑혔다). 돌머리는 반동이 없으니 그대로 (KO_DRAWBACK)
+    for team, want, old in ((("LUCARIO", 50, ["CLOSECOMBAT", "BRICKBREAK"], "INNERFOCUS"), "BRICKBREAK", "CLOSECOMBAT"),
+                            (("TALONFLAME", 50, ["BRAVEBIRD", "AERIALACE"], "GALEWINGS"), "AERIALACE", "BRAVEBIRD"),
+                            (("AERODACTYL", 50, ["DOUBLEEDGE", "BODYSLAM"], "ROCKHEAD"), "DOUBLEEDGE", "DOUBLEEDGE")):
+        got = {}
+        for on in (True, False):
+            TB.TrainerBattle.KO_DRAWBACK = on
+            try:
+                tb = ai_battle(dex, gym(100, team), [mon(dex, "SNORLAX", 50, None, ["TACKLE"])])
+                tb.me.hp = 12
+                got[on] = picks(tb)
+            finally:
+                TB.TrainerBattle.KO_DRAWBACK = True
+        chk("둘 다 쓰러뜨리면 뒤탈 없는 기술 (%s: %s · 끄면 %s)" % (team[0], want, old),
+            got[True][want] == 40 and got[False][old] == 40, got)
+
     # 먼저 맞고 쓰러질 판이면 선공기
     tb = ai_battle(dex, gym(100, ("SCIZOR", 50, ["XSCISSOR", "BULLETPUNCH", "SWORDSDANCE"], "TECHNICIAN")),
                    [mon(dex, "ARCANINE", 50, "INTIMIDATE", ["FLAMETHROWER"])])
