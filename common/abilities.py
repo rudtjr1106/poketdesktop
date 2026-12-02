@@ -582,16 +582,33 @@ def ruin_mult(user, target, atk_key, def_key):
 _PRIMAL = ("PRIMORDIALSEA", "DESOLATELAND")
 
 
+def standing(f):
+    """판에 서 있는 포켓몬. 싱글은 f 와 맞은편(rival), 더블배틀은 넷 다 (Field.standing - double_battle._seat 가 채운다).
+
+    엔진은 1:1 이라 더블에서는 행동마다 쓰는 쪽 · 맞는 쪽 둘만 앉힌다. 둘만 보면 원시가이오가의 **옆자리**를 노린
+    불꽃 기술이 그대로 들어갔다 (12/01 게시판 #1088 - 2:2 랭크에서 짝의 원시가이오가가 서 있는데 자시안이 화염방사를
+    맞았다). 강한 비 · 강한 햇살 · 델타스트림은 판 전체의 것이라 넷을 다 본다. 앉은 둘은 늘 그 넷 안에 있다.
+    싱글은 standing 이 비어 예전 그대로다.
+    """
+    return getattr(getattr(f, "field", None), "standing", None) or (f, getattr(f, "rival", None))
+
+
 def strong_weather(f):
     """시작의바다·끝의대지 (원시회귀, 1.13): 그 특성이 나와 있는 동안만 강한 비·강한 햇살.
 
     델타스트림처럼 날씨 칸에 적지 않고 **서 있는 포켓몬으로** 정한다 - 그 포켓몬이 물러나거나 쓰러지면
     저절로 끝나고, 다른 날씨로 덮이지도 않는다. 둘 다 서 있으면(드물다) 시작의바다가 먼저다.
+    더블배틀은 앉은 둘이 아니라 판의 넷을 본다 (standing, #1088).
     """
-    pair = (f, getattr(f, "rival", None))
-    # 둘 다 그 특성이 아니면 바로 끝 (has 는 on(...) and ability in keys - 특성 이름이 다르면 늘 거짓). 배틀마다 데미지 셈에서
-    # 수천 번 불려 랭크 · 관장 판 CPU 의 3% 남짓이었다 (11/23 부하 줄이기 - 결과는 같다)
-    if all(getattr(x, "ability", None) not in _PRIMAL for x in pair):
+    # standing(f) 를 풀어 쓴다 - 아래처럼 아주 자주 불린다
+    pair = getattr(getattr(f, "field", None), "standing", None) or (f, getattr(f, "rival", None))
+    # 아무도 그 특성이 아니면 바로 끝 (has 는 on(...) and ability in keys - 특성 이름이 다르면 늘 거짓). 배틀마다 데미지 셈에서
+    # 수천 번 불려 랭크 · 관장 판 CPU 의 3% 남짓이었다 (11/23 부하 줄이기 - 결과는 같다). 더블은 넷을 보므로 all(생성기)
+    # 대신 for-else 로 - 넷을 봐도 예전 둘보다 느리지 않다 (#1088)
+    for x in pair:
+        if getattr(x, "ability", None) in _PRIMAL:
+            break
+    else:
         return None
     for ab, w in (("PRIMORDIALSEA", "rain"), ("DESOLATELAND", "sun")):
         for x in pair:
@@ -601,8 +618,10 @@ def strong_weather(f):
 
 
 def delta_stream(user, target):
-    """델타스트림: 비행 타입의 약점이 사라진다 (판에 있기만 하면 된다)."""
-    return has(user, "DELTASTREAM") or has(target, "DELTASTREAM")
+    """델타스트림: 비행 타입의 약점이 사라진다 (판에 있기만 하면 된다 - 더블배틀이면 넷 중 누구든, #1088)."""
+    if has(user, "DELTASTREAM") or has(target, "DELTASTREAM"):
+        return True
+    return any(x is not None and x.alive() and has(x, "DELTASTREAM") for x in standing(user))
 
 
 def defense_mult(user, target, move, mtype, eff):

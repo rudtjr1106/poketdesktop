@@ -617,6 +617,83 @@ def gimmicks():
     chk("키스톤이 없는 편은 못 한다", [a["canMega"] for a in db.view("b")["me"]["acts"]] == [False, False])
 
 
+RAIN_GONE = "강한 비 때문에 불꽃 공격이 사라졌다!"
+
+
+def primal_weather():
+    """강한 비 · 강한 햇살 · 델타스트림은 판 전체의 것 - 앉은 둘이 아니라 서 있는 넷을 본다 (12/01 게시판 #1088).
+
+    예전에는 엔진이 행동마다 앉힌 둘(쓰는 쪽 · 맞는 쪽)만 봐서, 짝의 원시가이오가가 서 있는데 옆의 자시안이 화염방사를
+    그대로 맞았다 (비 0.5배도 없이 - 원시회귀가 날씨 칸을 비운다)."""
+    print("\n== 원시회귀 날씨는 판의 넷을 본다 (#1088)")
+    from common import abilities as A
+    from common import statusmoves as SM
+
+    def kyogre():
+        return bulky("KYOGRE", moves=["SPLASH"], held="BLUEORB")
+
+    def gone(ev, at):
+        return [e for e in ev if e.get("text") == RAIN_GONE and e.get("at") == at]
+
+    # 1. 상대가 원시가이오가의 **옆자리**를 노린 불꽃 기술
+    db = build([bulky("ZACIAN", moves=["SPLASH"]), kyogre(), bulky(moves=["SPLASH"])],
+               [mon("CHARIZARD", ["FLAMETHROWER"]), bulky(moves=["SPLASH"])])
+    ev = db.start()
+    chk("원시회귀하면 강한 비 문구", any(e.get("text") == "강한 비가 내리기 시작했다!" for e in ev), texts_of(ev))
+    chk("서 있는 넷이 판에 적힌다", set(db.field.standing) == set(f for _pk, f in db.actives()), len(db.field.standing))
+    ev = go(db, [mv(0, "SPLASH"), mv(1, "SPLASH")], [mv(0, "FLAMETHROWER", "foe0"), mv(1, "SPLASH")])
+    chk("가이오가 옆자리(a0)를 노린 화염방사가 사라진다", not hits(ev, at="b0") and gone(ev, "b0"), texts_of(ev))
+    # 지금 앉은 둘(a0 · b0)에 가이오가가 없어도 넷 모두 강한 비를 본다 - 날씨 칸은 원시회귀가 비운 그대로
+    seen = [SM.weather(f(db, at)) for at in D.POSITIONS] + [A._weather(f(db, at)) for at in D.POSITIONS]
+    chk("넷 모두 강한 비 (SM.weather · A._weather · Battle.weather)", seen == ["rain"] * 8 and db.bt.weather() == "rain"
+        and db.field.weather is None, (seen, db.bt.weather(), db.field.weather))
+
+    # 2. 저장했다 되살려도 (_wire -> _seat 가 다시 적는다)
+    twin = D.DoubleBattle.load(DEX, json.loads(json.dumps(db.dump())))
+    chk("되살린 판도 넷을 적는다", len(twin.field.standing) == 4, len(twin.field.standing))
+    ev = go(twin, [mv(0, "SPLASH"), mv(1, "SPLASH")], [mv(0, "FLAMETHROWER", "foe0"), mv(1, "SPLASH")])
+    chk("되살린 판에서도 화염방사가 사라진다", not hits(ev, at="b0") and gone(ev, "b0"), texts_of(ev))
+
+    # 3. 가이오가가 물러나면 끝난다 (물러난 포켓몬을 판에 남겨 두지 않는다)
+    ev = go(db, [mv(0, "SPLASH"), sw(1, 2)], [mv(0, "FLAMETHROWER", "foe0"), mv(1, "SPLASH")])
+    chk("가이오가가 물러난 턴의 화염방사는 맞는다", hits(ev, at="b0", to="a0") and not gone(ev, "b0")
+        and f(db, "a1").mon.get("species") == "SNORLAX", texts_of(ev))
+
+    # 4. 원시가이오가 **짝**의 불꽃 기술도 사라진다
+    db = build([mon("ARCANINE", ["FLAMETHROWER"]), kyogre()], [bulky(moves=["SPLASH"]), bulky(moves=["SPLASH"])])
+    db.start()
+    ev = go(db, [mv(0, "FLAMETHROWER", "foe0"), mv(1, "SPLASH")], None)
+    chk("짝의 화염방사도 사라진다", not hits(ev, at="a0") and gone(ev, "a0"), texts_of(ev))
+
+    # 5. 같은 편끼리 앉힌 기술(아군을 노린 불꽃)도 - 이때 앉은 둘에는 맞은편의 가이오가가 아예 없다
+    db = build([mon("ARCANINE", ["FLAMETHROWER"]), bulky(moves=["SPLASH"])], [kyogre(), bulky(moves=["SPLASH"])])
+    db.start()
+    ev = go(db, [mv(0, "FLAMETHROWER", "ally"), mv(1, "SPLASH")], [mv(0, "SPLASH"), mv(1, "SPLASH")])
+    chk("상대에 원시가이오가가 있으면 아군을 노린 화염방사도 사라진다", not hits(ev, at="a0") and gone(ev, "a0"),
+        texts_of(ev))
+
+    # 6. 원시그란돈이 서 있으면 상대의 가뭄은 발동하지 않는다 (게시판 #1088 조사 - 80225 판: 메가리자몽Y 의 가뭄이 덮었다)
+    db = build([bulky(moves=["SPLASH"]), bulky("GROUDON", moves=["SPLASH"], held="REDORB")],
+               [bulky(moves=["SPLASH"]), bulky(moves=["SPLASH"]), bulky("TORKOAL", moves=["SPLASH"], ability="DROUGHT")])
+    db.start()
+    ev = go(db, [mv(0, "SPLASH"), mv(1, "SPLASH")], [sw(0, 2), mv(1, "SPLASH")])
+    chk("원시그란돈 옆에 나온 가뭄은 날씨를 못 바꾼다", f(db, "b0").mon.get("species") == "TORKOAL"
+        and not any(e.get("text") == "햇살이 강해졌다!" for e in ev) and db.field.weather is None
+        and SM.weather(f(db, "b0")) == "sun", (texts_of(ev), db.field.weather))
+
+    # 7. 델타스트림: 옆자리의 비행 타입도 약점이 사라진다
+    db = build([bulky("TOGEKISS", moves=["SPLASH"]), bulky("RAYQUAZA", moves=["SPLASH"], ability="DELTASTREAM")],
+               [mon("JOLTEON", ["THUNDERBOLT"]), bulky(moves=["SPLASH"])])
+    db.start()
+    ev = go(db, [mv(0, "SPLASH"), mv(1, "SPLASH")], [mv(0, "THUNDERBOLT", "foe0"), mv(1, "SPLASH")])
+    h = hits(ev, at="b0", to="a0")
+    chk("델타스트림 옆의 토게키스는 10만볼트가 보통", h and h[0].get("eff") == 1.0, [x.get("eff") for x in h])
+
+
+def texts_of(ev):
+    return [e.get("text") for e in ev if e.get("text")]
+
+
 POOL = ["SNORLAX", "GARCHOMP", "GYARADOS", "TOGEKISS", "METAGROSS", "ROTOM", "TYRANITAR", "SCIZOR", "VENUSAUR",
         "CLEFABLE", "DRAGONITE", "EXCADRILL", "AMOONGUSS", "INCINEROAR", "PELIPPER", "TORKOAL", "HATTERENE", "RHYDON"]
 MOVES = ["EARTHQUAKE", "ROCKSLIDE", "SURF", "PROTECT", "FAKEOUT", "UTURN", "HELPINGHAND", "FOLLOWME", "THUNDERBOLT",
@@ -987,6 +1064,7 @@ def main():
     more()
     review()
     gimmicks()
+    primal_weather()
     save_load()
     soak()
     multi()

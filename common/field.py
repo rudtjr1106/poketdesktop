@@ -55,6 +55,9 @@ class Field(object):
         self.rooms = {}
         self.sides = {"me": {}, "foe": {}}
         self.suppressed = False       # 날씨부정·에어록이 서 있다 (저장하지 않는다 - 서 있는 포켓몬으로 매번 정한다)
+        # 더블배틀: 판에 서 있는 넷 (저장하지 않는다 - double_battle._seat 가 앉힐 때마다 채운다). 강한 비 · 강한 햇살 ·
+        # 델타스트림이 앉은 둘이 아니라 이것을 본다 (abilities.standing, #1088). 싱글은 늘 비어 있다.
+        self.standing = ()
         self.last_move = None         # 판에서 마지막으로 쓰인 기술 (흉내쟁이)
         self.clock = 0                # 이 판에서 몇 번째 턴인가 (원수갚기가 '앞 턴' 을 센다)
 

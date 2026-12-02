@@ -556,6 +556,10 @@ class DoubleBattle(object):
         """엔진에 둘을 앉힌다. u 가 쓰는 쪽, t 가 맞는 쪽 (같은 편일 수 있다)."""
         bt = self.bt
         self._flush()
+        # 판에 서 있는 넷 (쓰러진 채 남은 것까지 - 보는 쪽이 alive 를 따진다). 엔진은 앉은 둘만 맞은편(rival)으로 알아,
+        # 원시가이오가의 옆자리를 노린 불꽃 기술이 그대로 들어갔다 (12/01 게시판 #1088). 강한 비 · 강한 햇살 · 델타스트림은
+        # 이것을 본다 (abilities.standing). 교체 · 쓰러진 자리 정리 · 되살리기(_wire)가 다 여기를 지나 늘 새것이다.
+        self.field.standing = tuple(f for _pk, f in self.actives())
         if u is None or t is None:
             return
         for pk, f in self.actives():

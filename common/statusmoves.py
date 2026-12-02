@@ -599,6 +599,7 @@ def strong_on(bt):
     서 있는 동안에는 다른 날씨가 못 든다 (본가 - 쾌청 · 비바라기 같은 기술은 실패, 가뭄 · 모래날림 같은 특성은
     발동하지 않는다). 11/23 게시판 #769 funji: 예전에는 상대의 가뭄 · 모래날림이 '햇살이 강해졌다' 를 띄우며 날씨
     칸을 덮어써서, 엽록소 · 모래헤치기 같은 특성이 그 날씨를 보고 원시가이오가가 물러난 뒤에도 그 날씨가 남았다.
+    더블배틀은 앉은 둘(me · foe)이 아니어도 판에 서 있으면 된다 - A.strong_weather 가 넷을 본다 (#1088).
     """
     for f in (getattr(bt, "me", None), getattr(bt, "foe", None)):
         if f is not None and A.strong_weather(f):
