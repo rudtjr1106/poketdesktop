@@ -220,6 +220,15 @@ CREATE TABLE IF NOT EXISTS board_like (
     PRIMARY KEY (post_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_board_like_user ON board_like(user_id);
+-- 저장한 글 (2026-12-02, 게시판 #1099). 남의 글도 나중에 다시 보려고 표시해 둔다 - 좋아요와 같은 꼴이지만 남에게
+-- 세어 보이지 않는다 (내 '저장' 칸에만 모인다). 다시 누르면 지운다.
+CREATE TABLE IF NOT EXISTS board_save (
+    post_id     INTEGER NOT NULL REFERENCES board_post(id) ON DELETE CASCADE,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_board_save_user ON board_save(user_id, created_at);
 
 -- 게시판 알림 (1.9.0). 내 글에 댓글이 달렸거나(comment) 내 댓글에 답글이
 -- 달렸을 때(reply) 받는 사람 앞으로 한 줄. **그 글을 열어 보면 줄을 지운다** -

@@ -17,6 +17,11 @@
     GET    /api/board/mine?what=posts&page=1        내 활동 한 쪽 (마이페이지: 알림·내 글·내 댓글)
     POST   /api/board/notify/seen                   알림을 다 본 것으로
 
+2026-12-02 (게시판 #1099):
+
+    POST   /api/board/{id}/save                     글 저장하기·풀기 (남이 쓴 글도) - 글 하나를 돌려준다 (saved)
+    GET    /api/board?kind=saved                    내가 저장한 글 (저장한 차례대로)
+
 버전 2:
 
     POST   /api/board/images                        이미지 하나 올리기 {data: base64} -> {id, w, h, fmt, frames}
@@ -153,6 +158,12 @@ def remove(pid: int, ctx=Depends(deps.current)):
 @router.post("/api/board/{pid}/like")
 def like(pid: int, ctx=Depends(deps.current)):
     _run(board.like, ctx["user"], pid)
+    return _run(board.detail, ctx["user"], pid)
+
+
+@router.post("/api/board/{pid}/save")
+def save(pid: int, ctx=Depends(deps.current)):
+    _run(board.save, ctx["user"], pid)
     return _run(board.detail, ctx["user"], pid)
 
 

@@ -51,6 +51,7 @@ from tkinter import ttk
 from common.korean import ago, natural
 
 from . import board_images as BI
+from . import platform_os as PLAT
 from . import skins
 from . import ui_common as U
 from .ui_common import run_async
@@ -60,14 +61,23 @@ ROW_BG = "#161b28"
 PIN_BG = "#231d10"            # 공지 줄
 REPLY_BG = "#10141e"
 # 공략 (시즌 7, 게시판 #1053): 처음 하는 사람을 위한 공략 · 팁. 누구나 쓰고 '전체' 에도 흐른다 (서버 board.FLOW)
+# 저장 (2026-12-02, 게시판 #1099): 글의 종류가 아니라 **내가 저장한 글** - 글을 열어 '저장' 을 누르면 여기에 모인다 (서버
+# board.SAVED, 저장한 차례대로)
 KINDS = [("all", "전체"), ("notice", "공지"), ("free", "자유"), ("qna", "Q&A"), ("guide", "공략"),
-         ("ask", "문의/건의"), ("patch", "패치노트")]
+         ("ask", "문의/건의"), ("patch", "패치노트"), ("saved", "저장")]
 KIND_COLOR = {"notice": U.ACCENT, "free": U.INFO, "qna": U.GOOD, "guide": "#3cc0b4", "patch": U.PINK, "ask": "#b48cff"}
 # 문의/건의 (2.1.0): 운영진과 쓴 사람만 본다 (서버가 가린다 - 화면은 알려만 준다)
 ASK_NOTE = "문의 · 건의는 운영진과 쓴 사람만 볼 수 있습니다."
 ASK_NOTE_ADMIN = "문의 · 건의: 운영진이라 모든 사람의 글이 보입니다."
-# 운영자만 올리는 글. 본문의 주소를 누를 수 있다.
+# 운영자만 올리는 글. 본문의 주소를 누르면 바로 열린다.
 TRUSTED_KINDS = ("notice", "patch")
+# 본문의 주소를 누를 수 있는 글 (2026-12-02, 게시판 #1104 - 공략 글에 영상 · 블로그 주소를 나누고 싶다). 공략은 누구나
+# 쓰므로 누르면 **주소를 보여 주고 한 번 묻는다** (follow_link) - 비슷하게 꾸민 낚시 주소를 모르고 열지 않게. 자유 · Q&A ·
+# 댓글은 예전처럼 그냥 글자다. 주소를 오른쪽 클릭하면 주소를 복사한다 (어느 글이든 주소가 링크로 보이는 곳이면).
+LINK_KINDS = TRUSTED_KINDS + ("guide",)
+LINK_ASK = ("다른 사람이 쓴 글에 있는 주소입니다. 아래 주소가 맞는지 확인한 뒤 여세요.\n\n%s\n\n"
+            "(주소를 오른쪽 클릭하면 복사됩니다.)")
+SAVE_ON = U.ACCENT            # 저장한 글 (#1099)
 LIKE_ON = U.ACCENT            # 내가 누른 좋아요
 # 글을 쓸 때 고르는 종류. 공지는 운영자에게만 보인다. 2.1.0 부터 **미리 골라 두지 않는다** - 자유 칸에
 # 문의 · 건의가 쌓여서 (사용자 결정) 쓰는 사람이 꼭 하나를 고르게 한다.
@@ -105,6 +115,26 @@ def split_links(text):
     if rest.strip() or not out:
         out.append(("text", rest.strip("\n") if out else rest))
     return out
+
+
+def follow_link(parent, url, kind):
+    """본문의 주소를 눌렀다 (#1104). 공지 · 패치노트(운영자 글)는 바로 열고, 공략처럼 누구나 쓰는 글은 주소를 보여 주고
+    묻는다. 열었으면 True."""
+    if kind not in TRUSTED_KINDS:
+        from .ui_box import confirm
+        if not confirm(parent, "링크 열기", LINK_ASK % url, danger=False, ok_text="열기"):
+            return False
+    return open_url(url)
+
+
+def copy_link(widget, url):
+    """주소를 클립보드에 (#1104 - 오른쪽 클릭). 복사했으면 True."""
+    try:
+        widget.clipboard_clear()
+        widget.clipboard_append(url)
+        return True
+    except tk.TclError:
+        return False
 
 
 def open_url(url):
@@ -377,6 +407,7 @@ class BoardWindow(object):
         if not pinned and not posts:
             empty = natural(("'%s' 이(가) 들어간 글이 없습니다." % q) if q else (
                 "아직 패치노트가 없습니다." if d.get("kind") == "patch"
+                else "저장한 글이 없습니다. 글을 열어 '저장' 을 누르면 여기에 모입니다." if d.get("kind") == "saved"
                 else "아직 문의 · 건의가 없습니다." if d.get("kind") == "ask" and self.can_notice
                 else "아직 쓴 문의 · 건의가 없습니다. 운영진과 나만 볼 수 있습니다." if d.get("kind") == "ask"
                 else "아직 글이 없습니다. 첫 글을 써 보세요."))
@@ -543,20 +574,25 @@ class BoardWindow(object):
                 pass
 
     def _body(self, parent, p):
-        """본문. **공지는 주소(http·https)를 누를 수 있다** (1.8.1).
+        """본문. **공지 · 패치노트 · 공략은 주소(http·https)를 누를 수 있다** (1.8.1, 공략은 #1104).
 
         자유 글과 댓글은 그냥 글자다 - 아무나 쓰는 글의 주소를 누르게 하면
         낚시 링크를 걸 수 있다. 공지는 운영자만 쓴다 (서버가 kind 를 지킨다).
+        공략은 누구나 쓰므로 누르면 주소를 보여 주고 묻는다 (follow_link). 주소를 오른쪽 클릭하면 복사한다.
         """
         box = tk.Frame(parent, bg=U.BG)
         box.pack(fill="x", pady=(12, 16), padx=(0, 8))
         text = p.get("body") or ""
-        parts = split_links(text) if p.get("kind") in TRUSTED_KINDS else [("text", text)]
+        pk = p.get("kind")
+        parts = split_links(text) if pk in LINK_KINDS else [("text", text)]
         for kind, chunk in parts:
             if kind == "link":
                 lb = tk.Label(box, text=chunk, bg=U.BG, fg=LINK, font=self._link_font(),
                               anchor="w", justify="left", cursor="hand2")
-                lb.bind("<Button-1>", lambda _e, u=chunk: open_url(u))
+                lb.bind("<Button-1>", lambda _e, u=chunk: follow_link(self.win.winfo_toplevel(), u, pk))
+                # (PLAT.bind_right 는 맥에서 일부러 아무것도 안 건다 - 바탕화면 도트용이다. 창 안 글자는 직접 건다)
+                for seq in PLAT.RIGHT_CLICK:
+                    lb.bind(seq, lambda _e, u=chunk: self._copy_link(u))
                 lb.bind("<Enter>", lambda _e, w=lb: w.configure(fg=LINK_HOVER))
                 lb.bind("<Leave>", lambda _e, w=lb: w.configure(fg=LINK))
             else:
@@ -607,9 +643,14 @@ class BoardWindow(object):
                 pass
         run_async(self.root, lambda: self.app.api.board_image(iid), done)
 
+    def _copy_link(self, url):
+        """본문의 주소를 오른쪽 클릭했다 - 주소를 복사한다 (#1104)."""
+        if copy_link(self.win, url):
+            self.say("주소를 복사했습니다.")
+
     # ---------------- 좋아요 ----------------
     def _like_bar(self, parent, p):
-        """본문 아래의 좋아요 단추. 엄지척 그림 + 수."""
+        """본문 아래의 좋아요 단추. 엄지척 그림 + 수. 그 옆에 저장 단추 (#1099)."""
         bar = tk.Frame(parent, bg=U.BG)
         bar.pack(fill="x", pady=(0, 14), padx=(0, 8))
         btn = tk.Frame(bar, bg=U.BG2, highlightthickness=2, highlightbackground=U.LINE2,
@@ -627,6 +668,46 @@ class BoardWindow(object):
         for w in (btn, self.like_cv, self.like_lbl):
             w.bind("<Button-1>", lambda _e: self.toggle_like())
         self._paint_like(p)
+        # 저장 (#1099) - 나중에 다시 보려고. 목록의 '저장' 칸에 모인다. 남에게는 수가 보이지 않는다
+        sbtn = tk.Frame(bar, bg=U.BG2, highlightthickness=2, highlightbackground=U.LINE2, cursor="hand2")
+        sbtn.pack(side="left", padx=(8, 0))
+        self.save_lbl = tk.Label(sbtn, text="", bg=U.BG2, fg=U.FG, font=U.FONT_B, cursor="hand2")
+        self.save_lbl.pack(side="left", padx=14, pady=U.h(6))
+        self.save_btn = sbtn
+        self.save_busy = False
+        for w in (sbtn, self.save_lbl):
+            w.bind("<Button-1>", lambda _e: self.toggle_save())
+        self._paint_save(p)
+
+    def _paint_save(self, p):
+        on = bool(p.get("saved"))
+        try:
+            self.save_lbl.configure(text="★ 저장됨" if on else "☆ 저장", fg=SAVE_ON if on else U.FG)
+            self.save_btn.configure(highlightbackground=U.ACCENT_SHADOW if on else U.LINE2)
+        except (tk.TclError, AttributeError):
+            pass
+
+    def toggle_save(self):
+        """글을 저장하거나 저장을 푼다 (#1099). 글을 다시 그리지 않는다 - 단추만 고친다."""
+        if not self.post or getattr(self, "save_busy", False):
+            return
+        pid = self.post["id"]
+        gen = self._gen
+        api = self.app.api
+        self.save_busy = True
+
+        def done(r, err):
+            if not self.alive or gen != self._gen:
+                return
+            self.save_busy = False
+            if err:
+                return self.say(_err(err), U.DANGER)
+            self.post["saved"] = bool((r or {}).get("saved"))
+            self._paint_save(self.post)
+            self.data = None                 # '저장' 칸 목록은 다음에 새로 받는다
+            self.say("저장했습니다. 목록의 '저장' 칸에서 다시 볼 수 있습니다." if self.post["saved"]
+                     else "저장을 풀었습니다.")
+        run_async(self.root, lambda: api.board_save(pid), done)
 
     def _paint_like(self, p):
         on = bool(p.get("liked"))

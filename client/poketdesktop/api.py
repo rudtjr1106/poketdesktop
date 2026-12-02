@@ -1169,6 +1169,10 @@ class Api(object):
         """좋아요를 누르거나 취소한다 (1.9.0). 글 전체를 돌려준다."""
         return self._call("POST", "/api/board/%d/like" % int(pid), {})
 
+    def board_save(self, pid):
+        """글을 저장하거나 저장을 푼다 (게시판 #1099). 글 전체를 돌려준다 (saved). 저장한 글은 board('saved')."""
+        return self._call("POST", "/api/board/%d/save" % int(pid), {})
+
     def board_notify(self):
         """내 알림 목록 - 내 글의 댓글, 내 댓글의 답글 (1.9.0)."""
         return self._call("GET", "/api/board/notify")

@@ -23,6 +23,12 @@
 
 글마다 한 사람이 한 번. 다시 누르면 취소된다 (board_like). 댓글에는 없다.
 
+## 저장 (2026-12-02, 게시판 #1099)
+
+남이 쓴 글도 나중에 다시 보려고 표시해 둔다 (board_save). 다시 누르면 지운다. 좋아요와 달리 남에게 세어
+보이지 않는다 - 목록의 '저장' 칸(listing kind='saved')에 **저장한 차례대로** 모인다. 볼 수 없게 된 글(지워진 글 ·
+남의 문의/건의)은 그 칸에 안 나온다. 한 사람이 SAVE_MAX 개까지.
+
 ## 검색
 
 제목·내용·쓴 사람 이름에 그 말이 들어 있는 글. '전체' 에서 찾으면 공지와
@@ -94,6 +100,8 @@ BODY_MAX = 2000
 COMMENT_MAX = 300
 PAGE = 15
 PINNED = 3                    # '전체' 목록 맨 위에 늘 보이는 공지 수
+SAVED = "saved"               # 목록의 '저장' 칸 (글의 종류가 아니다 - 내가 저장한 글, #1099)
+SAVE_MAX = 500                # 한 사람이 저장해 둘 수 있는 글 수
 POST_COOLDOWN = 30            # 초
 COMMENT_COOLDOWN = 5
 POSTS_PER_DAY = 20
@@ -230,7 +238,7 @@ def _who(row, authors):
             "authorAdmin": bool(a.get("admin"))}
 
 
-def _post_row(r, authors, uid, admin, now, counts, likes=None):
+def _post_row(r, authors, uid, admin, now, counts, likes=None, saves=None):
     n_like, mine_like = likes or ({}, set())
     patch = r["kind"] == "patch"
     out = {"id": r["id"], "kind": r["kind"], "kindKr": KIND_KR.get(r["kind"], r["kind"]),
@@ -238,6 +246,7 @@ def _post_row(r, authors, uid, admin, now, counts, likes=None):
            "agoSec": _ago(r["created_at"], now), "edited": bool(r["updated_at"]),
            "comments": counts.get(r["id"], 0),
            "likes": n_like.get(r["id"], 0), "liked": r["id"] in mine_like,
+           "saved": r["id"] in (saves or ()),        # 내가 저장한 글 (#1099)
            "mine": r["user_id"] == uid,
            "private": r["kind"] in PRIVATE,          # 운영진과 쓴 사람만 보는 글 (화면이 알려 준다)
            # 패치노트는 서버가 올린 글이다. 고치면 다음 판과 모양이 갈린다.
@@ -261,6 +270,15 @@ def _likes(ids, uid):
     return n, mine
 
 
+def _saves(ids, uid):
+    """그 글들 가운데 내가 저장한 것 (#1099)."""
+    if not ids:
+        return set()
+    marks = ",".join("?" * len(ids))
+    return set(r["post_id"] for r in db.q(
+        "SELECT post_id FROM board_save WHERE user_id=? AND post_id IN (%s)" % marks, (uid,) + tuple(ids)))
+
+
 def _counts(ids):
     if not ids:
         return {}
@@ -281,11 +299,13 @@ def listing(user, kind="all", page=1, now=None, q=None):
 
     q 가 있으면 **찾기**다: 제목·내용·쓴 사람에 그 말이 든 글만. 이때는 맨 위에
     붙는 공지가 없고, '전체' 는 공지·패치노트까지 다 뒤진다.
+
+    kind='saved' 는 내가 저장한 글이다 (#1099) - 종류를 가리지 않고 **저장한 차례대로** (나중에 저장한 것이 위).
     """
     uid = user["id"]
     admin = is_admin(user)
     now = now or _now()
-    kind = kind if kind in KINDS else "all"
+    kind = kind if (kind in KINDS or kind == SAVED) else "all"
     page = max(1, int(page or 1))
     q = " ".join((q or "").split())[:SEARCH_MAX]
     if kind == "all" and q:
@@ -294,6 +314,8 @@ def listing(user, kind="all", page=1, now=None, q=None):
         # 공지는 맨 위에 따로 붙으므로 뺀다. 자유와 Q&A 가 함께 흐른다.
         where = "deleted=0 AND kind IN (%s)" % ",".join("?" * len(FLOW))
         args = tuple(FLOW)
+    elif kind == SAVED:
+        where, args = "deleted=0 AND id IN (SELECT post_id FROM board_save WHERE user_id=?)", (uid,)
     else:
         where, args = "deleted=0 AND kind=?", (kind,)
     hide, hide_args = _private_sql(user, admin)          # 남의 문의/건의 (찾기 · 문의/건의 칸)
@@ -305,9 +327,14 @@ def listing(user, kind="all", page=1, now=None, q=None):
     total = db.q1("SELECT COUNT(*) c FROM board_post WHERE " + where, args)["c"]
     pages = max(1, (total + PAGE - 1) // PAGE)
     page = min(page, pages)
+    if kind == SAVED:                                     # 저장한 차례대로 (나중에 저장한 것이 위)
+        order, order_args = ("(SELECT created_at FROM board_save s WHERE s.post_id=board_post.id AND s.user_id=?)"
+                             " DESC, id DESC"), (uid,)
+    else:
+        order, order_args = "id DESC", ()
     rows = list(db.q("SELECT * FROM board_post WHERE " + where
-                     + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                     args + (PAGE, (page - 1) * PAGE)))
+                     + " ORDER BY " + order + " LIMIT ? OFFSET ?",
+                     args + order_args + (PAGE, (page - 1) * PAGE)))
     pinned = []
     if kind == "all" and not q:
         pinned = list(db.q("SELECT * FROM board_post WHERE deleted=0 AND kind='notice'"
@@ -316,10 +343,11 @@ def listing(user, kind="all", page=1, now=None, q=None):
     authors = _authors([r["user_id"] for r in both])
     counts = _counts([r["id"] for r in both])
     likes = _likes([r["id"] for r in both], uid)
+    saves = _saves([r["id"] for r in both], uid)
     imgs = _img_counts([r["id"] for r in both])
 
     def row(r):
-        out = _post_row(r, authors, uid, admin, now, counts, likes)
+        out = _post_row(r, authors, uid, admin, now, counts, likes, saves)
         out["images"] = imgs.get(r["id"], 0)
         return out
     return {"kind": kind, "page": page, "pages": pages, "total": total, "q": q,
@@ -348,7 +376,7 @@ def detail(user, pid, now=None):
     db.run("DELETE FROM board_notify WHERE user_id=? AND post_id=?", (uid, pid))
     rows = list(db.q("SELECT * FROM board_comment WHERE post_id=? ORDER BY id", (pid,)))
     authors = _authors([r["user_id"]] + [c["user_id"] for c in rows])
-    post = _post_row(r, authors, uid, admin, now, _counts([pid]), _likes([pid], uid))
+    post = _post_row(r, authors, uid, admin, now, _counts([pid]), _likes([pid], uid), _saves([pid], uid))
     post["body"] = r["body"]
     post["images"] = [_img_view(i) for i in db.q(
         "SELECT * FROM board_image WHERE post_id=? ORDER BY pos, id", (pid,))]
@@ -451,6 +479,25 @@ def like(user, pid, now=None):
         db.run("DELETE FROM board_like WHERE post_id=? AND user_id=?", (pid, uid))
         return False
     db.run("INSERT INTO board_like (post_id, user_id, created_at) VALUES (?,?,?)"
+           " ON CONFLICT(post_id, user_id) DO NOTHING", (pid, uid, _iso(now)))
+    return True
+
+
+def save(user, pid, now=None):
+    """글을 저장하거나 저장을 푼다 (#1099). 저장된 상태가 됐으면 True. 볼 수 있는 글만 (남의 문의/건의는 없는 글처럼)."""
+    r = _post(pid)
+    if not r or not can_see(user, r):
+        raise LookupError("없는 글이거나 지워진 글입니다.")
+    uid = user["id"]
+    if db.q1("SELECT 1 FROM board_save WHERE post_id=? AND user_id=?", (pid, uid)):
+        db.run("DELETE FROM board_save WHERE post_id=? AND user_id=?", (pid, uid))
+        return False
+    # 지워진 글의 저장은 세지 않는다 - '저장' 칸에 안 나와서 풀 수도 없다
+    n = db.q1("SELECT COUNT(*) c FROM board_save s JOIN board_post p ON p.id=s.post_id AND p.deleted=0"
+              " WHERE s.user_id=?", (uid,))["c"]
+    if n >= SAVE_MAX:
+        raise ValueError("글은 %d개까지 저장할 수 있습니다. '저장' 칸에서 안 보는 글의 저장을 풀어 주세요." % SAVE_MAX)
+    db.run("INSERT INTO board_save (post_id, user_id, created_at) VALUES (?,?,?)"
            " ON CONFLICT(post_id, user_id) DO NOTHING", (pid, uid, _iso(now)))
     return True
 

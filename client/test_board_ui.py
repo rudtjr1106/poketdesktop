@@ -24,6 +24,9 @@
  12. (1.9.0) 패치노트 칸: 서버가 올린 글. 본문의 주소를 누를 수 있고, 수정·삭제는 없다.
  13. (버전 2) 이미지: 파일을 고르거나 붙여 넣으면 올리고 작은 그림이 뜬다 · 4장 한도 · 빼기 · 등록할 때
      번호가 같이 간다 · 글에 그림이 뜨고 누르면 크게 보기 · 고칠 때 붙은 그림이 실린다 · 목록에 '사진 N'.
+ 14. (12/2, 게시판 #1099) 저장: 글에서 '저장' 을 누르면 켜지고 다시 누르면 꺼진다 · 목록의 '저장' 칸에 저장한 차례대로.
+ 15. (12/2, 게시판 #1104) 공략 글의 주소: 누르면 주소를 보여 주고 묻는다 (아니오면 안 연다) · 오른쪽 클릭하면 복사 ·
+     공지는 묻지 않고 연다 · 자유 글은 그냥 글자. 기본 테마 · DP 테마 둘 다.
 """
 import os
 import sys
@@ -71,6 +74,7 @@ class FakeApi(object):
         self.fail = None
         self._id = 0
         self.likes = {}          # 글 번호 -> 누른 사람들 (1.9.0)
+        self.saves = []          # 내가 저장한 글 번호, 저장한 차례대로 (#1099)
         self.images = {}         # 그림 번호 -> 바이트 (버전 2)
         self.post_images = {}    # 글 번호 -> [그림 번호]
 
@@ -100,13 +104,14 @@ class FakeApi(object):
         patch = p["kind"] == "patch"
         who = self.likes.get(p["id"], set())
         out = {"id": p["id"], "kind": p["kind"],
-               "kindKr": {"notice": "공지", "free": "자유", "qna": "Q&A",
+               "kindKr": {"notice": "공지", "free": "자유", "qna": "Q&A", "guide": "공략",
                           "patch": "패치노트", "ask": "문의/건의"}[p["kind"]],
                "private": p["kind"] == "ask",
                "title": p["title"], "agoSec": p["ago"], "edited": p["edited"],
                "comments": len([c for c in self.comments
                                 if c["post"] == p["id"] and not c["deleted"]]),
                "likes": len(who), "liked": self.uid in who,
+               "saved": p["id"] in self.saves,
                "mine": p["uid"] == self.uid,
                "canDelete": (p["uid"] == self.uid or admin) and not patch,
                "canEdit": p["uid"] == self.uid and not patch,
@@ -120,13 +125,17 @@ class FakeApi(object):
         # 찾을 때의 '전체' 는 공지·패치노트까지 다 뒤진다.
         if kind == "all":
             rows = [p for p in self.posts if q or p["kind"] in ("free", "qna")]
+        elif kind == "saved":            # 서버와 같다: 저장한 차례대로 (나중에 저장한 것이 위, #1099)
+            by = dict((p["id"], p) for p in self.posts)
+            rows = [by[i] for i in reversed(self.saves) if i in by]
         else:
             rows = [p for p in self.posts if p["kind"] == kind]
         if self.me != ADMIN:          # 서버와 같다: 남의 문의/건의는 운영진만 (2.1.0)
             rows = [p for p in rows if p["kind"] != "ask" or p["uid"] == self.uid]
         if q:
             rows = [p for p in rows if q in p["title"] or q in p["body"] or q in p["author"]]
-        rows = sorted(rows, key=lambda p: -p["id"])
+        if kind != "saved":
+            rows = sorted(rows, key=lambda p: -p["id"])
         pages = max(1, (len(rows) + self.PAGE - 1) // self.PAGE)
         page = max(1, min(pages, page))
         pinned = []
@@ -148,6 +157,16 @@ class FakeApi(object):
             who.discard(self.uid)
         else:
             who.add(self.uid)
+        return self.board_post(pid)
+
+    def board_save(self, pid):
+        self.calls.append(("save", pid))
+        if self.fail:
+            raise ApiError(self.fail, 400)
+        if pid in self.saves:
+            self.saves.remove(pid)
+        else:
+            self.saves.append(pid)
         return self.board_post(pid)
 
     def board_post(self, pid):
@@ -527,6 +546,143 @@ def seed(api):
     return n1, n2, talk, c1
 
 
+def t_save_link(root):
+    """저장 (#1099) · 공략 글의 주소 (#1104) - 기본 테마와 DP 테마."""
+    from poketdesktop.skins.dp import board as DPB
+    print("\n=== 저장 (#1099) · 공략 글의 주소 (#1104) ===")
+    URL = "https://www.youtube.com/watch?v=abc123"
+    asked, opened = [], []
+    real_confirm, real_open = ui_box.confirm, ui_board.open_url
+    answer = {"v": False}
+
+    def fake_confirm(parent, title, message, danger=True, ok_text="확인"):
+        asked.append((title, message, ok_text))
+        return answer["v"]
+    ui_box.confirm = fake_confirm
+    ui_board.open_url = lambda u: opened.append(u) or True
+    try:
+        for skin, cls in (("기본", ui_board.BoardWindow), ("DP", DPB.BoardWindow)):
+            del asked[:], opened[:]
+            api = FakeApi("도토리", 5)
+            gid = api.seed_post("guide", "Dohunpapa", 7, "초보 공략 영상", "영상으로 정리했습니다.\n%s\n참고하세요." % URL)
+            fid = api.seed_post("free", "이슬", 3, "자유 글 링크", "여기 %s 보세요" % URL)
+            nid = api.seed_post("notice", ADMIN, 1, "공지 링크", "받는 곳 %s" % URL)
+            app = FakeApp(root, api)
+            w = cls(app)
+            top = w.win
+            wait(root, lambda: w.data is not None)
+            chk("[%s] 칸 줄에 '저장' 이 있다 (맨 끝)" % skin, ui_board.KINDS[-1] == ("saved", "저장"))
+            w.pick_kind("saved")
+            wait(root, lambda: w.data is not None and w.data.get("kind") == "saved")
+            settle(root)
+            chk("[%s] 저장한 글이 없으면 안내" % skin, ("list", "saved", 1) in api.calls
+                and any("저장한 글이 없습니다" in x for x in texts(top) + [getattr(w, "_empty", None) or ""]),
+                [x for x in texts(top) if "저장" in x][:3])
+            w.open_post(gid)
+            wait(root, lambda: w.post is not None and w.post["id"] == gid)
+            settle(root)
+            if skin == "기본":
+                chk("[기본] 글에 '☆ 저장' 단추 (좋아요 옆)", w.save_lbl.cget("text") == "☆ 저장", w.save_lbl.cget("text"))
+            else:
+                chk("[DP] 글에 저장 단추", bool(w.pcv.find_withtag("save")))
+            view = w.save_lbl if skin == "기본" else w.pcv          # 글 화면 (다시 그리면 새로 만든다)
+            w.toggle_save()
+            chk("[%s] 누르면 저장한다" % skin, wait(root, lambda: w.post.get("saved") is True) and ("save", gid) in api.calls)
+            settle(root, 0.1)
+            if skin == "기본":
+                chk("[기본]   단추가 '★ 저장됨' 으로", w.save_lbl.cget("text") == "★ 저장됨", w.save_lbl.cget("text"))
+            else:
+                chk("[DP]   단추가 '★ 저장됨' 으로", any("저장됨" in str(w.pcv.itemcget(i, "text"))
+                                                    for i in w.pcv.find_withtag("save") if w.pcv.type(i) == "text"))
+            chk("[%s]   글을 다시 그리지 않는다 (읽던 자리가 안 튄다)" % skin,
+                (w.save_lbl if skin == "기본" else w.pcv) is view and view.winfo_exists())
+            api.calls.append(("mark",))
+            w.show_list()
+            wait(root, lambda: w.view == "list" and w.data is not None and w.data.get("kind") == "saved"
+                 and ("list", "saved", 1) in api.calls[api.calls.index(("mark",)):])
+            settle(root)
+            chk("[%s] '저장' 칸에 그 글이 나온다 (다시 받아 온다)" % skin,
+                [p["id"] for p in w.data["posts"]] == [gid], [p["id"] for p in w.data["posts"]])
+
+            # 공략 글의 주소: 누르면 묻는다
+            w.open_post(gid)
+            wait(root, lambda: w.post is not None and w.post["id"] == gid)
+            settle(root)
+            if skin == "기본":
+                links = [c for c in all_widgets(top) if c.winfo_class() == "Label"
+                         and str(c.cget("cursor")) == "hand2" and str(c.cget("text")) == URL]
+                chk("[기본] 공략 글의 주소는 누를 수 있다", len(links) == 1, len(links))
+                click = (lambda: links[0].event_generate("<Button-1>")) if links else (lambda: None)
+                right = (lambda: links[0].event_generate(PLAT.RIGHT_CLICK[0])) if links else (lambda: None)
+            else:
+                ids = [i for i in w.pcv.find_all() if w.pcv.type(i) == "text" and w.pcv.itemcget(i, "text") == URL]
+                tags = [t for t in (w.pcv.gettags(ids[0]) if ids else ()) if t.startswith("link")]
+                chk("[DP] 공략 글의 주소는 누를 수 있다", len(ids) == 1 and tags, (ids, tags))
+
+                def fire(seq):
+                    """그 주소 글자 위를 누른다 (캔버스 꼬리표 묶음은 누른 자리의 항목에 간다)."""
+                    w.pcv.update_idletasks()
+                    bb = w.pcv.bbox(tags[0])
+                    x = int((bb[0] + bb[2]) / 2 - w.pcv.canvasx(0))
+                    y = int((bb[1] + bb[3]) / 2 - w.pcv.canvasy(0))
+                    w.pcv.event_generate("<Motion>", x=x, y=y)
+                    w.pcv.event_generate(seq, x=x, y=y)
+                click = (lambda: fire("<Button-1>")) if tags else (lambda: None)
+                right = (lambda: fire(PLAT.RIGHT_CLICK[0])) if tags else (lambda: None)
+            answer["v"] = False
+            click()
+            root.update()
+            chk("[%s]   누르면 주소를 보여 주고 묻는다" % skin, len(asked) == 1 and URL in asked[0][1]
+                and asked[0][2] == "열기", asked)
+            chk("[%s]   '아니오' 면 안 연다" % skin, opened == [], opened)
+            answer["v"] = True
+            click()
+            root.update()
+            chk("[%s]   '열기' 면 연다" % skin, opened == [URL], opened)
+            root.clipboard_clear()
+            right()
+            root.update()
+            try:
+                clip = root.clipboard_get()
+            except tk.TclError:
+                clip = ""
+            chk("[%s]   오른쪽 클릭하면 주소를 복사한다" % skin, clip == URL, clip)
+            # 공지는 묻지 않고 연다 · 자유 글은 그냥 글자
+            del asked[:], opened[:]
+            if skin == "기본":
+                w.open_post(nid)
+                wait(root, lambda: w.post is not None and w.post["id"] == nid)
+                settle(root)
+                links = [c for c in all_widgets(top) if c.winfo_class() == "Label"
+                         and str(c.cget("cursor")) == "hand2" and str(c.cget("text")) == URL]
+                if links:
+                    links[0].event_generate("<Button-1>")
+                    root.update()
+                chk("[기본] 공지의 주소는 묻지 않고 연다", asked == [] and opened == [URL], (asked, opened))
+                w.open_post(fid)
+                wait(root, lambda: w.post is not None and w.post["id"] == fid)
+                settle(root)
+                chk("[기본] 자유 글의 주소는 그냥 글자다", not [c for c in all_widgets(top) if c.winfo_class() == "Label"
+                                                     and str(c.cget("cursor")) == "hand2"
+                                                     and str(c.cget("text")) == URL])
+                bad = squeezed(top)
+                chk("[기본] 눌린 위젯 없음 (칸 여덟 개 · 저장 단추)", not bad, bad[:3])
+            # 저장 풀기
+            w.open_post(gid)
+            wait(root, lambda: w.post is not None and w.post["id"] == gid)
+            settle(root)
+            w.toggle_save()
+            chk("[%s] 다시 누르면 저장을 푼다" % skin, wait(root, lambda: w.post.get("saved") is False)
+                and api.saves == [])
+            try:
+                w.close()
+            except Exception:                               # noqa: BLE001
+                top.destroy()
+            settle(root, 0.1)
+    finally:
+        ui_box.confirm, ui_board.open_url = real_confirm, real_open
+
+
 def t_ask(root, top, w, api):
     """문의/건의 (2.1.0): 칸 · 안내 · 쓰기 · 남의 것은 안 보임 (서버가 가리는 것을 가짜 서버가 흉내 낸다)."""
     print("\n=== 문의/건의 (2.1.0) ===")
@@ -740,8 +896,8 @@ def main():
     w.show_list()
     wait(root, lambda: w.view == "list")
     settle(root, 0.2)
-    chk("목록 위에 Q&A 가 있다 (1.9.0 부터 패치노트도, 2.1.0 부터 문의/건의도, 시즌 7 부터 공략도 - #1053)",
-        list(w.seg.cells) == ["all", "notice", "free", "qna", "guide", "ask", "patch"], list(w.seg.cells))
+    chk("목록 위에 Q&A 가 있다 (1.9.0 부터 패치노트도, 2.1.0 부터 문의/건의도, 시즌 7 부터 공략도 - #1053, 12/2 부터 저장도 - #1099)",
+        list(w.seg.cells) == ["all", "notice", "free", "qna", "guide", "ask", "patch", "saved"], list(w.seg.cells))
     w.pick_kind("qna")
     wait(root, lambda: w.data is not None and w.data.get("kind") == "qna")
     settle(root)
@@ -924,6 +1080,7 @@ def main():
     w2.close()
 
     t_images(root)
+    t_save_link(root)
     ui_box.confirm = real_confirm
     settle(root, 0.3)
     chk("콜백에서 난 예외가 없다", not errors, errors[:2])

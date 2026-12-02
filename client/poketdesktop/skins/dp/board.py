@@ -19,6 +19,7 @@ import tkinter as tk
 
 from common.korean import ago, natural
 
+from ... import platform_os as PLAT
 from ... import ui_board as B
 from ... import ui_common as U
 from . import CUR, CYAN1, DIM, HOV, INK, INK2, LINE, PANEL, SEP, TAG_LINE, WHITE, WIN_BG, font, tone
@@ -354,6 +355,7 @@ class BoardWindow(B.BoardWindow):
         self.dp_imgs, self.dp_img_raw, self.dp_img_bad = {}, {}, set()      # 그림은 글마다 새로
         self.reply_to = None
         self.like_busy = False
+        self.save_busy = False
         s = U.h
         # 위 줄: ← 목록 / 수정 · 삭제
         top = tk.Canvas(self.body, bg=CYAN1, highlightthickness=0, bd=0, height=s(48))
@@ -408,15 +410,19 @@ class BoardWindow(B.BoardWindow):
         y += s(16)
         cv.create_line(x, y, x + iw, y, fill=LINE)
         y += s(12)
-        # 본문 - 공지 · 패치노트는 주소를 누를 수 있다
+        # 본문 - 공지 · 패치노트 · 공략은 주소를 누를 수 있다 (공략은 주소를 보여 주고 묻는다 - B.follow_link, #1104).
+        # 주소를 오른쪽 클릭하면 복사한다.
         text = p.get("body") or ""
-        parts = B.split_links(text) if p.get("kind") in B.TRUSTED_KINDS else [("text", text)]
+        pk = p.get("kind")
+        parts = B.split_links(text) if pk in B.LINK_KINDS else [("text", text)]
         for n, (kind, chunk) in enumerate(parts):
             if kind == "link":
                 tag = "link%d" % n
                 tid = cv.create_text(x, y, text=chunk, fill=LINK, font=font(11) + ("underline",), anchor="nw",
                                      width=iw, tags=(tag,))
-                cv.tag_bind(tag, "<Button-1>", lambda _e, u=chunk: B.open_url(u))
+                cv.tag_bind(tag, "<Button-1>", lambda _e, u=chunk: B.follow_link(cv.winfo_toplevel(), u, pk))
+                for seq in PLAT.RIGHT_CLICK:
+                    cv.tag_bind(tag, seq, lambda _e, u=chunk: self._copy_link(u))
                 cv.tag_bind(tag, "<Enter>", lambda _e, t=tag: (cv.itemconfigure(t, fill=LINK_HOVER),
                                                                 cv.configure(cursor="hand2")))
                 cv.tag_bind(tag, "<Leave>", lambda _e, t=tag: (cv.itemconfigure(t, fill=LINK), cv.configure(cursor="")))
@@ -570,6 +576,33 @@ class BoardWindow(B.BoardWindow):
         cv.tag_bind("like", "<Button-1>", lambda _e: self.toggle_like())
         cv.tag_bind("like", "<Enter>", lambda _e: cv.configure(cursor="hand2"))
         cv.tag_bind("like", "<Leave>", lambda _e: cv.configure(cursor=""))
+        self._paint_save(p, x + tw + s(8))
+
+    def _paint_save(self, p, x=None):
+        """좋아요 옆의 저장 단추 (게시판 #1099). 누르면 B.toggle_save 가 저장하고 이것을 다시 부른다."""
+        cv = getattr(self, "pcv", None)
+        if cv is None or getattr(self, "_like_y", None) is None:
+            return
+        s = U.h
+        if x is None:
+            x = getattr(self, "_save_x", s(18))
+        self._save_x = x
+        try:
+            cv.delete("save")
+        except tk.TclError:
+            return
+        on = bool(p.get("saved"))
+        y = self._like_y
+        text = "★ 저장됨" if on else "☆ 저장"
+        tw = K.tkfont_of(cv, font(10)).measure(text) + s(30)
+        line, body = ("#c88a3a", "#ffe6b0") if on else (K.KINDS["gray"][2], K.KINDS["gray"][0])
+        t = ("save",)
+        K.button_shape(cv, x, y, x + tw, y + s(34), body, line, tags=t)
+        cv.create_text(x + s(15), y + s(16), text=text, fill="#a85a20" if on else INK, font=font(10),
+                       anchor="w", tags=t)
+        cv.tag_bind("save", "<Button-1>", lambda _e: self.toggle_save())
+        cv.tag_bind("save", "<Enter>", lambda _e: cv.configure(cursor="hand2"))
+        cv.tag_bind("save", "<Leave>", lambda _e: cv.configure(cursor=""))
 
     def _composer(self):
         s = U.h

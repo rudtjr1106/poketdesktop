@@ -451,6 +451,7 @@ def main():
     t_190(op, a, b)
     t_admins(op, a, fake)
     t_ask(op, a, b)
+    t_save(op)
 
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))
     return 1 if FAIL else 0
@@ -495,6 +496,51 @@ def t_admins(op, a, fake):
         config.BOARD_ADMINS = real
     chk("목록에서 빼면 다시 보통 사람이다", not board.is_admin(a)
         and raises(PermissionError, board.create, a, "notice", "가짜 공지", "x"))
+
+
+def t_save(op):
+    """글 저장 (2026-12-02, 게시판 #1099): 남의 글도 저장해 두고 '저장' 칸에서 저장한 차례대로 본다."""
+    print("\n=== 저장한 글 (#1099) ===")
+    a, b = mkuser("저장하는토리"), mkuser("글쓰는도토리")
+    day = 86400 * 9
+    p1 = board.create(b, "guide", "공략 하나", "처음 하는 법", now=at(day))
+    p2 = board.create(b, "free", "자유 둘", "아무 말", now=at(day + 40))
+    p3 = board.create(b, "qna", "질문 셋", "물어봅니다", now=at(day + 80))
+    mine_ask = board.create(a, "ask", "내 문의", "문의합니다", now=at(day + 120))
+    their_ask = board.create(b, "ask", "남의 문의", "비밀", now=at(day + 160))
+
+    def saved(user, q=None):
+        return [x["id"] for x in board.listing(user, "saved", 1, now=at(day + 900), q=q)["posts"]]
+    chk("처음에는 저장한 글이 없다", saved(a) == [] and board.listing(a, "saved", 1)["kind"] == "saved")
+    chk("남의 글을 저장한다", board.save(a, p2, now=at(day + 200)) is True)
+    board.save(a, p1, now=at(day + 300))
+    board.save(a, p3, now=at(day + 250))
+    chk("'저장' 칸: 저장한 차례대로 (나중에 저장한 것이 위)", saved(a) == [p1, p3, p2], saved(a))
+    chk("  글 줄에 saved 가 실린다", all(x["saved"] for x in board.listing(a, "saved", 1)["posts"]))
+    chk("  남의 저장은 섞이지 않는다", saved(b) == [] and not board.detail(b, p1)["saved"])
+    chk("글을 열면 saved", board.detail(a, p1)["saved"] is True and board.detail(a, mine_ask)["saved"] is False)
+    chk("목록의 다른 칸에도 saved 가 실린다", any(x["id"] == p1 and x["saved"]
+                                             for x in board.listing(a, "guide", 1)["posts"]))
+    chk("다시 누르면 푼다", board.save(a, p3) is False and saved(a) == [p1, p2], saved(a))
+    chk("내 문의/건의도 저장된다", board.save(a, mine_ask, now=at(day + 400)) is True and saved(a)[0] == mine_ask)
+    chk("남의 문의/건의는 저장할 수 없다 (없는 글처럼)", raises(LookupError, board.save, a, their_ask))
+    chk("없는 글도 404", raises(LookupError, board.save, a, 999999))
+    chk("찾기도 저장한 글 안에서", saved(a, "공략") == [p1], saved(a, "공략"))
+    board.remove(b, p2)
+    chk("지워진 글은 '저장' 칸에서 빠진다", p2 not in saved(a), saved(a))
+    # 라우트: 누르면 글 하나를 돌려준다 (좋아요와 같은 꼴)
+    r = board_routes.save(p3, {"user": a})
+    chk("POST /api/board/{id}/save 는 글을 돌려준다 (saved=True)", r["id"] == p3 and r["saved"] is True, r.get("saved"))
+    chk("  남의 문의/건의는 404", status(board_routes.save, their_ask, {"user": a}) == 404)
+    old_max = board.SAVE_MAX
+    board.SAVE_MAX = len(saved(a))                  # 지금 저장한 수 (지워진 글은 세지 않는다)
+    try:
+        p4 = board.create(b, "free", "넷째", "더", now=at(day + 500))
+        chk("꽉 차면 더 저장하지 못한다 (400)", status(board_routes.save, p4, {"user": a}) == 400)
+        chk("  꽉 차도 풀기는 된다", board.save(a, p1) is False)
+        chk("  지워진 글의 저장은 세지 않는다 (볼 수 없어 풀 수도 없다)", board.save(a, p4) is True)
+    finally:
+        board.SAVE_MAX = old_max
 
 
 def t_ask(op, a, b):
