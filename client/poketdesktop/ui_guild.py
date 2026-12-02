@@ -66,6 +66,11 @@ WAR_TAB = ("war", "길드전")
 WAR_PHASES = ("apply", "plan", "war", "done")
 SHOP_ICON = 40              # 코인 상점 카드의 도구 그림
 SHOP_CARD_W = 232           # 카드 한 칸이 바라는 폭. 칸이 이보다 좁아지면 한 줄에 놓는 수를 줄인다
+# 카드의 여백 (게시판 #1093 - 글을 접는 폭을 칸 폭에서 셈한다. _shop_card · _shop_layout 과 같은 값이어야 한다)
+SHOP_GAP = 3                # 카드 좌우의 틈 (grid padx)
+SHOP_BORDER = 2             # 카드 테두리 (U.framed 의 bw)
+SHOP_INSET = 10             # 카드 안쪽 여백 (그림 · 이름 줄과 설명 줄의 padx)
+SHOP_TXT_GAP = 8            # 그림과 이름 사이
 MODE_KR = {"open": "자유 가입", "approve": "승인 필요"}
 ROLE_COLOR = {"master": U.ACCENT, "sub": U.INFO}
 
@@ -95,6 +100,23 @@ def shop_cols(width):
     if width < 50:
         return 3
     return max(2, min(4, width // SHOP_CARD_W))
+
+
+def shop_text_widths(width, cols):
+    """칸 폭이 width 이고 한 줄에 cols 장이면, 카드 안 글 라벨이 받는 폭 (이름 줄, 설명 줄). 모르면 None.
+
+    게시판 #1093: 예전에는 카드마다 라벨 셋에 wrap_to_width 를 걸어, 라벨이 자리를 받을 때마다(<Configure>)
+    wraplength 를 고쳤다. 카드 70장이면 라벨이 200개 넘게 따로 다시 접히고, 접힐 때마다 카드 높이 · 격자가 또 바뀌어
+    배치가 몇 바퀴씩 돌았다. 칸이 고르게 나뉘므로(uniform) 폭은 셈으로 나온다 - 한 번에 정한다.
+    나누어 떨어지지 않으면 Tk 가 남는 몇 px 을 앞 칸에 얹는다. 내림으로 셈하므로 글은 그만큼 일찍 접힐 뿐 잘리지 않는다."""
+    try:
+        width, cols = int(width), int(cols)
+    except (TypeError, ValueError):
+        return None
+    if width < 50 or cols < 1:
+        return None
+    body = width // cols - 2 * SHOP_GAP - 2 * SHOP_BORDER - 2 * SHOP_INSET
+    return body - SHOP_ICON - SHOP_TXT_GAP, body
 
 
 def shop_match(it, q):
@@ -265,6 +287,11 @@ class GuildWindow(object):
         self.shop_query = ""          # 코인 상점에서 찾는 말 (사고 나서 다시 그려도 남는다)
         self.shop_cards = []
         self.shop_btns = {}
+        self.shop_texts = []          # 접는 폭을 칸 폭으로 정하는 카드 글 [(라벨, 이름 줄인가, 라벨의 테두리 폭)]
+        self._shop_cols = 0
+        self._shop_wrap_at = None     # 마지막으로 글을 접은 (이름 줄, 설명 줄) 폭
+        self._shop_job = None         # 칸 폭이 바뀐 뒤 다시 담는 예약 (#1093 - <Configure> 안에서 바로 담지 않는다)
+        self._drawn_tabs = None       # 지금 그려 둔 칸 줄 (길드전이 열리고 닫히면 바뀐다)
         # 채팅
         self.chat_last = 0
         self.chat_box = None
@@ -404,6 +431,14 @@ class GuildWindow(object):
         self._ensure_socket()
         if keep_chat and was == "guild" and self.tab == "chat" and self.chat_box is not None:
             return self._paint_info()         # 채팅 칸은 그대로 두고 머리만 고친다
+        if keep_chat and was == "guild" and self.tab == "shop" and self.shop is not None \
+                and self._drawn_tabs == tuple(self.tabs()):
+            # 코인 상점을 보는 중에 길드에 바뀐 것이 왔다 (길드원의 미션 · 출석 · 가입 - 'changed'). 예전에는 그때마다
+            # 상점 카드 70장(위젯 1,300개)을 다 부수고 **들고 있던 같은 상점 자료로** 다시 만들었다 (게시판 #1093).
+            # 머리(길드 정보)만 고친다. 미션 단계 보상으로 코인이 바뀌었으면 단추를 켜고 끌 것이 달라지므로 상점을 다시 받는다.
+            if int(d.get("coin") or 0) == int(self.shop.get("coin") or 0):
+                return self._paint_info()
+            self.shop = None
         if keep_chat and was == "guild" and self.tab == "manage":
             # 소개를 쓰는 도중에 누가 미션을 끝냈다고 쓰던 글이 날아가면 안 된다
             for key in ("intro",):
@@ -415,6 +450,7 @@ class GuildWindow(object):
                     pass
         self._clear(self.body)
         self.chat_box = None
+        self._drawn_tabs = tuple(self.tabs())
         self._draw_guild()
 
     # ================================================================ 길드가 없을 때
@@ -1955,6 +1991,9 @@ class GuildWindow(object):
         self.shop_none = tk.Label(inner, text="", bg=U.BG, fg=U.FG_FAINT, font=U.FONT_S)
         bag = s.get("bag") or {}
         self.shop_btns = {}           # {(도구, 몇 개): 단추} - 코인이 모자라면 꺼져 있다
+        self.shop_texts = []
+        self._shop_wrap_at = None
+        self._shop_cancel_relayout()
         # 길드 전용 묶음이 있으면 (시즌 6~) 머리글 두 개 - 전용 묶음이 맨 앞, 그 아래 나머지 도구
         ex = [it for it in s.get("items") or [] if shop_exclusive(it)]
         self.shop_heads = None
@@ -1965,11 +2004,13 @@ class GuildWindow(object):
         self.shop_cards = [(it, self._shop_card(inner, it, have, int(bag.get(it["id"]) or 0)))
                            for it in s.get("items") or []]
         self._shop_cols = 0
-        # **폭을 듣는 것을 먼저 건다.** 처음 담을 때는 칸의 폭을 아직 모르고(석 장으로 담는다),
-        # 진짜 폭은 fit_now 가 밀린 배치를 끝내는 순간에 온다. 담은 뒤에 걸면 그 한 번을
-        # 놓쳐서, 넓은 창에서도 석 장으로 굳었다 (CI 가 잡음: 폭 947 에 석 장).
+        # **처음부터 맞는 수로 담는다** (게시판 #1093). 캔버스는 방금 만들어 폭이 아직 1 이다. 예전에는 석 장으로
+        # 담고, 진짜 폭이 오는 <Configure> 에서 넉 장(또는 두 장)으로 **다시** 담았는데, 그 <Configure> 가 fit_now 의
+        # update_idletasks 한가운데에서 와서 카드 70장을 뺐다 다시 담고 update_idletasks 를 또 불렀다 - 배치가 겹겹이
+        # 쌓여 윈도우에서 15초 넘게 멈췄다 (멈춤 감지 스택 10건). 위 틀의 폭에서 여백 · 스크롤바를 빼서 어림한다.
+        # 폭은 그래도 듣는다 - 어림이 틀렸거나 창 크기를 바꾸면 _shop_resized 가 예약해서 다시 담는다.
         inner.master.bind("<Configure>", lambda e: self._shop_resized(e.width), add="+")
-        self._shop_layout()
+        self._shop_layout(self._shop_width(inner.master))
         self.shop_q.trace_add("write", lambda *_a: self._shop_search())
 
     def _shop_head(self, parent, title, note, accent):
@@ -1985,13 +2026,13 @@ class GuildWindow(object):
     def _shop_card(self, parent, it, have, owned):
         """코인 상점의 카드 한 장: 그림 · 이름 · 값 · 설명 · 사기 단추."""
         ex = shop_exclusive(it)
-        c = U.framed(parent, bg=U.BG3, border=U.ACCENT if ex else U.LINE)
+        c = U.framed(parent, bg=U.BG3, border=U.ACCENT if ex else U.LINE, bw=SHOP_BORDER)
         price = int(it.get("coin") or 0)
         iid = it["id"]
         # 단추는 바닥에 붙인다 - 같은 줄의 카드는 높이가 같아지므로(설명이 긴 쪽에 맞춘다)
         # 단추가 한 줄로 가지런하다.
         btns = tk.Frame(c, bg=U.BG3)
-        btns.pack(side="bottom", fill="x", padx=10, pady=(0, 10))
+        btns.pack(side="bottom", fill="x", padx=SHOP_INSET, pady=(0, 10))
         for n in shop_counts(it):
             b = U.ghost_button(btns, shop_btn_text(it, n), lambda n=n: self.buy(iid, n), height=28)
             b.pack(side="left", padx=(0, 6))
@@ -1999,7 +2040,7 @@ class GuildWindow(object):
                 b.configure(state="disabled")
             self.shop_btns[(iid, n)] = b
         top = tk.Frame(c, bg=U.BG3)
-        top.pack(fill="x", padx=10, pady=(10, 4))
+        top.pack(fill="x", padx=SHOP_INSET, pady=(10, 4))
         holder = tk.Frame(top, bg=U.BG3, width=SHOP_ICON, height=SHOP_ICON)
         holder.pack_propagate(False)             # 그림이 아직 없어도 자리는 그대로다
         holder.pack(side="left")
@@ -2010,11 +2051,11 @@ class GuildWindow(object):
             pic.configure(image=ph)
             pic.image = ph                       # 참조를 놓으면 tk 가 그림을 지운다
         txt = tk.Frame(top, bg=U.BG3)
-        txt.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        txt.pack(side="left", fill="x", expand=True, padx=(SHOP_TXT_GAP, 0))
         name = tk.Label(txt, text=it.get("kr", iid), bg=U.BG3, fg=U.FG, font=U.FONT_B,
                         anchor="w", justify="left")
         name.pack(fill="x")
-        U.wrap_to_width(name)
+        self._shop_text(name, True)
         line = tk.Frame(txt, bg=U.BG3)
         line.pack(fill="x")
         tk.Label(line, text="코인 %d" % price, bg=U.BG3,
@@ -2026,14 +2067,63 @@ class GuildWindow(object):
             lb = tk.Label(txt, text=shop_left_text(it), bg=U.BG3, fg=U.GOOD if shop_left(it) else U.FG_DIM,
                           font=U.FONT_XS, anchor="w", justify="left")
             lb.pack(fill="x")
-            U.wrap_to_width(lb)
+            self._shop_text(lb, True)
         note = it.get("note") or it.get("heldNote") or it.get("desc") or ""
         if note:
             lb = tk.Label(c, text=natural(note), bg=U.BG3, fg=U.FG_FAINT, font=U.FONT_XS,
                           anchor="nw", justify="left")
-            lb.pack(fill="x", padx=10, pady=(0, 8))
-            U.wrap_to_width(lb)
+            lb.pack(fill="x", padx=SHOP_INSET, pady=(0, 8))
+            self._shop_text(lb, False)
         return c
+
+    def _shop_text(self, label, beside_icon):
+        """카드 글 하나를 '칸 폭으로 접는 글' 에 올린다 (#1093 - 라벨마다 <Configure> 를 걸지 않는다).
+        beside_icon = 그림 옆(이름 · 남은 수) 줄. 지금 폭을 알면 바로 접어 둔다 - 처음 배치가 곧 마지막 배치가 되게."""
+        try:
+            edge = 2 * (int(label.cget("padx")) + int(label.cget("bd")) + int(label.cget("highlightthickness")))
+        except (tk.TclError, ValueError):
+            edge = 0
+        self.shop_texts.append((label, beside_icon, edge))
+        at = self._shop_wrap_at
+        if at:
+            label.configure(wraplength=max(40, (at[0] if beside_icon else at[1]) - edge))
+
+    def _shop_wrap(self, width, cols):
+        """카드 글을 칸 폭에 맞춰 접는다. 폭이 그대로면 아무것도 안 한다."""
+        at = shop_text_widths(width, cols)
+        if at is None or at == self._shop_wrap_at:
+            return
+        self._shop_wrap_at = at
+        for label, beside_icon, edge in self.shop_texts:
+            label.configure(wraplength=max(40, (at[0] if beside_icon else at[1]) - edge))
+
+    def _shop_width(self, cv):
+        """상점 캔버스의 폭. 막 만들어 아직 배치 전(1)이면 폭을 아는 위 틀에서 여백 · 테두리 · 스크롤바를 빼서
+        어림한다 (#1093). 어림할 수 없으면(옆에 다른 것이 나란히 놓인 틀) None - 석 장으로 담고 진짜 폭을 기다린다."""
+        def edge(w):
+            return 2 * (int(w.cget("bd")) + int(w.cget("highlightthickness")))
+
+        def padx(info):
+            v = info.get("padx", 0)
+            v = v if isinstance(v, (tuple, list)) else str(v).split()
+            v = list(v) or [0]
+            return int(v[0]) + int(v[-1]) if len(v) > 1 else 2 * int(v[0])
+        try:
+            if cv.winfo_width() > 1:
+                return cv.winfo_width()
+            less = sum(c.winfo_reqwidth() for c in cv.master.winfo_children() if c is not cv)    # 스크롤바
+            box = cv.master
+            for _ in range(3):
+                info = box.pack_info() if box.winfo_manager() == "pack" else {}
+                if str(info.get("fill")) not in ("x", "both") or str(info.get("side", "top")) not in ("top", "bottom"):
+                    return None
+                less += edge(box) + padx(info)
+                box = box.master
+                if box.winfo_width() > 1:
+                    return box.winfo_width() - edge(box) - less
+        except (tk.TclError, ValueError, AttributeError):
+            pass
+        return None
 
     def shop_shown(self):
         """지금 찾는 말에 맞는 도구들 (화면 순서)."""
@@ -2041,11 +2131,16 @@ class GuildWindow(object):
         return [it for it, _c in self.shop_cards if shop_match(it, q)]
 
     def _shop_layout(self, width=None):
-        """카드를 격자에 담는다: 찾는 말에 맞는 것만, 한 줄에 shop_cols 장."""
+        """카드를 격자에 담는다: 찾는 말에 맞는 것만, 한 줄에 shop_cols 장.
+
+        **여기서 배치를 끝내지 않는다** (게시판 #1093). 예전에는 끝에 fit_now 를 불렀다 - update_idletasks 로 앱 전체의
+        밀린 배치를 그 자리에서 끝내는데, 그 안에서 온 <Configure> 가 _shop_resized 로 이것을 또 불러 카드 70장을 뺐다
+        다시 담고 update_idletasks 를 한 겹 더 불렀다. 윈도우에서 이것이 15초 넘게 멈췄다 (멈춤 감지 스택 10건이 다
+        이 자리). 스크롤 영역은 예약만 한다 (ScrollFit.schedule - 배치가 끝난 뒤 한 번)."""
         try:
             inner = self.shop_inner
             if width is None:
-                width = inner.master.winfo_width()
+                width = self._shop_width(inner.master)
             cols = shop_cols(width)
             q = self.shop_query
             shown = [c for it, c in self.shop_cards if shop_match(it, q)]
@@ -2080,8 +2175,9 @@ class GuildWindow(object):
                     else "살 수 있는 도구가 없습니다.")
                 self.shop_none.grid(row=0, column=0, columnspan=cols, pady=24)
             self._shop_cols = cols
+            self._shop_wrap(width, cols)
             self.shop_count.configure(text="%d개" % len(shown) if q.strip() else "")
-            self.shop_fit.fit_now()
+            self.shop_fit.schedule()
         except (tk.TclError, AttributeError):
             pass                                 # 그 사이에 칸을 떠났다
 
@@ -2091,15 +2187,54 @@ class GuildWindow(object):
         except tk.TclError:
             return
         self._shop_layout()
+        # 맨 위로. 스크롤 영역은 예약으로 나중에 바뀌지만 위 끝(0)은 늘 0 이라, 지금 올려 두면 그대로다.
         try:
             self.shop_inner.master.yview_moveto(0)
         except (tk.TclError, AttributeError):
             pass
 
     def _shop_resized(self, width):
-        """칸의 폭이 바뀌었다. 한 줄에 놓는 수가 달라질 때만 다시 담는다."""
-        if self.alive and self.shop_cards and shop_cols(width) != self._shop_cols:
+        """칸의 폭이 바뀌었다. 한 줄에 놓는 수나 글을 접는 폭이 달라질 때만 다시 담는다 - **나중에, 한 번.**
+
+        이 <Configure> 는 누군가의 update_idletasks 한가운데에서도 온다. 거기서 바로 카드를 뺐다 다시 담으면 바깥
+        배치가 끝나기 전에 안에서 배치를 또 시작한다 (#1093). 예약(after - update_idletasks 안에서는 안 돈다)을 하나만
+        걸고, 때가 되면 **그때의 폭**으로 담는다. 창을 끌어 크기를 바꾸는 동안 수십 번 와도 한 번씩만 돈다."""
+        if not (self.alive and self.shop_cards) or self._shop_job is not None:
+            return
+        cols = shop_cols(width)
+        if cols == self._shop_cols and shop_text_widths(width, cols) in (None, self._shop_wrap_at):
+            return
+        try:
+            self._shop_job = self.root.after(0, self._shop_relayout)
+        except tk.TclError:
+            self._shop_job = None
+
+    def _shop_relayout(self):
+        self._shop_job = None
+        if not (self.alive and self.shop_cards):
+            return
+        try:
+            width = self.shop_inner.master.winfo_width()
+        except (tk.TclError, AttributeError):
+            return                               # 그 사이에 칸을 떠났다
+        if width <= 1:
+            return
+        if shop_cols(width) != self._shop_cols:
             self._shop_layout(width)
+        else:
+            try:
+                self._shop_wrap(width, self._shop_cols)
+            except tk.TclError:
+                pass
+
+    def _shop_cancel_relayout(self):
+        if self._shop_job is None:
+            return
+        try:
+            self.root.after_cancel(self._shop_job)
+        except Exception:                                   # noqa: BLE001
+            pass
+        self._shop_job = None
 
     def _gacha_banner(self, parent, bg):
         """코인 상점 맨 위의 랜덤 캡슐 띠 (2.1.0, ui_gacha). 옛 서버라 slot 자료가 없으면 안 깐다."""

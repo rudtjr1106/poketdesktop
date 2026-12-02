@@ -97,6 +97,19 @@ def logic():
         run(dog, clock, W.HANG_SEC + 1)
         chk("풀렸다 다시 멈추면 새로 묻고 새로 알린다", len(asked) == 3 and len(sent) == 2, (len(asked), len(sent)))
 
+        # 게시판 #1093: 12줄만 보냈더니 코인 상점이 몇 겹으로 다시 담고 있었는지가 잘려서 안 보였다
+        deep = lambda: ['  File "f%02d.py", line %d, in f%02d\n' % (i, i, i) for i in range(40)]   # noqa: E731
+        dog, clock, asked, exits = make(stack=deep)
+        dog.beat()
+        n0 = len(sent)
+        run(dog, clock, W.HANG_SEC + 1)
+        got = sent[n0][2] if len(sent) > n0 else ""
+        chk("서버에는 멈춘 자리에서 가까운 %d줄을 보낸다 (깊은 스택의 겹이 보이게)" % W.STACK_LINES,
+            W.STACK_LINES >= 30 and got.count("File ") == W.STACK_LINES and "f39.py" in got
+            and ("f%02d.py" % (40 - W.STACK_LINES)) in got and ("f%02d.py" % (39 - W.STACK_LINES)) not in got,
+            got[:200])
+        chk("  보내는 글이 trouble 의 길이 제한 안이다 (앞이 잘리지 않는다)", len(got) < trouble.DETAIL_MAX, len(got))
+
         dog, clock, asked, exits = make(answer="kill")
         dog.beat()
         run(dog, clock, W.HANG_SEC + 1)

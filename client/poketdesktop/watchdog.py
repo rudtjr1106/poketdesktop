@@ -33,6 +33,10 @@ HANG_SEC = 15
 REASK_SEC = 60
 SUSPEND_SEC = 5
 TICK = 1.0
+# 서버에 보내는 스택의 끝 몇 줄 (멈춘 자리에서 가까운 쪽). 12줄이었을 때는 코인 상점이 몇 겹으로 다시 담고 있었는지가
+# 잘려서 안 보였다 (게시판 #1093). 묶음 앱은 줄마다 'File "x.py", line N, in f' 하나라 30줄이어도 2KB 안쪽이고,
+# 보내는 글은 trouble.DETAIL_MAX(끝쪽)에서, 서버는 4000자(끝쪽)에서 자른다. 기록(poketdesktop.log)에는 통째로 남긴다.
+STACK_LINES = 30
 
 MODAL_FUNCS = {"tk_popup"}                                  # 일부러 기다리는 중 (메뉴)
 MODAL_FILES = ("commondialog.py", "messagebox.py", "filedialog.py", "simpledialog.py")
@@ -146,8 +150,8 @@ class Watchdog(object):
         if not self.reported:
             self.reported = True
             self.hangs += 1
-            where = "".join(lines[-12:])
-            config.log("앱이 %d초째 응답 없음 - 메인 스레드 위치:\n%s" % (stalled, where))
+            where = "".join(lines[-STACK_LINES:])
+            config.log("앱이 %d초째 응답 없음 - 메인 스레드 위치:\n%s" % (stalled, "".join(lines)))
             try:
                 trouble.send(self.app, "hang", None, "앱이 %d초 넘게 응답 없음" % self.hang_sec, where)
             except Exception:                               # noqa: BLE001

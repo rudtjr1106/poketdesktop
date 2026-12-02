@@ -493,6 +493,122 @@ def clipped_wide(box):
     return out
 
 
+def shop_no_freeze(root, top, w, srv):
+    """코인 상점을 그리다 앱이 멈췄다 (게시판 #1093, 윈도우 · 멈춤 감지 스택 10건).
+
+    카드를 담고 fit_now(update_idletasks) 로 앱 전체의 배치를 그 자리에서 끝냈는데, 그 안에서 온 <Configure> 가
+    석 장 -> 넉 장으로 카드를 **다시** 담고 update_idletasks 를 한 겹 더 불렀다. 못 박는 것:
+      1. 처음부터 창 폭에 맞는 수로 **한 번만** 담는다 - 겹쳐 부르지 않고, 담는 길에서 fit_now 를 안 부른다.
+      2. 창 크기를 바꾸면 <Configure> 안이 아니라 예약으로 한 번 다시 담는다. 스크롤 영역은 그래도 맞는다.
+      3. 카드 글은 칸 폭으로 한 번에 접힌다 - 잘리지 않고, 실제 폭에 맞는다 (라벨마다 <Configure> 를 걸지 않는다).
+      4. 상점을 보는 중에 길드에 바뀐 것('changed')이 오면, 코인이 그대로면 카드를 다시 만들지 않는다.
+         코인이 바뀌었으면(미션 단계 보상) 상점을 다시 받는다.
+    """
+    import traceback
+    print("  -- 멈춤 없이 그린다 (게시판 #1093)")
+    if getattr(w, "shop_inner", None) is None:
+        print("  (테마가 상점을 캔버스 하나에 그린다 - 카드 격자가 없어 건너뜀)")
+        return
+    calls = {"n": 0, "depth": 0, "deep": 0, "fit_now": 0, "in_conf": 0, "fill": 0}
+    base_layout, base_fill = w._shop_layout, w._fill_shop
+
+    def layout(width=None):
+        calls["n"] += 1
+        calls["depth"] += 1
+        calls["deep"] = max(calls["deep"], calls["depth"])
+        if any(f.name in ("_shop_resized", "update_idletasks") for f in traceback.extract_stack()):
+            calls["in_conf"] += 1
+        try:
+            return base_layout(width)
+        finally:
+            calls["depth"] -= 1
+
+    def fill():
+        calls["fill"] += 1
+        return base_fill()
+
+    def fit_now(self):
+        calls["fit_now"] += 1
+        return keep_fit_now(self)
+    keep_fit_now = U.ScrollFit.fit_now
+    w._shop_layout, w._fill_shop = layout, fill
+    U.ScrollFit.fit_now = fit_now
+
+    def wraps():
+        """(잘린 글, 실제 폭과 접는 폭의 차이들)"""
+        clip = [(str(lb.cget("text"))[:12], lb.winfo_reqwidth(), lb.winfo_width()) for lb, _b, _e in w.shop_texts
+                if lb.winfo_reqwidth() > lb.winfo_width() + 1]
+        return clip, [lb.winfo_width() - (int(lb.cget("wraplength")) + e) for lb, _b, e in w.shop_texts]
+
+    def region_ok():
+        cv = w.shop_inner.master
+        sr = [int(float(v)) for v in str(cv.cget("scrollregion")).split()]
+        return len(sr) == 4 and sr[3] == max(w.shop_inner.winfo_reqheight(), cv.winfo_height()), (sr, w.shop_inner.winfo_reqheight())
+
+    try:
+        for geo, want in (("640x680", 2), ("1000x680", 4), ("820x680", 3)):
+            top.geometry(geo + "+60+40")
+            settle(root, 0.3)
+            calls.update(n=0, deep=0, fit_now=0, in_conf=0)
+            w.shop = None
+            w._draw_tab()
+            wait(root, lambda: w.shop is not None, 4)
+            settle(root, 0.3)
+            cvw = w.shop_inner.master.winfo_width()
+            chk("창 %s: 처음부터 %d장으로 한 번만 담는다 (석 장으로 담았다 다시 담지 않는다 · 겹치지 않는다)" % (geo, want),
+                ui_guild.shop_cols(cvw) == want and w._shop_cols == want and calls["n"] == 1 and calls["deep"] == 1,
+                (cvw, w._shop_cols, calls))
+            chk("  담는 길에서 fit_now(update_idletasks) 를 부르지 않는다", calls["fit_now"] == 0 and calls["in_conf"] == 0,
+                calls)
+            clip, slack = wraps()
+            chk("  카드 글은 칸 폭으로 접힌다 - 잘린 글이 없고 실제 폭에 맞는다",
+                w.shop_texts and not clip and 0 <= min(slack) and max(slack) <= 3, (clip[:3], slack))
+            ok, got = region_ok()
+            chk("  스크롤 영역이 내용에 맞는다 (예약으로 맞춘다)", ok, got)
+        calls.update(n=0, deep=0, fit_now=0, in_conf=0)
+        cards = [c for _it, c in w.shop_cards]
+        top.geometry("1000x680+60+40")
+        settle(root, 0.5)
+        clip, slack = wraps()
+        chk("창을 넓히면 넉 장으로 다시 담는다 - <Configure> 안이 아니라 예약으로, 한 번",
+            w._shop_cols == 4 and calls["n"] == 1 and calls["deep"] == 1 and calls["in_conf"] == 0
+            and calls["fit_now"] == 0 and [c for _it, c in w.shop_cards] == cards, calls)
+        chk("  글도 새 칸 폭으로 다시 접힌다", not clip and 0 <= min(slack) and max(slack) <= 3, (clip[:3], slack))
+        ok, got = region_ok()
+        chk("  스크롤 영역도 맞는다", ok, got)
+        calls.update(n=0)
+        top.geometry("1020x680+60+40")
+        settle(root, 0.5)
+        clip, slack = wraps()
+        chk("  같은 넉 장 안에서 폭만 바뀌면 다시 담지 않고 글만 다시 접는다", calls["n"] == 0 and not clip
+            and 0 <= min(slack) and max(slack) <= 3, (calls, clip[:3], slack))
+
+        print("  -- 상점을 보는 중에 길드에 바뀐 것이 오면 (#1093)")
+        calls.update(fill=0)
+        cards = [c for _it, c in w.shop_cards]
+        w._on_ws({"t": "changed"})                            # 다른 길드원이 미션을 했다 (코인은 그대로)
+        settle(root, 0.6)
+        chk("코인이 그대로면 상점 카드를 다시 만들지 않는다 (머리만 고친다)",
+            calls["fill"] == 0 and [c for _it, c in w.shop_cards] == cards and all(c.winfo_exists() for c in cards)
+            and w.tab == "shop", calls)
+        srv.coin[1] += 40                                     # 미션 단계 보상으로 코인이 들어왔다
+        w._on_ws({"t": "changed"})
+        wait(root, lambda: w.shop is not None and w.shop.get("coin") == srv.coin[1], 4)
+        settle(root, 0.3)
+        on = dict((k, b.enabled) for k, b in w.shop_btns.items())
+        chk("코인이 바뀌었으면 상점을 다시 받아 단추와 머리 숫자가 따른다",
+            calls["fill"] == 1 and w.h_coin.cget("text") == "길드 코인 %d개" % srv.coin[1]
+            and on.get(("RARECANDY", 1)) is True, (calls, w.h_coin.cget("text"), on))
+        srv.coin[1] -= 40                                     # 뒤의 검사가 기대하는 코인으로 되돌린다
+        w._on_ws({"t": "changed"})
+        wait(root, lambda: w.shop is not None and w.shop.get("coin") == srv.coin[1], 4)
+        top.geometry("1000x680+60+40")
+        settle(root, 0.3)
+    finally:
+        del w._shop_layout, w._fill_shop
+        U.ScrollFit.fit_now = keep_fit_now
+
+
 def shown(root, fn):
     """되묻는 창처럼 **닫힐 때까지 기다리는** 창을 띄우고, 기다리지 않고 그 창을 돌려준다."""
     got = {}
@@ -920,6 +1036,7 @@ def main():
     settle(root, 0.3)
     chk("사면 코인이 줄고 머리의 숫자도 바뀐다", srv.balls[1] == 25 and w.h_coin.cget("text") == "길드 코인 2개",
         w.h_coin.cget("text"))
+    shop_no_freeze(root, top, w, srv)
 
     print("\n=== 다른 길드 둘러보기 (1.10.1) ===")
     srv.others = [{"id": 2, "name": "꼬부기단", "intro": "물 타입만 받습니다. 매일 미션 열 점씩 채우실 분.",
