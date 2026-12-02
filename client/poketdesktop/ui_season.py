@@ -60,6 +60,124 @@ MOVE_HINT = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌
 MOVE_HINT_LEAD = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (%s번이 먼저 나갑니다)."
 
 
+def open_team(app, key, make, button=None):
+    """팀 고르기 창(랭크 1:1 · 2:2 · 독도 · 길드전 방어팀 · 공격팀)은 앱에 **하나만** 띄운다 (게시판 #1094). 그 창을 돌려준다.
+
+    예전에는 단추를 누를 때마다 새 창을 띄웠다. 기본 테마의 목록은 포켓몬마다 위젯을 일고여덟 개씩 지었고, 윈도우는 위젯
+    하나하나가 진짜 창이라 포켓몬 800마리면 창 하나에 5,600개 - 1:1 · 2:2 팀 창을 같이 열거나 안 뜨는 줄 알고 단추를 또
+    누르면 프로세스의 창 수 한도(1만)를 넘어 검은 창이 뜨고 PC 가 멎었다. 목록은 이제 보이는 줄만 짓지만(TeamRow), 창을
+    겹쳐 띄울 까닭도 없다:
+      · 같은 팀(key)의 창이 떠 있으면 새로 열지 않고 그 창을 앞으로 올린다 (불러오는 중이어도)
+      · 다른 팀(1:1 ↔ 2:2, 독도, 길드전)의 창이 떠 있으면 그것을 닫고 연다
+      · button 을 주면 불러오는 동안 꺼 둔다. 다 불러오고 그사이 쌓인 클릭까지 지나간 뒤(idle) 다시 켠다
+    make() 는 새 창을 만든다. app.team_window 에 지금 창을 둔다 (TeamWindow.close 가 비운다).
+    """
+    old = getattr(app, "team_window", None)
+    alive = getattr(old, "alive", None)
+    if old is not None and callable(alive) and alive():
+        if getattr(old, "team_key", None) == key:
+            old.focus()
+            return old
+        old.close()
+    tw = make()
+    tw.team_key = key
+    try:
+        app.team_window = tw
+    except AttributeError:
+        pass
+    if button is not None and hasattr(tw, "when_ready"):
+        _lock_until_ready(tw, button)
+    return tw
+
+
+def _lock_until_ready(tw, button):
+    """팀 단추를 꺼 두었다가, 창이 다 불러오거나(또는 못 불러오거나) 닫히면 idle 에 다시 켠다 (#1094)."""
+    try:
+        button.configure(state="disabled")
+    except tk.TclError:
+        return
+    button.team_lock = tw                           # 이 단추를 마지막으로 끈 창 - 앞 창의 늦은 '켜기' 가 새 창의 잠금을 풀지 않게
+
+    def on():
+        if getattr(button, "team_lock", None) is not tw:
+            return
+        button.team_lock = None
+        try:
+            button.configure(state="normal")
+        except tk.TclError:
+            pass                                    # 그사이 단추가 있던 창(랭킹)을 닫았다
+
+    def unlock():
+        try:
+            tw.root.after_idle(on)
+        except tk.TclError:
+            on()
+    tw.when_ready(unlock)
+
+
+class TeamRow(object):
+    """팀 고르기 창(기본 테마) 목록의 한 줄. **같은 줄이 여러 포켓몬을 돌아가며 보여 준다** (U.VirtualList, 게시판 #1094).
+
+        [고른 차례] 이름  Lv.60  종(별명이면)                       전설·환상  데리고 다님
+
+    예전에는 포켓몬마다 줄을 지어 800마리면 위젯이 5,600개였다 (윈도우는 그게 다 창이다). 이제 화면에 걸친 줄만큼이다.
+    bind(pid) 가 그 포켓몬의 글(win.rows - row_info)과 고름(win.picked)을 칠한다 - 지난 포켓몬의 흔적이 남지 않게 다 칠한다.
+    """
+    SEP = "#1a1f2e"             # 줄 아래 금 (예전 목록과 같은 빛깔)
+
+    def __init__(self, parent, win, height):
+        self.win = win
+        self.pid = None
+        self._packs = (False, False, False)                         # 지금 담아 둔 (종, 데리고 다님, 전설·환상)
+        self.f = tk.Frame(parent, bg=self.SEP)                     # 아래 한 줄이 금으로 남는다
+        self.body = tk.Frame(self.f, bg=U.INK, cursor="hand2")
+        self.body.place(x=0, y=0, relwidth=1.0, height=height)
+        self.line = tk.Frame(self.body, bg=U.INK)
+        self.line.pack(fill="x", expand=True, padx=10)
+        self.mark = tk.Label(self.line, text="", bg=U.INK, fg=U.ACCENT, width=3, font=U.FONT_B)
+        self.mark.pack(side="left")
+        self.name = tk.Label(self.line, text="", bg=U.INK, fg=U.FG, font=U.FONT_B)
+        self.name.pack(side="left")
+        self.lv = tk.Label(self.line, text="", bg=U.INK, fg=U.FG_DIM, font=U.FONT_S)
+        self.lv.pack(side="left", padx=(8, 0))
+        # 있을 때만 담는 것 (종 · 데리고 다님 · 전설·환상) - bind 가 담았다 뺐다 한다
+        self.species = tk.Label(self.line, text="", bg=U.INK, fg=U.FG_FAINT, font=U.FONT_XS)
+        self.desk = tk.Label(self.line, text="데리고 다님", bg=U.INK, fg=U.INFO, font=U.FONT_XS)
+        self.legend = tk.Label(self.line, text="전설·환상", bg=U.INK, fg=U.SHINY, font=U.FONT_XS)
+        self.cells = (self.body, self.line, self.mark, self.name, self.lv, self.species, self.desk, self.legend)
+        for w in self.cells:
+            w.bind("<Button-1>", self._click)
+
+    def _click(self, _e):
+        if self.pid is not None:
+            self.win.toggle(self.pid)
+
+    def bind(self, pid):
+        self.pid = pid
+        win = self.win
+        r = win.rows.get(pid) or {}
+        on = pid in win.picked
+        bg = U.ACCENT_SOFT if on else U.INK
+        self.mark.configure(text=("%d" % (win.picked.index(pid) + 1)) if on else "")
+        self.name.configure(text=r.get("name") or "?", fg=U.SHINY if r.get("shiny") else U.FG)
+        self.lv.configure(text=r.get("lv") or "")
+        self.species.configure(text=r.get("species") or "")
+        # 예전 줄과 같은 차례로 담는다: 종은 레벨 뒤, 오른쪽은 데리고 다님 · 그 왼쪽에 전설·환상. 담을 것이 그대로면 그대로 둔다
+        packs = (bool(r.get("species")), bool(r.get("desk")), bool(r.get("restricted")))
+        if packs != self._packs:
+            self._packs = packs
+            for w in (self.species, self.desk, self.legend):
+                w.pack_forget()
+            if packs[0]:
+                self.species.pack(side="left", padx=(8, 0))
+            if packs[1]:
+                self.desk.pack(side="right")
+            if packs[2]:
+                self.legend.pack(side="right", padx=(0, 8))
+        for w in self.cells:
+            w.configure(bg=bg)
+
+
 @skins.skinnable
 class TeamWindow(object):
     """랭크 팀을 고르는 창.
@@ -102,9 +220,10 @@ class TeamWindow(object):
         self.registered = False
         self.max = 6
         self.cap = 50
-        self.rows = {}
-        self.row_box = {}              # id -> 그 줄을 담은 틀 (찾기로 숨겼다 담았다 한다)
+        self.rows = {}                 # id -> 줄에 적을 것 (row_info) - 줄 위젯은 보이는 만큼만 있다 (#1094)
         self.visible = []              # 지금 목록에 담긴 id, 화면 순서대로
+        self.ready = False             # 다 불러왔나 (못 불러왔어도 True - 기다리는 것이 끝났다)
+        self._on_ready = []            # 다 불러오거나 닫히면 부를 것 (when_ready - 연 쪽 단추를 다시 켠다, #1094)
         self.restricted = set()        # 전설·환상 도감 번호
         self.restricted_max = 1
         self.same_max = None           # 같은 종 상한 (10/22 서버만 준다)
@@ -165,17 +284,16 @@ class TeamWindow(object):
 
         holder = tk.Frame(self.win, bg=U.BG)
         holder.pack(fill="both", expand=True, padx=16)
-        self.cv = tk.Canvas(holder, bg=U.INK, highlightthickness=2,
-                            highlightbackground=U.LINE, bd=0)
-        sb = ttk.Scrollbar(holder, orient="vertical", command=self.cv.yview)
-        self.cv.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self.cv.pack(side="left", fill="both", expand=True)
-        self.inner = tk.Frame(self.cv, bg=U.INK)
-        self._wid = self.cv.create_window((0, 0), window=self.inner, anchor="nw")
-        self.fit = U.scroll_fitter(self.cv, self.inner, self._wid)
-        U.scrollable(self.cv, 60)
-        self.nomatch = tk.Label(self.inner, text="", bg=U.INK, fg=U.FG_FAINT, font=U.FONT_S)
+        # 목록은 보이는 줄만 짓는다 (U.VirtualList, 게시판 #1094). 줄 높이는 예전 줄과 같게: 이름 글자 + 위아래 6px
+        probe = tk.Label(holder, text="가", font=U.FONT_B)
+        rh = probe.winfo_reqheight() + 12
+        probe.destroy()
+        box = U.framed(holder, bg=U.INK, border=U.LINE)
+        box.pack(fill="both", expand=True)
+        self.vl = U.VirtualList(box, {"mon": (rh + U.h(1), lambda p: TeamRow(p, self, rh))}, bg=U.INK)
+        self.vl.pack(fill="both", expand=True)
+        self.cv = self.vl.canvas
+        self.nomatch = tk.Label(box, text="", bg=U.INK, fg=U.FG_FAINT, font=U.FONT_S)
 
         bar = tk.Frame(self.win, bg=U.BG)
         bar.pack(fill="x", padx=16, pady=(10, 4))
@@ -206,23 +324,60 @@ class TeamWindow(object):
             self.unreg_btn.holder.pack_forget()      # PushButton 은 틀(holder)을 담는다
 
     def _loaded(self, r, err):
-        if self._wait:
-            self._wait.close()
-            self._wait = None
-        if err:
-            return self.say(getattr(err, "message", str(err)), U.DANGER)
-        team, mons = r
-        self._take(team or {}, mons)
-        self._paint_note(natural(self.note_text()))
-        if self.registered and self._can_unreg():
-            self._show_unreg(True)
-        for m in self.mons:
-            self._row(m)
-        self.visible = [m["id"] for m in self.mons]
-        self._filter()
-        self._paint()
-        for text in self.open_warnings():
-            self.say(text, U.ACCENT)
+        try:
+            if not self.alive():
+                return                  # 받는 사이 창을 닫았다 (다른 팀 창을 열어 닫혔다, #1094) - 없는 위젯을 만지지 않는다
+            if self._wait:
+                self._wait.close()
+                self._wait = None
+            if err:
+                return self.say(getattr(err, "message", str(err)), U.DANGER)
+            team, mons = r
+            self._take(team or {}, mons)
+            self._paint_note(natural(self.note_text()))
+            if self.registered and self._can_unreg():
+                self._show_unreg(True)
+            for m in self.mons:
+                self._row(m)
+            self.visible = [m["id"] for m in self.mons]
+            self._filter()
+            self._paint()
+            for text in self.open_warnings():
+                self.say(text, U.ACCENT)
+        finally:
+            self._ready()
+
+    # ---------------- 하나만 띄우기 (open_team, 게시판 #1094) ----------------
+    def alive(self):
+        try:
+            return bool(self.win.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def focus(self):
+        """이미 떠 있는 창을 앞으로 (같은 팀 단추를 또 눌렀다)."""
+        try:
+            self.win.deiconify()
+            self.win.lift()
+            self.win.focus_force()
+        except tk.TclError:
+            pass
+
+    def when_ready(self, fn):
+        """다 불러오면(못 불러왔거나 닫혔어도) fn() 을 부른다. 이미 끝났으면 바로."""
+        if self.ready:
+            fn()
+        else:
+            self._on_ready.append(fn)
+
+    def _ready(self):
+        self.ready = True
+        fns, self._on_ready = self._on_ready, []
+        for fn in fns:
+            try:
+                fn()
+            except Exception:                               # noqa: BLE001
+                pass
 
     # ---------------- 자료 (테마도 그대로 쓴다) ----------------
     def _take(self, team, mons):
@@ -398,57 +553,28 @@ class TeamWindow(object):
     # ---------------- 칠하기 (테마마다 짓는 곳) ----------------
     def _repack(self, old, want):
         """찾기로 목록에 담길 줄이 바뀌었다 (old -> want, 화면 순서대로). 맨 위로 굴린다."""
-        for pid in old:
-            self.row_box[pid].pack_forget()
-        for pid in want:
-            self.row_box[pid].pack(fill="x")
-        try:
-            self.cv.yview_moveto(0)
-        except tk.TclError:
-            pass
-        self.fit.schedule()
+        self._list_rows(top=True)
+
+    def _list_rows(self, top=False):
+        """목록에 담을 줄 = 찾기에 맞은 것 (self.visible). 보이는 줄만 위젯이 있다 (U.VirtualList, #1094).
+        top 이면 맨 위로 굴린다 (찾기를 바꿨다). 아니면 보던 자리 그대로 - 같은 목록이면 다시 담지 않는다."""
+        entries = [("mon", pid) for pid in self.visible]
+        if top or entries != self.vl.entries:
+            self.vl.set(entries, keep=not top)
 
     def _paint_found(self, q, want):
-        """찾은 마릿수 · '맞는 포켓몬이 없다'."""
+        """찾은 마릿수 · '맞는 포켓몬이 없다' (빈 목록 위에 적는다)."""
         if self.mons and not want:
             self.nomatch.configure(text=self.nomatch_text(q))
-            self.nomatch.pack(pady=22)
+            self.nomatch.place(relx=0.5, y=22, anchor="n")
+            self.nomatch.lift()
         else:
-            self.nomatch.pack_forget()
+            self.nomatch.place_forget()
         self.found.configure(text=self.found_text(q, want))
 
     def _row(self, m):
-        r = self.row_info(m)
-        # 줄과 그 아래 선을 한 틀에 담는다 - 찾기로 숨길 때 둘이 같이 빠져야 한다.
-        box = tk.Frame(self.inner, bg=U.INK)
-        box.pack(fill="x")
-        self.row_box[m["id"]] = box
-        f = tk.Frame(box, bg=U.INK, cursor="hand2")
-        f.pack(fill="x")
-        line = tk.Frame(f, bg=U.INK)
-        line.pack(fill="x", padx=10, pady=6)
-        mark = tk.Label(line, text="", bg=U.INK, fg=U.ACCENT, width=3,
-                        font=U.FONT_B)
-        mark.pack(side="left")
-        tk.Label(line, text=r["name"], bg=U.INK,
-                 fg=U.SHINY if r["shiny"] else U.FG,
-                 font=U.FONT_B).pack(side="left")
-        tk.Label(line, text=r["lv"], bg=U.INK, fg=U.FG_DIM,
-                 font=U.FONT_S).pack(side="left", padx=(8, 0))
-        if r["species"]:
-            tk.Label(line, text=r["species"], bg=U.INK, fg=U.FG_FAINT,
-                     font=U.FONT_XS).pack(side="left", padx=(8, 0))
-        if r["desk"]:
-            tk.Label(line, text="데리고 다님", bg=U.INK, fg=U.INFO,
-                     font=U.FONT_XS).pack(side="right")
-        if r["restricted"]:
-            tk.Label(line, text="전설·환상", bg=U.INK, fg=U.SHINY,
-                     font=U.FONT_XS).pack(side="right", padx=(0, 8))
-        tk.Frame(box, bg="#1a1f2e", height=U.h(1)).pack(fill="x")
-        pid = m["id"]
-        for w in (f, line) + tuple(line.winfo_children()):
-            w.bind("<Button-1>", lambda _e, p=pid: self.toggle(p))
-        self.rows[pid] = (f, line, mark)
+        """줄에 적을 것만 받아 둔다. 줄 위젯은 목록이 보이는 만큼만 지어 돌려 쓴다 (TeamRow, #1094)."""
+        self.rows[m["id"]] = self.row_info(m)
 
     def _paint(self):
         """고른 것이 바뀌었다 - 줄 · 여섯 자리 · 머리를 다시 칠하고 아래 줄에 할 말을 띄운다."""
@@ -458,17 +584,12 @@ class TeamWindow(object):
         self.say(*self.team_hint())
 
     def _paint_rows(self):
-        """목록의 줄마다 골랐나 (바탕 · 고른 차례)."""
-        for pid, (f, line, mark) in self.rows.items():
-            on = pid in self.picked
-            bg = U.ACCENT_SOFT if on else U.INK
-            try:
-                for w in (f, line) + tuple(line.winfo_children()):
-                    w.configure(bg=bg)
-                mark.configure(text=("%d" % (self.picked.index(pid) + 1))
-                               if on else "")
-            except tk.TclError:
-                pass
+        """목록의 줄마다 골랐나 (바탕 · 고른 차례). 보이는 줄만 다시 칠한다 - 굴리면 들어오는 줄이 그때 칠한다."""
+        self._list_rows()
+        try:
+            self.vl.refresh()
+        except tk.TclError:
+            pass
 
     def _paint_slots(self):
         """고른 여섯 자리."""
@@ -752,6 +873,7 @@ class TeamWindow(object):
             pass
         if getattr(self.app, "team_window", None) is self:
             self.app.team_window = None
+        self._ready()                   # 불러오는 중에 닫았어도 연 쪽 단추는 다시 켠다 (#1094)
 
 
 # ---------------------------------------------------------------- 칭호 · 명패

@@ -537,13 +537,22 @@ def main():
     TG.settle(root, 0.2)
     chk("설명이 길드전 것이다 (AI 가 굴린다, 앞의 3마리만)", any(
         "AI 가 굴립니다" in x and "앞의 3마리만 미리 보입니다" in x for x in texts(pk.win)), texts(pk.win)[:4])
+    war.pick_team("def", "방어팀")
+    chk("방어팀을 또 누르면 새 창 없이 떠 있는 창 그대로 (팀 창은 하나만, 게시판 #1094)",
+        war.picker is pk and pk.alive() and app.team_window is pk, (war.picker, app.team_window))
     for pid in (4, 1, 3):
         pk.toggle(pid)
     pk.save()
     TG.wait(root, lambda: srv.war.saved[-1:] and srv.war.saved[-1][0] == "def")
     chk("저장된다", srv.war.saved[-1][0] == "def", srv.war.saved)
-    pk.close()
+    war.pick_team("att", "공격팀")
+    pk2 = war.picker
+    chk("공격팀을 열면 방어팀 창은 닫히고 공격팀 창 하나만 (#1094)", pk2 is not pk and not pk.alive() and pk2.alive()
+        and app.team_window is pk2, (pk.alive(), app.team_window))
+    TG.wait(root, lambda: pk2.ready)
+    pk2.close()
     root.update()
+    chk("  닫으면 앱이 들고 있던 팀 창도 비운다", app.team_window is None, app.team_window)
 
     print("\n=== 전략 단계: 지도 (명단이 고정되고 지도가 나뉜다) ===")
     srv.war.phase = "plan"

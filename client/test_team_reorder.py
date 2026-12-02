@@ -63,12 +63,12 @@ def open_team(root, app):
 
 
 def order_marks(tw):
-    """목록 줄의 고른 차례 숫자 (기본 테마만 - 글자 칸)."""
+    """목록 줄의 고른 차례 숫자 (기본 테마만 - 글자 칸). 줄은 보이는 만큼만 있다 (U.VirtualList, #1094) - 다섯 마리는 다 보인다."""
     out = {}
-    for pid, (_f, _line, mark) in tw.rows.items():
-        t = mark.cget("text")
+    for _kind, row, _wid in tw.vl.live.values():
+        t = row.mark.cget("text")
         if t:
-            out[pid] = int(t)
+            out[row.pid] = int(t)
     return out
 
 

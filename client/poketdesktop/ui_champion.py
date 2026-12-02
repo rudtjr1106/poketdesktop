@@ -532,17 +532,18 @@ class LeagueWindow(object):
             self._paint_seek()
 
     def pick_team(self):
-        """독도 팀 짜기 (2.5.8) - 랭크 팀 창을 그대로 쓴다 (길드전 팀과 같은 길, ui_season.TeamWindow spec)."""
-        from .ui_season import TeamWindow
+        """독도 팀 짜기 (2.5.8) - 랭크 팀 창을 그대로 쓴다 (길드전 팀과 같은 길, ui_season.TeamWindow spec).
+        팀 창은 앱에 하나만 (게시판 #1094, open_team): 이미 떠 있으면 그것을 앞으로, 다른 팀 창이 떠 있으면 닫고 연다."""
+        from .ui_season import TeamWindow, open_team
         api = self.app.api
 
         def save(ids):
             r = api.champion_set_team(ids) or {}
             return {"registered": bool(r.get("registered")), "ids": r.get("ids") or []}
-        self.picker = TeamWindow(self.app, on_saved=self.reload, spec={
+        self.picker = open_team(self.app, ("dokdo",), lambda: TeamWindow(self.app, on_saved=self.reload, spec={
             "title": "독도 팀", "load": lambda: (api.champion_team(), api.pokemon()), "save": save,
             "saved": "독도 팀을 저장했습니다.", "unreg": "등록을 풀었습니다. 독도에서도 랭크 팀으로 싸웁니다.",
-            "note": TEAM_NOTE})
+            "note": TEAM_NOTE}))
 
     def _tick(self):
         """기다리는 남은 시간을 제자리에서 센다 (1초마다)."""

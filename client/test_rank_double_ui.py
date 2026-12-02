@@ -15,12 +15,15 @@
   · 404 (시즌 7 전 · 옛 서버): 2:2 탭이 꺼지고 옆에 까닭, 눌러도 안 넘어간다. 기억한 2:2 로 열어도 1:1 로 돌아온다
   · 1:1 은 2:2 를 다녀와도 처음과 똑같다 (글 · 단추 · 자료), 1:1 랭크 팀 창은 여섯 자리 그대로
   · 눌린 위젯 없음 (test_learn_dialog.squeezed)
+  · 팀 창은 하나만 (게시판 #1094): 또 눌러도 그 창 · 1:1 ↔ 2:2 를 바꿔 열면 앞의 창은 닫힌다 · 불러오는 동안 팀 단추가 꺼진다 ·
+    포켓몬 800마리여도 팀 창의 위젯은 화면에 걸친 줄만큼
 기본 화면을 본 뒤 같은 검사를 DP 테마로 한 번 더 돈다 (자식 프로세스 - 금·은 등 물려받는 테마는 DP 랭킹을 그대로 쓴다).
 """
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 os.environ["POKET_HOME"] = tempfile.mkdtemp(prefix="poket-test-rank2-")
@@ -551,6 +554,112 @@ def rank_checks(root):
     close(root, rw)
 
 
+def count_widgets(w):
+    """w 아래 위젯 수 (손자까지). 윈도우는 위젯 하나하나가 진짜 창이다 (#1094)."""
+    return sum(1 + count_widgets(c) for c in w.winfo_children())
+
+
+def toplevels(root):
+    return [c for c in root.winfo_children() if isinstance(c, tk.Toplevel)]
+
+
+def guard_checks(root):
+    """팀 창은 앱에 하나만 (게시판 #1094 - 랭크 팀 단추를 누르면 검은 창이 뜨고 PC 가 멎었다)."""
+    print("-- 팀 창은 하나만 (#1094)")
+    host = Host(root)
+    rw = ui_rank.RankWindow(host)
+    show(root, rw.win, "%dx%d+60+40" % (U.h(ui_rank.W), U.h(ui_rank.H)))
+    pump(root, lambda: ready(rw) and rw.open2)
+    settle(root, 0.2)
+    base = len(toplevels(root))
+    tw = rw._team()
+    chk("'랭크 팀' 을 누르면 창이 뜨고, 불러오는 동안 팀 단추는 꺼진다", tw.alive() and host.team_window is tw
+        and not rw.team_btn.enabled and len(toplevels(root)) == base + 1, (rw.team_btn.enabled, len(toplevels(root))))
+    again = rw._team()
+    chk("  불러오는 중에 또 눌러도 새 창이 없다 (그 창 그대로)", again is tw and len(toplevels(root)) == base + 1,
+        len(toplevels(root)))
+    pump(root, lambda: tw.ready and rw.team_btn.enabled)
+    chk("  다 불러오면 팀 단추가 다시 켜진다", tw.ready and rw.team_btn.enabled)
+    again = rw._team()
+    chk("  다 불러온 뒤 또 눌러도 새 창 없이 그 창을 앞으로 (서버에도 한 번만 묻는다)", again is tw
+        and len(toplevels(root)) == base + 1 and host.api.n("/api/pvp/team") == 1,
+        (len(toplevels(root)), host.api.n("/api/pvp/team")))
+
+    rw._pick_fmt("double")
+    pump(root, lambda: ready(rw) and "둘둘왕" in drawn(rw))
+    tw2 = rw._team()
+    chk("2:2 로 바꿔 '2:2 팀 정하기' 를 누르면 1:1 창은 닫히고 2:2 창 하나만", not tw.alive() and tw2.alive()
+        and tw2.spec.get("size") == 4 and host.team_window is tw2 and len(toplevels(root)) == base + 1,
+        (tw.alive(), len(toplevels(root))))
+    pump(root, lambda: tw2.ready and rw.team_btn.enabled)
+    rw._pick_fmt("single")
+    pump(root, lambda: ready(rw) and "한판왕" in drawn(rw))
+    tw3 = rw._team()
+    chk("  1:1 로 돌아와 누르면 2:2 창은 닫히고 1:1 창 하나만", not tw2.alive() and tw3.alive() and not tw3.spec
+        and host.team_window is tw3 and len(toplevels(root)) == base + 1, (tw2.alive(), len(toplevels(root))))
+    close(root, tw3)
+    chk("  창을 닫으면 앱이 들고 있던 팀 창도 빈다", host.team_window is None and len(toplevels(root)) == base,
+        (host.team_window, len(toplevels(root))))
+
+    gate = threading.Event()                        # 서버 답을 붙잡아 둔다 - 불러오는 중에 닫는다
+
+    def slow():
+        gate.wait(5)
+        return dict(TEAM_BASE, ids=[1]), [dict(m) for m in MONS]
+    tw4 = ui_season.open_team(host, ("rank", "slow"), lambda: ui_season.TeamWindow(
+        host, spec={"title": "느린 팀", "load": slow, "save": lambda ids: {}}), button=rw.team_btn)
+    settle(root, 0.1)
+    chk("  답을 기다리는 동안 팀 단추는 꺼져 있다", not tw4.ready and not rw.team_btn.enabled)
+    close(root, tw4)
+    pump(root, lambda: rw.team_btn.enabled, 1.0)
+    chk("  불러오는 중에 닫아도 팀 단추는 다시 켜진다", rw.team_btn.enabled and host.team_window is None,
+        (rw.team_btn.enabled, host.team_window))
+    gate.set()
+    settle(root, 0.3)
+    chk("  닫힌 뒤에 온 답은 없는 창을 만지지 않는다 (화면 오류 없음)", not ERRORS, ERRORS[:1])
+    close(root, rw)
+
+
+def many_checks(root):
+    """포켓몬 800마리 (#1094 의 사용자는 779마리). 팀 창은 보이는 줄만 짓는다 - 예전 기본 테마는 줄마다 위젯 7~10개."""
+    print("-- 포켓몬 800마리: 팀 창은 보이는 줄만 짓는다 (#1094)")
+    host = Host(root)
+    many = [mon(1000 + i, "포켓몬%d" % i, "SP%d" % i, 30 + i % 70, 1 + i % 1000, i if i < 6 else None)
+            for i in range(800)]
+    host.api.pokemon = lambda: [dict(m) for m in many]
+    rw = ui_rank.RankWindow(host)
+    pump(root, lambda: ready(rw))
+    tw = rw._team()
+    show(root, tw.win, "%dx%d+80+60" % (U.h(tw.SIZE[0]), U.h(tw.SIZE[1])))
+    pump(root, lambda: tw.ready and len(tw.rows) == 800)
+    settle(root, 0.3)
+    n = count_widgets(tw.win)
+    print("     (위젯 %d개)" % n)
+    chk("800마리여도 팀 창의 위젯은 화면만큼 (400개 아래)", 0 < n < 400, n)
+    if not DP:
+        chk("  지은 줄은 화면에 걸친 만큼 (40줄 아래)", 0 < tw.vl.made <= 40 and len(tw.vl.live) <= 40,
+            (tw.vl.made, len(tw.vl.live)))
+        tw.cv.yview_moveto(1.0)
+        tw.vl.sync()
+        settle(root, 0.1)
+        chk("  끝까지 굴리면 마지막 포켓몬이 보이고, 줄은 새로 짓지 않고 돌려 쓴다", max(tw.vl.live) == 799
+            and tw.vl.made <= 40 and count_widgets(tw.win) < 400, (max(tw.vl.live), tw.vl.made))
+        tw.clear()
+        tw.q.set("포켓몬799")
+        settle(root, 0.1)
+        rows = [row for _k, row, _w in tw.vl.live.values()]
+        chk("  찾기: 한 줄만", tw.visible == [1799] and [r.pid for r in rows] == [1799], tw.visible)
+        rows[0]._click(None)
+        chk("  그 줄을 누르면 팀에 들어가고 줄에 차례 1", tw.picked == [1799] and rows[0].mark.cget("text") == "1",
+            (tw.picked, rows[0].mark.cget("text")))
+        tw.q.set("")
+        settle(root, 0.1)
+        chk("  찾기를 지우면 800줄 목록 그대로 · 고른 것도 그대로", len(tw.vl.entries) == 800 and tw.picked == [1799]
+            and tw.vl.made <= 40, (len(tw.vl.entries), tw.picked, tw.vl.made))
+    close(root, tw)
+    close(root, rw)
+
+
 def head_fits(root, rw):
     """DP: 머리 띠의 단추가 제목 · 아래 글과 겹치지 않고, [1:1 | 2:2] 줄의 글이 줄 안에 든다."""
     root.update()
@@ -700,6 +809,8 @@ def main():
         app_checks(root)
     rank_checks(root)
     closed_checks(root)
+    guard_checks(root)
+    many_checks(root)
     chk("화면 콜백 오류 없음", not ERRORS, ERRORS[:3])
     root.destroy()
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))

@@ -1021,9 +1021,12 @@ class RankWindow(object):
             pass                                            # 그사이 창을 닫았다
 
     def _team(self):
+        """랭크 팀 (1:1) · 2:2 팀 창을 연다. 팀 창은 앱에 하나만 (게시판 #1094, S.open_team): 같은 팀 창이 떠 있으면 그것을
+        앞으로, 다른 쪽(1:1 ↔ 2:2) 창이 떠 있으면 닫고 연다. 불러오는 동안 팀 단추를 꺼 둔다 (연달아 눌러도 안 쌓이게)."""
         if self.fmt == "double":
-            return self._team2()
-        return S.TeamWindow(self.app, on_saved=self.reload)
+            return S.open_team(self.app, ("rank", "double"), self._team2, button=getattr(self, "team_btn", None))
+        return S.open_team(self.app, ("rank", "single"), lambda: S.TeamWindow(self.app, on_saved=self.reload),
+                           button=getattr(self, "team_btn", None))
 
     def _team2(self):
         """2:2 팀 (네 마리, 1번이 먼저 - 같은 편 한 명과 한 자리씩) - 랭크 팀 창을 그대로 쓴다 (독도 팀 · 길드전 팀과 같은 길, TeamWindow spec).

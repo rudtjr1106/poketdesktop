@@ -2000,8 +2000,9 @@ class WarTab(object):
                    "조커로 숨겼습니다." if on else "조커를 풀었습니다.", then)
 
     def pick_team(self, kind, kr):
-        """방어팀·공격팀 짜기 - 랭크 팀 창을 그대로 쓴다."""
-        from .ui_season import TeamWindow
+        """방어팀·공격팀 짜기 - 랭크 팀 창을 그대로 쓴다. 팀 창은 앱에 하나만 (게시판 #1094, open_team): 같은 팀 창이 떠 있으면
+        그것을 앞으로, 다른 팀(방어팀 ↔ 공격팀, 랭크 팀 · 독도 팀) 창이 떠 있으면 닫고 연다."""
+        from .ui_season import TeamWindow, open_team
         api = self.app.api
         cur = ((self.st or {}).get("teams") or {}).get(kind) or {}
 
@@ -2017,7 +2018,7 @@ class WarTab(object):
             return {"registered": bool(t.get("set")), "ids": [m["id"] for m in t.get("mons") or []]}
         cap = (self.st or {}).get("levelCap") or 50
         shown = (self.st or {}).get("shown") or 3
-        self.picker = TeamWindow(self.app, on_saved=self.reload, spec={
+        self.picker = open_team(self.app, ("guild_war", kind), lambda: TeamWindow(self.app, on_saved=self.reload, spec={
             "title": "길드전 " + kr, "load": load, "save": save, "saved": "%s을 저장했습니다." % kr,
             "note": ("길드전에서 %s 싸우는 팀입니다. 전쟁이 시작되는 순간의 기술·도구·노력치로 고정됩니다.\n"
                      "Lv.%d 넘는 포켓몬은 Lv.%d(으)로 싸웁니다. 전설·환상 포켓몬과 같은 포켓몬은 한 마리까지 "
@@ -2025,7 +2026,7 @@ class WarTab(object):
                      % ((("나를 치는 상대를 막으며 (AI 가 굴립니다)" if kind == "def" else "상대를 칠 때 (직접 싸웁니다)")
                          if is_match(self.st) else
                          ("내 칸을 지키며 (AI 가 굴립니다)" if kind == "def" else "남의 칸을 칠 때 (직접 싸웁니다)")),
-                        cap, cap, "\n상대에게는 앞의 %d마리만 미리 보입니다." % shown if kind == "def" else ""))})
+                        cap, cap, "\n상대에게는 앞의 %d마리만 미리 보입니다." % shown if kind == "def" else ""))}))
 
     def _open_battle(self, data):
         """관장 배틀 창에서 싸운다. 창을 닫으면 지도를 다시 받는다."""
