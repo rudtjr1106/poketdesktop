@@ -3080,6 +3080,117 @@
   },
   {
    "abil": [
+    "KEENEYE",
+    "INFILTRATOR"
+   ],
+   "base": {
+    "atk": 48,
+    "def": 76,
+    "hp": 74,
+    "spa": 83,
+    "spd": 81,
+    "spe": 104
+   },
+   "dot": false,
+   "en": "Meowstic",
+   "evo": [],
+   "form": "FEMALE",
+   "formKind": "gender",
+   "formKr": "암컷의 모습",
+   "formOf": "MEOWSTIC",
+   "gender": "F",
+   "height": 0.6,
+   "hidden": "COMPETITIVE",
+   "internal": "MEOWSTIC_FEMALE",
+   "kg": 8.5,
+   "kr": "냐오닉스",
+   "moves": [
+    [
+     1,
+     "DISARMINGVOICE"
+    ],
+    [
+     1,
+     "FAKEOUT"
+    ],
+    [
+     1,
+     "LEER"
+    ],
+    [
+     1,
+     "MAGICALLEAF"
+    ],
+    [
+     1,
+     "SCRATCH"
+    ],
+    [
+     9,
+     "CONFUSION"
+    ],
+    [
+     12,
+     "STOREDPOWER"
+    ],
+    [
+     15,
+     "CHARGEBEAM"
+    ],
+    [
+     18,
+     "COVET"
+    ],
+    [
+     21,
+     "PSYBEAM"
+    ],
+    [
+     24,
+     "SUCKERPUNCH"
+    ],
+    [
+     29,
+     "ROLEPLAY"
+    ],
+    [
+     34,
+     "LIGHTSCREEN"
+    ],
+    [
+     34,
+     "REFLECT"
+    ],
+    [
+     39,
+     "PSYSHOCK"
+    ],
+    [
+     44,
+     "EXTRASENSORY"
+    ],
+    [
+     49,
+     "SHADOWBALL"
+    ],
+    [
+     54,
+     "PSYCHIC"
+    ],
+    [
+     59,
+     "FUTURESIGHT"
+    ]
+   ],
+   "num": 10025,
+   "prevo": null,
+   "spawnable": false,
+   "types": [
+    "PSYCHIC"
+   ]
+  },
+  {
+   "abil": [
     "STANCECHANGE"
    ],
    "ability": "STANCECHANGE",
@@ -3691,6 +3802,90 @@
   },
   {
    "abil": [
+    "OWNTEMPO",
+    "SYNCHRONIZE"
+   ],
+   "base": {
+    "atk": 55,
+    "def": 65,
+    "hp": 70,
+    "spa": 95,
+    "spd": 105,
+    "spe": 85
+   },
+   "dot": false,
+   "en": "Indeedee",
+   "evo": [],
+   "form": "FEMALE",
+   "formKind": "gender",
+   "formKr": "암컷의 모습",
+   "formOf": "INDEEDEE",
+   "gender": "F",
+   "height": 0.9,
+   "hidden": "PSYCHICSURGE",
+   "internal": "INDEEDEE_FEMALE",
+   "kg": 28.0,
+   "kr": "에써르",
+   "moves": [
+    [
+     1,
+     "PLAYNICE"
+    ],
+    [
+     1,
+     "STOREDPOWER"
+    ],
+    [
+     5,
+     "BATONPASS"
+    ],
+    [
+     10,
+     "DISARMINGVOICE"
+    ],
+    [
+     15,
+     "PSYBEAM"
+    ],
+    [
+     20,
+     "HELPINGHAND"
+    ],
+    [
+     25,
+     "FOLLOWME"
+    ],
+    [
+     30,
+     "HEALINGWISH"
+    ],
+    [
+     35,
+     "PSYCHIC"
+    ],
+    [
+     40,
+     "CALMMIND"
+    ],
+    [
+     45,
+     "GUARDSPLIT"
+    ],
+    [
+     50,
+     "PSYCHICTERRAIN"
+    ]
+   ],
+   "num": 10186,
+   "prevo": null,
+   "spawnable": false,
+   "types": [
+    "PSYCHIC",
+    "NORMAL"
+   ]
+  },
+  {
+   "abil": [
     "HUNGERSWITCH"
    ],
    "ability": "HUNGERSWITCH",
@@ -3972,6 +4167,40 @@
   },
   {
    "abil": [
+    "SWIFTSWIM",
+    "ADAPTABILITY"
+   ],
+   "base": {
+    "atk": 92,
+    "def": 65,
+    "hp": 120,
+    "spa": 100,
+    "spd": 75,
+    "spe": 78
+   },
+   "dot": false,
+   "en": "Basculegion",
+   "evo": [],
+   "form": "FEMALE",
+   "formKind": "gender",
+   "formKr": "암컷의 모습",
+   "formOf": "BASCULEGION",
+   "gender": "F",
+   "height": 3.0,
+   "hidden": "MOLDBREAKER",
+   "internal": "BASCULEGION_FEMALE",
+   "kg": 110.0,
+   "kr": "대쓰여너",
+   "num": 10248,
+   "prevo": null,
+   "spawnable": false,
+   "types": [
+    "WATER",
+    "GHOST"
+   ]
+  },
+  {
+   "abil": [
     "OVERCOAT"
    ],
    "base": {
@@ -4003,6 +4232,39 @@
    ],
    "useItem": "REVEALGLASS",
    "walk": "0905/0001"
+  },
+  {
+   "abil": [
+    "AROMAVEIL",
+    "GLUTTONY"
+   ],
+   "base": {
+    "atk": 90,
+    "def": 70,
+    "hp": 115,
+    "spa": 59,
+    "spd": 90,
+    "spe": 65
+   },
+   "dot": false,
+   "en": "Oinkologne",
+   "evo": [],
+   "form": "FEMALE",
+   "formKind": "gender",
+   "formKr": "암컷의 모습",
+   "formOf": "OINKOLOGNE",
+   "gender": "F",
+   "height": 1.0,
+   "hidden": "THICKFAT",
+   "internal": "OINKOLOGNE_FEMALE",
+   "kg": 120.0,
+   "kr": "퍼퓨돈",
+   "num": 10254,
+   "prevo": null,
+   "spawnable": false,
+   "types": [
+    "NORMAL"
+   ]
   },
   {
    "abil": [
@@ -72701,18 +72963,18 @@
     {
      "level": 7,
      "mode": "level",
+     "split": 0,
      "to": "SILCOON",
      "toNum": 266,
-     "trigger": "level-up",
-     "split": 0
+     "trigger": "level-up"
     },
     {
      "level": 7,
      "mode": "level",
+     "split": 1,
      "to": "CASCOON",
      "toNum": 268,
-     "trigger": "level-up",
-     "split": 1
+     "trigger": "level-up"
     }
    ],
    "femaleRatio": 0.5,
@@ -136430,18 +136692,18 @@
     {
      "level": 53,
      "mode": "level",
+     "time": "day",
      "to": "SOLGALEO",
      "toNum": 791,
-     "trigger": "level-up",
-     "time": "day"
+     "trigger": "level-up"
     },
     {
      "level": 53,
      "mode": "level",
+     "time": "night",
      "to": "LUNALA",
      "toNum": 792,
-     "trigger": "level-up",
-     "time": "night"
+     "trigger": "level-up"
     }
    ],
    "femaleRatio": null,
@@ -150894,7 +151156,7 @@
     "spe": 0
    },
    "evo": [],
-   "femaleRatio": 0.0,
+   "femaleRatio": 0.5,
    "gen": 9,
    "growth": "medium",
    "happiness": 50,

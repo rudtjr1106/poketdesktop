@@ -28,6 +28,7 @@ pokemon.form 칸에 폼 열쇠(ORIGIN, SKY …)를 적는다. 지니면 바뀌�
             battle 배틀 중에만 (특성)
             move   그 기술을 알면 그 모습 (도트만)
             evo    진화할 때 그 모습으로 정해진다 (물의 족자로 진화한 연격의 태세 우라오스, 2.1.0)
+            gender 그 성별이면 늘 그 모습 (암컷 냐오닉스 · 에써르 · 대쓰여너 · 퍼퓨돈, 게시판 #1137)
   items / useItem / formMoves   kind 에 따라
   base·types·abil·hidden                 원본 그대로
   walk / dot                              바탕화면 도트 (add_megas 와 같은 뜻)
@@ -106,6 +107,13 @@ FORMS = [
     # ---- 진화할 때 정해진다 (도감 species 의 evo 갈래에 "form" 을 적는다, 2.1.0)
     # 치고마가 악의 족자를 쓰면 일격의 태세(원래 종), 물의 족자를 쓰면 연격의 태세. 한 번 정하면 못 바꾼다 (본가대로).
     ("urshifu-rapid-strike", "RAPIDSTRIKE", "evo", {"formKr": "연격의 태세"}),
+    # ---- 그 성별이면 늘 그 모습 (게시판 #1137 - 암컷 냐오닉스가 수컷 도트에 수컷 숨은 특성 '짓궂은마음' 이었다.
+    # 본가 암컷은 '승기' 이고 배우는 기술도 다르다). 도감 species 는 수컷 것 그대로 두고 암컷만 폼으로 얹는다 -
+    # 메가처럼 종을 바꾸면 도감·업적·전설 제한이 흔들린다. 겉모습만 다른 종(피카츄 · 화염레오 …)은 넣지 않는다.
+    ("meowstic-female", "FEMALE", "gender", {"gender": "F", "formKr": "암컷의 모습"}),
+    ("indeedee-female", "FEMALE", "gender", {"gender": "F", "formKr": "암컷의 모습"}),
+    ("basculegion-female", "FEMALE", "gender", {"gender": "F", "formKr": "암컷의 모습"}),
+    ("oinkologne-female", "FEMALE", "gender", {"gender": "F", "formKr": "암컷의 모습"}),
 ]
 # 걷는 도트: SpriteCollab 에서 이 이름의 폴더를 찾는다 (여러 개면 앞의 것부터).
 COLLAB = {
@@ -128,6 +136,8 @@ COLLAB = {
     "castform-rainy": ["Rainy"], "castform-snowy": ["Snowy"], "eiscue-noice": ["Noice"],
     "morpeko-hangry": ["Hangry"], "palafin-hero": ["Hero"], "terapagos-terastal": ["Terastal"],
     "urshifu-rapid-strike": ["Rapid_Strike"],
+    "meowstic-female": ["Female"], "indeedee-female": ["Female"],
+    "basculegion-female": ["Female"], "oinkologne-female": ["Female"],
 }
 # 레벨 0(진화할 때 배우는 기술)까지 싣는 폼. 다른 폼은 진화로 되는 게 아니라 레벨 0 을 거른다
 # (개굴닌자 · 마이티폼의 레벨 0 은 원래 종의 진화 기술이라 폼 표에 넣으면 안 된다).
@@ -209,7 +219,7 @@ def build(dex):
             "kg": round(float(r["weight"]) / 10.0, 1), "height": round(float(r["height"]) / 10.0, 1),
             "spawnable": False, "evo": [], "prevo": None,
         }
-        for k in ("items", "useItem", "formMoves", "ability", "move"):
+        for k in ("items", "useItem", "formMoves", "ability", "move", "gender"):
             if k in extra:
                 entry[k] = extra[k]
         own = sorted((lv, mv) for lv, mv in learn.get(pid, []) if mv in dex["moves"])
@@ -247,9 +257,9 @@ def main():
         dex = json.load(f)
     forms, notes = build(dex)
     changed = dex.get("forms") != forms
-    print("폼 %d개 (지니기 %d · 원시회귀 %d · 쓰기 %d · 배틀 %d · 기술 %d · 진화 %d)" % (
+    print("폼 %d개 (지니기 %d · 원시회귀 %d · 쓰기 %d · 배틀 %d · 기술 %d · 진화 %d · 성별 %d)" % (
         len(forms), *[sum(1 for m in forms if m["formKind"] == k)
-                      for k in ("held", "primal", "use", "battle", "move", "evo")]))
+                      for k in ("held", "primal", "use", "battle", "move", "evo", "gender")]))
     for n in notes:
         print("  -", n)
     if check:

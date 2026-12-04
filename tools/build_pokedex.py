@@ -59,6 +59,10 @@ EXTRA_LEVEL_MOVES = {
 }
 MAX_DEX = 1025  # 9세대까지
 
+# PokeAPI 가 종(species) 의 성비를 틀리게 적은 것. 퍼퓨돈은 수컷 · 암컷 모습이 둘 다 있는데(oinkologne-female)
+# 종의 gender_rate 가 0 (수컷만) 이라, 암컷 맛보돈이 진화하면 성별과 모습이 어긋났다 (게시판 #1137, 성별 폼).
+GENDER_RATE_FIX = {"oinkologne": 4}
+
 GROWTH = {
     "slow": "slow", "medium": "medium", "fast": "fast",
     "medium-slow": "medium_slow",
@@ -656,7 +660,7 @@ def build():
             "types": [t for _s, t in sorted(ptypes.get(pid, []))] or ["NORMAL"],
             "base": pstats.get(pid, {}),
             "ev": pevs.get(pid, {}),
-            "femaleRatio": (None if gender_rate < 0 else gender_rate / 8.0),
+            "femaleRatio": (None if gender_rate < 0 else GENDER_RATE_FIX.get(ident, gender_rate) / 8.0),
             "growth": growth.get(as_int(r["growth_rate_id"]), "medium"),
             "baseExp": as_int(poke_row[pid].get("base_experience"), 0),
             "catch": as_int(r["capture_rate"], 45),

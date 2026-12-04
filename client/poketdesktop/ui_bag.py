@@ -157,6 +157,26 @@ def form_targets(item, mon):
     return [t for t in (item.get("forms") or []) if t.get("of") == (mon or {}).get("species")]
 
 
+def stone_gender_note(dex, item, mon):
+    """이 돌로 진화하는 갈래가 **모두 다른 성별 것** 이면 그 까닭 ('암컷만 진화'). 아니면 "".
+
+    눈꼬마는 암컷만 각성의돌로 눈여아가 되고 킬리아는 수컷만 엘레이드가 된다. 서버는 성별을 보고
+    막는데(evolution._cond_ok) 가방은 종만 보고 수컷 눈꼬마도 '진화할 수 있다' 고 밝혔다 (게시판 #1137).
+    도감이 없으면 "" (서버가 본다).
+    """
+    if dex is None or not mon:
+        return ""
+    sp = dex.get(mon.get("species")) or {}
+    branches = [b for b in sp.get("evo") or [] if b.get("item") == (item or {}).get("id")]
+    if not branches or not all(b.get("gender") for b in branches):
+        return ""
+    g = mon.get("gender")
+    if any(b["gender"] == g for b in branches):
+        return ""
+    want = branches[0]["gender"]
+    return "암컷만 진화" if want == "F" else "수컷만 진화"
+
+
 def mega_fits(dex, item, mon):
     """이 포켓몬이 이 메가스톤으로 메가진화하나. 메가스톤이 아니거나 도감이 없으면 True (서버가 본다)."""
     if (item or {}).get("cat") != "megastone" or dex is None:
@@ -1473,6 +1493,9 @@ class BagWindow(object):
 
         if kind == "stone":
             if info.get("species") in (it.get("evolves") or []):
+                why = stone_gender_note(getattr(self.app, "dex", None), it, mon)
+                if why:
+                    return False, False, why, U.FG_FAINT
                 return True, False, "진화할 수 있다", U.GOOD
             return False, False, "", U.FG_FAINT
 

@@ -444,12 +444,19 @@ class Pokedex(object):
              물의 족자로 진화한 연격의 태세 우라오스, 2.1.0)
           2) 지닌 도구로 바뀌는 폼 (kind held) - 백금옥을 지닌 기라티나, 가면을 쓴 오거폰
           3) 그 기술을 알면 그 모습 (kind move) - 신비의칼을 아는 케르디오
+          0) 그 성별이면 늘 그 모습 (kind gender) - 암컷 냐오닉스 · 에써르 · 대쓰여너 · 퍼퓨돈 (게시판 #1137).
+             성별은 바뀌지 않으니 다른 무엇보다 먼저 본다.
 
         원시회귀·배틀 중 폼(kind primal·battle)은 배틀 중에만 된다 - battle.Fighter 가 본다.
         """
         forms = self.forms_of.get((mon or {}).get("species"))
         if not forms:
             return None
+        g = mon.get("gender")
+        if g:
+            for m in forms:
+                if m["formKind"] == "gender" and m.get("gender") == g:
+                    return m
         want = mon.get("form")
         if want:
             for m in forms:
