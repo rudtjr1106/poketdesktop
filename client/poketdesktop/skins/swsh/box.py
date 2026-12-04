@@ -121,6 +121,7 @@ class BoxWindow(DPX.BoxWindow):
                         (self.btn_prev, "navy"), (self.btn_next, "navy"),
                         (self.btn_rename, "white"), (self.btn_party_name, "white"), (self.btn_reload, "white"),
                         (self.btn_hold, "go"), (self.btn_unhold, "white"), (self.btn_remember, "go"),
+                        (self.btn_order, "white"),
                         (self.btn_bond, "go")):
             S.restyle(b, kind)
 
@@ -373,7 +374,7 @@ class BoxWindow(DPX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -448,7 +449,7 @@ class BoxWindow(DPX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -561,6 +562,8 @@ class BoxWindow(DPX.BoxWindow):
             y = self._wrap(cv, x1, y + s(2), d["pending"], font(9), fill=GOOD, width=iw) + s(6)
         rw = self.btn_remember.want_width(s(30))
         self.btn_remember.layout(x2 - rw, y + s(4), x2, y + s(38))
+        ow = self.btn_order.want_width(s(30))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
+        self.btn_order.layout(x2 - rw - s(6) - ow, y + s(4), x2 - rw - s(6), y + s(38))
         return y + s(42)
 
     def _d_bond(self, cv, d, x1, x2, y):
