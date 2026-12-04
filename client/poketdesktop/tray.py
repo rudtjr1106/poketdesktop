@@ -15,6 +15,7 @@ pystray 의 맥 백엔드는 `NSApplication.run()` 을 부른다. 그걸 별도
 양쪽에 따로 적어 두면 한쪽만 고치는 날이 반드시 온다. 백엔드는 그
 목록을 자기 방식으로 그리기만 한다.
 """
+import sys
 import threading
 
 from . import autostart, config
@@ -359,6 +360,67 @@ class TrayBase(object):
 
 
 # ---------------------------------------------------------------- pystray 판
+# 윈도우: 트레이 우클릭 메뉴를 쓴 뒤 바탕화면 클릭이 안 먹는다는 신고 (게시판 #1130, 윈도우 11).
+# pystray(0.19.5) 의 윈도우 판은 우클릭 메뉴를 띄우려고 **안 보이는 0x0 창을 맨 앞(SetForegroundWindow)** 으로
+# 올리는데, 그 창의 창 프로시저가 자기가 모르는 메시지에 전부 0 을 돌려준다(DefWindowProc 에 안 넘긴다). 그런데
+# WM_NCACTIVATE(wParam=FALSE) 에 0 을 돌려주면 '비활성화를 거절한다' 는 뜻이다 - 다른 창을 눌러도 그 안 보이는 창이
+# 앞자리를 안 내준다. 또 MS 문서는 TrackPopupMenu 뒤에 그 창으로 WM_NULL 을 보내라고 하는데 pystray 는 안 보낸다.
+# 그래서 (1) 활성화 메시지는 DefWindowProc 에 넘기고 (2) 우클릭 메뉴가 끝나면 WM_NULL 을 보낸다.
+# 확인은 윈도우 실기에서만 된다 - 여기서는 고친 꼴을 가짜 모듈로 검사한다 (client/test_tray_win.py).
+WM_NULL = 0x0000
+WM_ACTIVATE = 0x0006
+WM_ACTIVATEAPP = 0x001C
+WM_NCACTIVATE = 0x0086
+PASS_TO_DEFAULT = (WM_NCACTIVATE, WM_ACTIVATE, WM_ACTIVATEAPP)
+
+
+def fix_icon_class(base, w32):
+    """pystray 윈도우 판 Icon(base) 을 위 두 가지로 고친 하위 클래스. w32 는 pystray._util.win32
+    (DefWindowProc · PostMessage · WM_RBUTTONUP). 모양이 다르면(다른 판 · 다른 버전) base 그대로."""
+    if not hasattr(base, "_on_notify") or not hasattr(w32, "DefWindowProc") or not hasattr(w32, "PostMessage"):
+        return base
+
+    class FixedIcon(base):
+        def __init__(self, *a, **k):
+            base.__init__(self, *a, **k)
+            handlers = getattr(self, "_message_handlers", None)
+            if isinstance(handlers, dict):
+                for msg in PASS_TO_DEFAULT:
+                    handlers.setdefault(msg, (lambda m: lambda w, l: self._default_proc(m, w, l))(msg))
+
+        def _default_proc(self, msg, wparam, lparam):
+            hwnd = getattr(self, "_hwnd", None)
+            if not hwnd:
+                return 0
+            return w32.DefWindowProc(hwnd, msg, wparam, lparam)
+
+        def _on_notify(self, wparam, lparam):
+            try:
+                return base._on_notify(self, wparam, lparam)
+            finally:
+                if lparam == getattr(w32, "WM_RBUTTONUP", 0x0205):
+                    for hwnd in (getattr(self, "_hwnd", None), getattr(self, "_menu_hwnd", None)):
+                        if hwnd:
+                            try:
+                                w32.PostMessage(hwnd, WM_NULL, 0, 0)
+                            except Exception:                   # noqa: BLE001
+                                pass
+
+    FixedIcon.__name__ = "FixedIcon"
+    return FixedIcon
+
+
+def _icon_class():
+    import pystray
+    if sys.platform != "win32":
+        return pystray.Icon
+    try:
+        from pystray._util import win32 as w32
+        return fix_icon_class(pystray.Icon, w32)
+    except Exception:                                       # noqa: BLE001
+        return pystray.Icon
+
+
 class Tray(TrayBase):
     """윈도우(와 리눅스) 트레이. pystray 를 자기 스레드에서 돌린다."""
 
@@ -392,9 +454,8 @@ class Tray(TrayBase):
 
     # ---- 수명 ----
     def start(self):
-        import pystray
-        self.icon = pystray.Icon("poketdesktop", make_icon_image(),
-                                 self._title(), self._menu())
+        self.icon = _icon_class()("poketdesktop", make_icon_image(),
+                                  self._title(), self._menu())
         self._thread = threading.Thread(target=self.icon.run, daemon=True)
         self._thread.start()
 
