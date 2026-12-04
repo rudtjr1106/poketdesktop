@@ -1177,6 +1177,10 @@ class BoxWindow(object):
                                            height=28)
         self.btn_remember.pack(side="right")
         self.btn_remember.configure(state="normal" if self.sel else "disabled")
+        # 기술 순서 (게시판 #1127 · #1132) - 배틀의 기술 단추가 이 순서로 놓인다
+        self.btn_order = U.ghost_button(mh, "기술 순서", self.do_move_order, height=28)
+        self.btn_order.pack(side="right", padx=(0, 6))
+        self.btn_order.configure(state="normal" if self.sel else "disabled")
         self.d_moves = tk.Frame(p, bg=U.BG2)
         self.d_moves.pack(fill="x")
         # 레벨업 때 자리가 없어 못 배운 기술. 있을 때만 기술 칸 바로 아래에
@@ -1343,7 +1347,8 @@ class BoxWindow(object):
     def set_buttons(self, on):
         # 떠올리기 단추는 상세 칸에 있어서 바닥보다 나중에 만들어진다.
         rem = getattr(self, "btn_remember", None)
-        for b in (self.btn_party, self.btn_nick, self.btn_release, rem, getattr(self, "btn_evs", None),
+        for b in (self.btn_party, self.btn_nick, self.btn_release, rem, getattr(self, "btn_order", None),
+                  getattr(self, "btn_evs", None),
                   getattr(self, "btn_move", None), getattr(self, "btn_tint", None)):
             if b is not None:
                 b.configure(state="normal" if on else "disabled")
@@ -2894,6 +2899,37 @@ class BoxWindow(object):
             "배우려던 기술: %s  ·  기술 떠올리기에서 무료로 배울 수 있습니다."
             % ", ".join(pending)))
         self.d_pending.pack(fill="x", pady=(5, 0), after=self.d_moves)
+
+    # ---------------- 기술 순서 (게시판 #1127 · #1132) ----------------
+    def do_move_order(self):
+        """아는 기술의 순서를 바꾼다. 순서만 바꾸므로 돈도 안 들고 서버에 다시 묻지도 않는다 -
+        그사이 기술이 바뀌었으면 서버가 막고(409) 다시 열라고 한다."""
+        m = self.current()
+        if not m or m.get("isEgg"):
+            return
+        moves = list(m.get("moves") or [])
+        if len(moves) < 2:
+            return self.say("기술이 하나뿐이라 바꿀 순서가 없습니다.")
+        from . import ui_move_order
+        pid = m["id"]
+        name = (m.get("info") or {}).get("name") or m.get("nickname") or "포켓몬"
+        new = ui_move_order.ask_move_order(self.win, name, moves, getattr(self.app, "dex", None))
+        if not new:
+            return
+        self.say("기술 순서를 바꾸는 중...")
+
+        def done(res, err):
+            if not self._alive():
+                return
+            if err:
+                return self.say(getattr(err, "message", str(err)), U.DANGER)
+            msg = (res or {}).get("message") or "기술 순서를 바꿨습니다."
+            self.say(msg, U.GOOD)
+            self._note = (msg, U.GOOD)
+            self.refresh_some([pid])
+            self.app.request_sync()
+
+        U.run_async(self.root, lambda: self.app.api.move_order(pid, new), done)
 
     # ---------------- 기술 떠올리기 ----------------
     def do_remember(self):

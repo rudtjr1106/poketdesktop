@@ -102,7 +102,7 @@ class BoxWindow(DPX.BoxWindow):
                  (self.btn_multi_clear, "dark"), (self.btn_multi_done, "dark"), (self.btn_prev, "dark"),
                  (self.btn_next, "dark"), (self.btn_rename, "dark"), (self.btn_party_name, "dark"),
                  (self.btn_reload, "dark"), (self.btn_hold, "go"), (self.btn_unhold, "dark"),
-                 (self.btn_remember, "go"), (self.btn_bond, "go"))
+                 (self.btn_remember, "go"), (self.btn_order, "dark"), (self.btn_bond, "go"))
         for b, kind in kinds:
             BoxButton.adopt(b, kind)
         self._find_line = None
@@ -429,7 +429,7 @@ class BoxWindow(DPX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -501,7 +501,7 @@ class BoxWindow(DPX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -642,6 +642,8 @@ class BoxWindow(DPX.BoxWindow):
             y = self._wrap(cv, x1, y + s(2), d["pending"], font(9), fill=GOOD, width=iw) + s(6)
         rw = self.btn_remember.want_width(s(28))
         self.btn_remember.layout(x2 - rw, y + s(4), x2, y + s(32))
+        ow = self.btn_order.want_width(s(28))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
+        self.btn_order.layout(x2 - rw - s(6) - ow, y + s(4), x2 - rw - s(6), y + s(32))
         return y + s(36)
 
     def _d_bond(self, cv, d, x1, x2, y):

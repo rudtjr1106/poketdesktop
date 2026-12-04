@@ -51,6 +51,11 @@ class RememberIn(BaseModel):
     forget: str = ""         # 잊을 기술 (네 개가 차 있을 때만 필요)
 
 
+class MoveOrderIn(BaseModel):
+    pokemon: int
+    moves: list = []         # 새 순서 - 지금 아는 기술 그대로, 순서만 바꿔서
+
+
 def _mon(uid, pid):
     r = db.q1("SELECT * FROM pokemon WHERE id=? AND user_id=?", (pid, uid))
     if not r:
@@ -410,3 +415,25 @@ def remember(body: RememberIn, me=Depends(deps.current)):
     return {"ok": True, "moves": new, "pending": rest, "learned": kr,
             "forgot": forgot, "cost": cost, "money": items.money(uid),
             "message": korean.natural(msg)}
+
+
+@router.post("/api/pokemon/moves/order")
+def move_order(body: MoveOrderIn, me=Depends(deps.current)):
+    """기술 순서를 바꾼다 (게시판 #1127 · #1132 - 배틀의 기술 단추가 이 순서로 놓인다).
+
+    **순서만 바꾼다.** 보낸 목록이 지금 아는 기술과 하나라도 다르면(그사이 떠올리기 · 배틀로 기술이 바뀌었다)
+    아무것도 안 하고 다시 열라고 한다. 바꾸는 UPDATE 도 읽었을 때의 기술 그대로일 때만 먹는다.
+    """
+    uid = me["user"]["id"]
+    r = _mon(uid, body.pokemon)
+    moves = json.loads(r["moves"])
+    new = [str(m) for m in (body.moves or [])]
+    if len(new) != len(moves) or sorted(new) != sorted(moves):
+        raise HTTPException(409, "그사이 기술이 바뀌었습니다. 다시 열어 주세요.")
+    if new == moves:
+        return {"ok": True, "moves": moves, "message": "기술 순서가 그대로입니다."}
+    cur = db.run("UPDATE pokemon SET moves=? WHERE id=? AND user_id=? AND moves=?",
+                 (json.dumps(new), r["id"], uid, r["moves"]))
+    if cur.rowcount == 0:
+        raise HTTPException(409, "그사이 기술이 바뀌었습니다. 다시 열어 주세요.")
+    return {"ok": True, "moves": new, "message": "기술 순서를 바꿨습니다."}

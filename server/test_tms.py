@@ -264,6 +264,36 @@ def remember_checks(d, R, Body):
         evo and all(got.get(m) == 0 for m in evo), (evo, got))
 
 
+def order_checks(R):
+    """기술 순서 바꾸기 (게시판 #1127 · #1132)."""
+    print("=== 기술 순서 바꾸기")
+    uid = mkuser("order")
+    pid = mkmon(uid, "PIKACHU", ["THUNDERSHOCK", "GROWL", "QUICKATTACK", "TAILWHIP"])
+    me = {"user": {"id": uid}}
+    O = R.MoveOrderIn
+    got = R.move_order(O(pokemon=pid, moves=["TAILWHIP", "THUNDERSHOCK", "GROWL", "QUICKATTACK"]), me)
+    row = db.q1("SELECT moves FROM pokemon WHERE id=?", (pid,))
+    chk("순서대로 저장된다", json.loads(row["moves"]) == ["TAILWHIP", "THUNDERSHOCK", "GROWL", "QUICKATTACK"],
+        row["moves"])
+    chk("  바꿨다고 말한다", got.get("ok") and "바꿨" in got.get("message", ""), got)
+    chk("같은 순서면 그대로라고 말한다",
+        "그대로" in R.move_order(O(pokemon=pid, moves=["TAILWHIP", "THUNDERSHOCK", "GROWL", "QUICKATTACK"]),
+                              me)["message"])
+    chk("없는 기술을 끼우면 막는다",
+        refused(lambda: R.move_order(O(pokemon=pid, moves=["HYPERBEAM", "THUNDERSHOCK", "GROWL", "QUICKATTACK"]),
+                                     me), 409))
+    chk("기술을 빼면 막는다",
+        refused(lambda: R.move_order(O(pokemon=pid, moves=["THUNDERSHOCK", "GROWL", "QUICKATTACK"]), me), 409))
+    chk("같은 기술을 두 번 넣으면 막는다",
+        refused(lambda: R.move_order(O(pokemon=pid, moves=["GROWL", "GROWL", "QUICKATTACK", "TAILWHIP"]), me), 409))
+    chk("남의 포켓몬은 못 바꾼다",
+        refused(lambda: R.move_order(O(pokemon=pid, moves=["GROWL", "TAILWHIP", "THUNDERSHOCK", "QUICKATTACK"]),
+                                     {"user": {"id": uid + 999}}), 404))
+    row = db.q1("SELECT moves FROM pokemon WHERE id=?", (pid,))
+    chk("  막힌 요청은 아무것도 안 바꿨다",
+        json.loads(row["moves"]) == ["TAILWHIP", "THUNDERSHOCK", "GROWL", "QUICKATTACK"], row["moves"])
+
+
 def fresh_checks(R, Body):
     """새 기술머신 (1.11.0) - 받은 것은 가방에서 볼 때까지 '새 것', 옛 것은 처음부터 본 것."""
     import sqlite3
@@ -595,6 +625,7 @@ def main():
 
     fresh_checks(R, Body)
     remember_checks(d, R, Body)
+    order_checks(R)
 
     print()
     print("합계  OK %d   FAIL %d" % (OK, FAIL))

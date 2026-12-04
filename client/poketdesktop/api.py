@@ -1303,6 +1303,11 @@ class Api(object):
                           body={"pokemon": int(pokemon), "move": move,
                                 "forget": forget}, timeout=LEARN_TIMEOUT)
 
+    def move_order(self, pokemon, moves):
+        """기술 순서를 바꾼다 (게시판 #1132). moves 는 지금 아는 기술을 새 순서로."""
+        return self._call("POST", "/api/pokemon/moves/order",
+                          body={"pokemon": int(pokemon), "moves": list(moves)}, timeout=LEARN_TIMEOUT)
+
     def use_item(self, item, pokemon=0, stat="", hour=None, form="", tm_type="", name=""):
         """form = 폼 도구로 고른 모습 (1.13), tm_type = 타입 확정 기술머신 뽑기권 · 타입 스프레이로 고른 타입
         (1.13.1 · 2.1.1), name = 닉네임 변경권으로 바꿀 닉네임 (2.1.1). 옛 서버는 모르는 칸을 무시한다."""

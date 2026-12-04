@@ -293,6 +293,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         self.btn_hold = K.CButton(self.dcv, "지니게 하기", self.do_hold, "blue", font(9))
         self.btn_unhold = K.CButton(self.dcv, "벗기기", self.do_unhold, "gray", font(9))
         self.btn_remember = K.CButton(self.dcv, "기술 떠올리기", self.do_remember, "blue", font(9))
+        self.btn_order = K.CButton(self.dcv, "기술 순서", self.do_move_order, "gray", font(9))   # 게시판 #1132
         self.btn_bond = K.CButton(self.dcv, "", self._bond_click, "red", font(9))
         self.btn_type = Slot("타입: 전체", self._soon)
         self.lbl_page = "page"                 # open_box_menu 가 _menu 에 넘기는 '단추' - 판 위치 이름
@@ -965,7 +966,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -1033,7 +1034,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -1156,6 +1157,8 @@ class BoxWindow(Scene, BX.BoxWindow):
             y = self._wrap(cv, x1, y + s(2), d["pending"], font(9), fill="#2c8a3c", width=iw) + s(6)
         rw = self.btn_remember.want_width(s(20))
         self.btn_remember.layout(x2 - rw, y + s(4), x2, y + s(32))
+        ow = self.btn_order.want_width(s(20))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
+        self.btn_order.layout(x2 - rw - s(6) - ow, y + s(4), x2 - rw - s(6), y + s(32))
         return y + s(36)
 
     def _d_bond(self, cv, d, x1, x2, y):
