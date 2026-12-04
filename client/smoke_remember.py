@@ -18,6 +18,9 @@
      기술 칸 아래에 적힌다. 누르면 목록 -> 고르기 -> (네 개면) 잊을 기술 ->
      서버 순서로 가고, 도중에 닫으면 서버에 아무것도 안 보낸다.
      결과 말은 다시 불러온 뒤에도 남는다.
+  6. 기술이 네 개면 **같은 창에서** 잊을 기술을 묻는다 (게시판 #1125 - 맥에서 창을 닫고
+     바로 띄운 두 번째 창이 안 보였다). '떠올리기' 를 눌러도 창이 닫히지 않고, 아는 기술
+     넷 + 떠올릴 기술이 나온다.
 """
 import json
 import os
@@ -312,7 +315,7 @@ def box_checks(root, dex):
     app.api = Api(mons, dex)
     real_ensure = ui_box.sprite_cache.ensure
     ui_box.sprite_cache.ensure = lambda api, num, shiny=False: None
-    real_remember, real_forget = ui_remember.ask_remember, ui_learn.ask_forget
+    real_remember = ui_remember.ask_remember_forget
     try:
         app.api.gate.clear()             # 불러오기를 붙잡아 '고르기 전' 을 본다
         win = ui_box.BoxWindow(root, app)
@@ -354,11 +357,11 @@ def box_checks(root, dex):
         print("-- 자리가 남은 리자몽: 목록 -> 고르기 -> 서버")
         seen = {}
 
-        def fake_remember(parent, name, ents, cost, money, dex=None):
-            seen.update(name=name, moves=[e["move"] for e in ents], cost=cost, money=money)
-            return "GROWL"
-        ui_remember.ask_remember = fake_remember
-        ui_learn.ask_forget = lambda *a, **k: seen.setdefault("forget_asked", True) and None
+        def fake_remember(parent, name, ents, cost, money, known, dex=None):
+            seen.update(name=name, moves=[e["move"] for e in ents], cost=cost, money=money,
+                        known=list(known))
+            return "GROWL", ""
+        ui_remember.ask_remember_forget = fake_remember
         api = app.api
         api.calls[:] = []
         win.do_remember()
@@ -369,7 +372,7 @@ def box_checks(root, dex):
         chk("  받은 이름·값·돈을 창에 준다",
             seen.get("name") == "리자몽" and seen.get("cost") == 5000
             and seen.get("money") == 12000, seen)
-        chk("기술이 하나라 잊을 기술은 안 묻는다", "forget_asked" not in seen, seen)
+        chk("  지금 아는 기술도 창에 준다", seen.get("known") == ["SCRATCH"], seen)
         chk("고른 기술로 떠올린다", ("remember", 1, "GROWL", "") in api.calls, api.calls)
         st = win.status.cget("text")
         chk("다시 불러온 뒤에도 결과 말이 남는다 (값까지)",
@@ -379,30 +382,26 @@ def box_checks(root, dex):
         print("-- 기술이 네 개인 메꾸리: 잊을 기술까지")
         win.select(2)
         settle(root)
-        ui_remember.ask_remember = lambda *a, **k: "TAKEDOWN"
         asked = {}
 
-        def fake_forget(parent, name, new, known, dex=None):
-            asked.update(new=new, known=list(known))
-            return "FLAIL"
-        ui_learn.ask_forget = fake_forget
+        def fake_both(parent, name, ents, cost, money, known, dex=None):
+            asked.update(known=list(known))
+            return "TAKEDOWN", "FLAIL"
+        ui_remember.ask_remember_forget = fake_both
         api.calls[:] = []
         win.do_remember()
         wait_for(root, lambda: any(c[0] == "remember" for c in api.calls))
         settle(root, 20)
-        chk("네 개면 잊을 기술을 묻는다",
-            asked.get("new") == "TAKEDOWN"
-            and asked.get("known") == ["ICEFANG", "ICYWIND", "FLAIL", "ICESHARD"], asked)
+        chk("네 개인 기술을 창에 준다",
+            asked.get("known") == ["ICEFANG", "ICYWIND", "FLAIL", "ICESHARD"], asked)
         chk("  고른 기술을 잊고 떠올린다", ("remember", 2, "TAKEDOWN", "FLAIL") in api.calls,
             api.calls)
 
         print("-- 도중에 그만두면 서버에 아무것도 안 보낸다")
         mons[1]["moves"] = ["ICEFANG", "ICYWIND", "TAKEDOWN", "ICESHARD"]
-        for pick, forget, why in ((None, "FLAIL", "떠올리기 창을 닫았다"),
-                                  ("GROWL", None, "잊을 기술 창을 닫았다"),
-                                  ("GROWL", "", "잊을 기술 창에서 떠올릴 기술을 골랐다")):
-            ui_remember.ask_remember = lambda *a, _p=pick, **k: _p
-            ui_learn.ask_forget = lambda *a, _f=forget, **k: _f
+        for ans, why in ((None, "떠올리기 창을 닫았다"),
+                         (False, "잊을 기술 단계에서 닫았거나 떠올릴 기술을 골랐다")):
+            ui_remember.ask_remember_forget = lambda *a, _r=ans, **k: _r
             api.calls[:] = []
             win.do_remember()
             wait_for(root, lambda: ("remember_list", 2) in api.calls)
@@ -410,8 +409,7 @@ def box_checks(root, dex):
             chk(why, not any(c[0] == "remember" for c in api.calls), api.calls)
 
         print("-- 서버가 거절하면 그 말을 적는다")
-        ui_remember.ask_remember = lambda *a, **k: "GROWL"
-        ui_learn.ask_forget = lambda *a, **k: "ICEFANG"
+        ui_remember.ask_remember_forget = lambda *a, **k: ("GROWL", "ICEFANG")
         api.fail = "골드가 부족합니다. 5,000원이 필요한데 2,000원 있습니다."
         api.calls[:] = []
         win.do_remember()
@@ -433,7 +431,7 @@ def box_checks(root, dex):
         settle(root)
         api.hold.clear()
         api.calls[:] = []
-        ui_remember.ask_remember = lambda *a, **k: "GROWL"
+        ui_remember.ask_remember_forget = lambda *a, **k: ("GROWL", "")
         win.do_remember()
         wait_for(root, lambda: ("remember", 1, "GROWL", "") in api.calls)
         settle(root, 6)
@@ -471,8 +469,7 @@ def box_checks(root, dex):
 
         print("-- 진짜 창으로 한 번 (고르고 '떠올리기')")
         api.money = 12000          # 앞에서 여러 번 떠올려 돈이 바닥났다 - 창이 '모자랍니다' 로 안 닫힌다
-        ui_remember.ask_remember = real_remember
-        ui_learn.ask_forget = real_forget
+        ui_remember.ask_remember_forget = real_remember
         win.select(1)
         settle(root)
         box = {}
@@ -491,11 +488,80 @@ def box_checks(root, dex):
         ui_remember.RememberAsk = real_cls
         chk("관리 창에서 떠올리기 창이 뜬다", "d" in box)
         chk("  고른 기술이 서버로 간다", ("remember", 1, "EMBER", "") in api.calls, api.calls)
+
+        print("-- 진짜 창으로 한 번 (기술 네 개: 같은 창에서 잊을 기술까지, 게시판 #1125)")
+        mons[1]["moves"] = ["ICEFANG", "ICYWIND", "FLAIL", "ICESHARD"]
+        api.money = 12000
+        win.select(2)
+        settle(root)
+        box = {}
+        before = set(w for w in root.winfo_children() if isinstance(w, tk.Toplevel))
+
+        class Spy4(real_cls):
+            def __init__(self, *a, **k):
+                real_cls.__init__(self, *a, **k)
+                box["d"] = self
+                box["tops"] = []
+                self.win.after(400, self._step1)
+
+            def _step1(self):
+                self._pick("GROWL")
+                self._ok()
+                root.update_idletasks()
+                box["open"] = self.win.winfo_exists()
+                box["step"] = self.step
+                box["rows"] = list(self.rows)
+                box["btn"] = self.ok_btn.label.cget("text")
+                box["texts"] = SR_texts(self.win)
+                box["tops"] = [w for w in root.winfo_children()
+                               if isinstance(w, tk.Toplevel) and w is not self.win and w.winfo_exists()
+                               and w not in before]
+                self.win.after(300, self._step2)
+
+            def _step2(self):
+                self._ok()                          # 고르기 전 - 까닭을 적고 안 닫힌다
+                box["hint"] = self.hint.cget("text")
+                box["open2"] = self.win.winfo_exists()
+                self._pick("FLAIL")
+                self._ok()
+        ui_remember.RememberAsk = Spy4
+        api.calls[:] = []
+        win.do_remember()
+        wait_for(root, lambda: any(c[0] == "remember" for c in api.calls), 8)
+        settle(root, 20)
+        ui_remember.RememberAsk = real_cls
+        chk("'떠올리기' 를 눌러도 창이 안 닫힌다", box.get("open") and box.get("step") == "forget", box)
+        chk("  새 창을 띄우지 않는다", box.get("tops") == [], box.get("tops"))
+        chk("  아는 기술 넷 + 떠올릴 기술", box.get("rows") == ["ICEFANG", "ICYWIND", "FLAIL", "ICESHARD", "GROWL"],
+            box.get("rows"))
+        chk("  단추가 '결정' 이 된다", box.get("btn") == "결정", box.get("btn"))
+        chk("  잊을 기술을 고르라고 적는다", any("잊을 기술을 고르세요" in t for t in box.get("texts", [])),
+            box.get("texts", [])[:4])
+        chk("  고르기 전에 누르면 까닭을 적는다", box.get("open2") and "고르세요" in box.get("hint", ""),
+            box.get("hint"))
+        chk("  고른 기술을 잊고 떠올린다", ("remember", 2, "GROWL", "FLAIL") in api.calls, api.calls)
+
+        print("-- 진짜 창 (기술 네 개, 떠올릴 기술 쪽을 고르면 안 떠올린다)")
+        mons[1]["moves"] = ["ICEFANG", "ICYWIND", "FLAIL", "ICESHARD"]
+        api.money = 12000
+
+        class SpyNo(real_cls):
+            def __init__(self, *a, **k):
+                real_cls.__init__(self, *a, **k)
+                self.win.after(400, lambda: (self._pick("GROWL"), self._ok(),
+                                             self.win.after(200, lambda: (self._pick("GROWL"), self._ok()))))
+        ui_remember.RememberAsk = SpyNo
+        api.calls[:] = []
+        win.do_remember()
+        wait_for(root, lambda: "떠올리지 않았습니다" in win.status.cget("text"), 6)
+        settle(root, 10)
+        ui_remember.RememberAsk = real_cls
+        chk("서버에 아무것도 안 보낸다", not any(c[0] == "remember" for c in api.calls), api.calls)
+        chk("  '떠올리지 않았습니다'", "떠올리지 않았습니다" in win.status.cget("text"), win.status.cget("text"))
         win.close()
     finally:
         ui_box.sprite_cache.ensure = real_ensure
-        ui_remember.ask_remember = real_remember
-        ui_learn.ask_forget = real_forget
+        ui_remember.ask_remember_forget = real_remember
 
 
 def main():

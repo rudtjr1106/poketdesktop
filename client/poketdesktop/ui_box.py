@@ -2925,23 +2925,21 @@ class BoxWindow(object):
         U.run_async(self.root, lambda: self.app.api.remember_list(pid), listed)
 
     def _ask_remember(self, pid, r):
-        from .ui_learn import ask_forget
-        from .ui_remember import ask_remember
+        from . import ui_remember
 
         dex = getattr(self.app, "dex", None)
         name = r.get("name") or "포켓몬"
-        pick = ask_remember(self.win, name, r.get("remember") or [],
-                            r.get("cost", 0), r.get("money", 0), dex)
-        if not pick:
+        # 기술이 네 개면 잊을 기술도 **같은 창에서** 묻는다 (게시판 #1125 - 맥에서는 창을 닫고 바로 띄운
+        # '무엇을 버릴까' 창이 안 보여서 떠올리기가 아무 반응이 없었다).
+        got = ui_remember.ask_remember_forget(self.win, name, r.get("remember") or [],
+                                              r.get("cost", 0), r.get("money", 0),
+                                              r.get("moves") or [], dex)
+        if got is None:
             return
-        moves = r.get("moves") or []
-        forget = ""
-        if len(moves) >= 4:
-            got = ask_forget(self.win, name, pick, moves, dex)
-            if not got:
-                # 닫았거나(None) 떠올릴 기술 쪽을 골랐다("") - 돈을 안 낸다.
-                return self.say("떠올리지 않았습니다.")
-            forget = got
+        if got is False:
+            # 잊을 기술을 고르다 닫았거나 떠올릴 기술 쪽을 골랐다 - 돈을 안 낸다.
+            return self.say("떠올리지 않았습니다.")
+        pick, forget = got
         self.say("떠올리는 중...")
         # **끝날 때까지 창을 덮는다.** 두 번 눌리지 않고, 느린 인터넷에서도 눌린 게 보인다.
         wait = ui_loading.Overlay(self.win, "기술을 떠올리는 중", slow=ui_loading.LEARN_SLOW)
