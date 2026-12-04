@@ -1247,7 +1247,7 @@ def spectate(tb, bid, names, events, rev, war=None):
         team, f = (tb.me_team, tb.me) if who == "a" else (tb.foe_team, tb.foe)
         m = tb.side(f, False)
         return {"id": names.get(who + "Id"), "name": names[who], "left": sum(1 for x in team if x.alive()),
-                "size": len(team), "mon": dict((k, m.get(k)) for k in live.SPECTATE_MON)}
+                "size": len(team), "mon": live.spectate_mon(m)}
     seat = {"me": "a", "foe": "b"}
     out = []
     for e in events or []:
@@ -1259,9 +1259,7 @@ def spectate(tb, bid, names, events, rev, war=None):
                 one[k] = seat.get(one[k], one[k])
         if isinstance(one.get("text"), str):
             one["text"] = live._neutral(e, one.get("who"), names)
-        if e.get("t") == "switch" and isinstance(e.get("mon"), dict):
-            one["mon"] = dict((k, e["mon"].get(k)) for k in live.SPECTATE_MON)
-        out.append(one)
+        out.append(live.spectate_event(e, one))
     over = bool(tb.over)
     return {"id": fight_id(bid), "kind": "guildwar", "rev": rev, "turn": tb.turn, "step": rev,
             "a": side("a"), "b": side("b"), "events": out, "over": over,

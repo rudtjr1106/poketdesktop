@@ -164,6 +164,9 @@ jobs:
       # 유턴 멈춤 · 저장/되살리기. 1:1 엔진에 자리를 바꿔 앉히며 돈다 (무작위 120판을 끝까지)
       - name: 더블배틀 (엔진)
         run: python common/test_double_battle.py
+      # 일루전 (2.6.3, 게시판 #1135): 파티의 마지막 포켓몬으로 둔갑 · 파티 순서 · 맞으면 풀림 - 관장 · 랭크 · 실시간 · 더블
+      - name: 일루전 (엔진)
+        run: python common/test_illusion.py
       # 2:2 랭크의 더블 AI (시즌 7): 고른 것이 늘 받아들여진다 · 같은 씨앗이면 같은 판 · auto 보다 세다 · 아군 지진 안 함 ·
       # 속이기 첫 턴 · 방어 연달아 안 함 (quick = 판 수를 줄인 것)
       - name: 2:2 랭크 더블 AI
@@ -356,6 +359,10 @@ jobs:
       - name: 실시간 배틀 화면 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/test_live_ui.py
+      # 일루전 (2.6.3): 관장 · 실시간 배틀 창이 둔갑한 모습으로 그리고, 풀리면 진짜 모습으로
+      - name: 일루전 화면 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/test_illusion_ui.py
       # 더블배틀 창 (독도, 11/25): 네 자리 · 포켓몬마다 기술 -> 대상 · 둘 다 정하면 한 번에 · 쓰러진 자리 고르기 · 결과
       - name: 더블배틀 화면 (진짜 Tk)
         if: matrix.shard == 1

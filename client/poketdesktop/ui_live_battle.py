@@ -27,6 +27,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
+from common import illusion as IL
 from common import tint as T
 from common.korean import natural
 
@@ -390,6 +391,7 @@ class LiveBattleWindow(Z.Resizable):
         """그쪽에 이 포켓몬을 세운다. entry = 볼에서 나오는 중이다 (sendout.throw 를 먼저 불렀다) -
         그림이 오면 볼에서 커져 나온 뒤에 움직이기 시작한다. 아니면 그림이 오는 대로 바로 선다."""
         self.zoom_use()
+        mon = IL.shown(mon)                             # 일루전으로 둔갑했으면 그 겉모습 (2.6.3)
         self.shown[who] = dict(mon) if mon else None
         self._paint_box(who)
         self._stop_anim(who)
@@ -651,6 +653,23 @@ class LiveBattleWindow(Z.Resizable):
         self._banner(who, "변신!" if ev.get("transform") else (ev.get("label") or "폼체인지!"))
         return STEP_MS + 300
 
+    def _unmask(self, ev):
+        """일루전이 풀렸다 (2.6.3) - 둔갑한 모습에서 진짜 모습(ev 의 mon)으로. 체력 · 상태 · 랭크는 그대로다.
+
+        2.6.2 까지의 앱은 이 일을 몰라서 글만 띄운다 (둔갑한 모습도 안 그렸으니 그것으로 맞다).
+        """
+        who = ev.get("who")
+        mon = self.shown.get(who) if who in ("me", "foe") else None
+        self.say(ev.get("text"))
+        if mon is None or not isinstance(ev.get("mon"), dict):
+            return STEP_MS
+        mon = IL.unmask(mon, ev["mon"])
+        if ev.get("abilityKr"):
+            mon["abilityKr"] = ev["abilityKr"]     # 특성이 드러났다
+        self.set_mon(who, mon)
+        self._banner(who, "%s의 %s" % (mon.get("name") or "", ev.get("abilityKr") or "일루전"))
+        return STEP_MS + 300
+
     def _mega(self, ev):
         """메가진화 - 빛에 싸였다가 도트와 이름이 메가 폼으로 바뀐다. 체력은 그대로다.
 
@@ -778,6 +797,8 @@ class LiveBattleWindow(Z.Resizable):
             return None
         if t == "msg" and (ev.get("transform") or ev.get("look")):
             return self._transform(ev)             # 변신·배틀 중 폼 (1.13)
+        if t == "illusion":
+            return self._unmask(ev)                # 일루전이 풀렸다 (2.6.3)
         if t == "tera":                      # 테라스탈 (2.5.0)
             ui_gimmick.tera_event(self, ev, size=Z.px(MON_H.get(who, 100)) * 0.55,
                                   banner=lambda s: self._banner(who, s))
@@ -879,7 +900,7 @@ class LiveBattleWindow(Z.Resizable):
             side = self.view.get(who) or {}
             team = side.get("team") or []
             slot = side.get("slot", 0)
-            mon = team[slot] if slot < len(team) else None
+            mon = IL.shown(team[slot] if slot < len(team) else None)    # 일루전으로 둔갑했으면 그 겉모습 (2.6.3)
             cur = self.shown.get(who)
             if not cur or cur.get("num") != (mon or {}).get("num") \
                     or cur.get("fainted") != (mon or {}).get("fainted"):

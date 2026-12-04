@@ -28,6 +28,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
+from common import illusion as IL
 from common import tint as T
 from common.korean import natural
 
@@ -251,6 +252,7 @@ class DoubleBattleWindow(object):
     # ---------------- 그림 ----------------
     def set_mon(self, key, mon):
         """그 자리에 이 포켓몬을 세운다 (None · 쓰러짐이면 비운다)."""
+        mon = IL.shown(mon)                       # 일루전으로 둔갑했으면 그 겉모습 (2.6.3)
         self.shown[key] = dict(mon) if mon else None
         self._paint_box(key)
         self._stop_anim(key)
@@ -578,6 +580,15 @@ class DoubleBattleWindow(object):
             if mon is not None:
                 self.set_mon(key, dict(mon, num=ev.get("transform") or ev["look"]))
             return STEP_MS + 200
+        if t == "illusion":                       # 일루전이 풀렸다 (2.6.3) - 진짜 모습으로. 체력 · 상태는 그대로
+            self.say(text)
+            if mon is not None and isinstance(ev.get("mon"), dict):
+                mon = IL.unmask(mon, ev["mon"])
+                if ev.get("abilityKr"):
+                    mon["abilityKr"] = ev["abilityKr"]
+                self.set_mon(key, mon)
+                self._banner(key, "%s의 %s" % (mon.get("name") or "", ev.get("abilityKr") or "일루전"))
+            return STEP_MS + 300
         if t == "move":
             self.say(text)
             if FX_ON and mon and to in self.shown and to != key and self.shown.get(to):
@@ -662,6 +673,7 @@ class DoubleBattleWindow(object):
                 mon = team[slot] if slot is not None and slot < len(team) else None
                 if mon and mon.get("fainted"):
                     mon = None
+                mon = IL.shown(mon)               # 일루전으로 둔갑했으면 그 겉모습 (2.6.3)
                 cur = self.shown.get(key)
                 if (cur or {}).get("num") != (mon or {}).get("num") or bool(cur) != bool(mon) \
                         or (cur or {}).get("tera") != (mon or {}).get("tera"):

@@ -891,6 +891,12 @@ class ArenaDouble(A.Arena):
                 info["name"] = ev["newName"]
                 self._plate_set(key)
             return mega_fx.battle(self, pet, ev.get("num"), done, ev.get("label"))
+        if t == "illusion" and pet:         # 일루전이 풀렸다 (2.6.3) - 진짜 이름 · 모습으로
+            info = self.mon_at.get(key)
+            if info is not None and (ev.get("mon") or {}).get("name"):
+                info["name"] = ev["mon"]["name"]
+                self._plate_set(key)
+            return mega_fx.undisguise(self, pet, done)
         if t == "tera" and pet:
             info = self.mon_at.get(key)
             if info is not None:
@@ -1045,7 +1051,9 @@ class ArenaDouble(A.Arena):
         roster = self.roster.get(side) or []
         base = roster[slot] if slot is not None and 0 <= slot < len(roster) else {}
         mon = ev.get("mon") or {}
-        info = {"name": mon.get("name") or ev.get("name") or base.get("name"),
+        look = mon.get("disguise") if isinstance(mon.get("disguise"), dict) else None
+        # 일루전으로 둔갑했으면 이름표도 그 이름 (2.6.3) - 글이 그 이름으로 오므로 _key_by_name 도 맞는다
+        info = {"name": (look or {}).get("name") or mon.get("name") or ev.get("name") or base.get("name"),
                 "level": mon.get("level") or base.get("level"),
                 "hp": mon.get("hp", base.get("hp")), "maxhp": mon.get("maxhp") or base.get("maxhp"),
                 "status": mon.get("status")}
@@ -1057,6 +1065,8 @@ class ArenaDouble(A.Arena):
         self._plate_set(key, snap=True)
         if new is not None:
             new.down = False
+            if look:
+                mega_fx.disguise(self, new, look)      # 둔갑한 모습으로 걸어 나간다 (물러나면 _to_seat 가 푼다)
             self._to_spot(key, new)
         return done(int(STEP_GAP * self.scale))
 
