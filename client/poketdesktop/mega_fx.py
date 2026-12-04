@@ -328,8 +328,71 @@ def transform(host, pet, num, done, label=None):
     host.after(T_WAIT_MS, go)           # 배틀을 도트 하나 때문에 세워 둘 수는 없다
 
 
+# ---------------------------------------------------------------- 4. 일루전 (2.6.3)
+D_TEXT = "일루전이 풀렸다!"
+
+
+def disguise(host, pet, look):
+    """투기장: pet(조로아크)이 look(겉모습 - common/illusion.look)으로 둔갑한 채 나온다. 연출 없이 갈아입는다.
+
+    도트는 뒤에서 받는다 - 오면 그때 갈아입고, 그사이 풀렸거나 물러났으면 안 입는다. 변신처럼 **물러나면 풀린다**
+    (untransform). 색은 둔갑한 포켓몬의 것이다 (이로치로 둔갑하면 이로치). 장식(꾸미기)은 안 얹는다 - 조로아크의 것이다.
+    """
+    app = host.app
+    ov = getattr(app, "overlay", None)
+    num = (look or {}).get("num")
+    if not num or ov is None or pet is None:
+        return
+    fake = dict(pet.mon, num=num, shiny=bool(look.get("shiny")), tint=look.get("tint"), deco=None)
+    fake.pop("lookNum", None)
+    fake.pop("formNum", None)
+    shiny = T.skin(fake)
+    pet.disguise_num = num
+
+    def got(r, err):
+        if getattr(host, "closed", False) or getattr(pet, "disguise_num", None) != num:
+            return                              # 그사이 풀렸다 · 물러났다
+        if r and not err:
+            path, walk = r
+            if path:
+                ov.paths[(num, shiny)] = path
+            if walk:
+                ov.walks[walk_cache.key(num, shiny)] = walk
+        try:
+            if ov.reskin(pet, num, mon=fake):
+                pet.look_hold = True            # 물러나거나 풀릴 때까지
+                pet.transformed = True          # untransform(물러날 때)이 되돌린다
+        except Exception as e:                              # noqa: BLE001
+            config.log("일루전 도트 실패: %s" % e)
+
+    def work():
+        path = sprite_cache.ensure(app.api, num, shiny)
+        sheet, meta = walk_cache.ensure(app.api, num, shiny=shiny)
+        return path, (sheet, meta) if sheet and meta else None
+
+    try:
+        U.run_async(app.root, work, got)
+    except Exception:                                       # noqa: BLE001
+        pass
+
+
+def undisguise(host, pet, done):
+    """일루전이 풀렸다 - 진짜 모습으로 돌아가고 done(). 둔갑한 적이 없으면(옛 판 · 도트가 아직) 글씨만."""
+    ov = getattr(host.app, "overlay", None)
+    if pet is not None:
+        pet.disguise_num = None
+        untransform(ov, pet)
+        try:
+            host.float_over(pet, D_TEXT, T_COLOR)
+        except Exception:                                   # noqa: BLE001
+            pass
+    host.after(T_AFTER_MS, done)
+
+
 def untransform(ov, pet):
     """변신이 풀렸다 (물러났다). 원래 모습으로. 변신한 적이 없으면 아무것도 안 한다 - 메가는 안 풀린다."""
+    if pet is not None:
+        pet.disguise_num = None                 # 일루전 도트가 늦게 와도 입지 않는다 (물러났다)
     if pet is None or not getattr(pet, "transformed", False):
         return
     release(ov, [pet])
@@ -444,7 +507,9 @@ def release(ov, pets):
         pet.look_hold = False
         pet.transformed = False
         try:
-            if ov is not None and pet.look != look_num(pet.mon):
+            # 일루전은 번호가 같아도 색이 다를 수 있다 (조로아크가 다른 이로치 조로아크로 둔갑)
+            if ov is not None and (pet.look != look_num(pet.mon)
+                                   or getattr(pet, "skin", T.skin(pet.mon)) != T.skin(pet.mon)):
                 ov.reskin(pet)
         except Exception as e:                              # noqa: BLE001
             config.log("메가 폼을 되돌리지 못했습니다: %s" % e)

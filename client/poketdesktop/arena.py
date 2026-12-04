@@ -768,6 +768,9 @@ class Arena(object):
         # 이 판 동안 그 모습으로 싸운다 (1.8.0). 끝나면 cleanup 이 되돌린다.
         if t == "mega" and src:
             return mega_fx.battle(self, src, ev.get("num"), done, ev.get("label"))
+        # 일루전이 풀렸다 (2.6.3) - 둔갑한 도트에서 진짜 모습으로. 옛 앱은 이 일을 모르고 그냥 넘긴다.
+        if t == "illusion" and src:
+            return mega_fx.undisguise(self, src, done)
         # 테라스탈 (2.5.0) · Z기술 (시즌 4). 머리 위 글씨로 알린다 - 기술 자체는 뒤따르는 move 가 그린다.
         if t == "tera" and src:
             self.float_over(src, "테라스탈! %s" % (ev.get("typeKr") or ""), "#7fe3f2")
@@ -804,6 +807,7 @@ class Arena(object):
                 want = self._next_slot(side)
             if want is None:
                 continue
+            self._disguise(side, want, (ev.get(side) or {}).get("disguise"))
             # 이미 그 자리가 링에 서 있으면 그대로 둔다(연전).
             if cur is not None and not getattr(cur, "down", False)                     and self._pet_at(side, want) is cur:
                 continue
@@ -824,6 +828,22 @@ class Arena(object):
             # 물러난다. 쓰러졌으면 _step_out 이 알아서 아무것도 안 한다.
             self._step_out(side)
             self._step_in(side, i, one)
+
+    def _disguise(self, side, i, look):
+        """일루전 (2.6.3): 링에 서는 선수가 둔갑했으면 그 모습으로 (걸어 나오기 전에 갈아입기 시작한다).
+
+        연전이라 이미 서 있는 선수는 이미 입은 모습 그대로다. 옛 로그에는 disguise 가 없다 - 아무것도 안 한다.
+        """
+        pet = self._pet_at(side, i)
+        if pet is None or getattr(pet, "down", False):
+            return
+        if not look:
+            if getattr(pet, "disguise_num", None):      # 둔갑한 채였는데 이번에는 아니다 (물러났다 다시 섰다)
+                mega_fx.untransform(getattr(self.app, "overlay", None), pet)
+            return
+        if getattr(pet, "disguise_num", None) == look.get("num"):
+            return
+        mega_fx.disguise(self, pet, look)
 
     def _next_slot(self, side):
         for i in range(len(self.roster[side])):

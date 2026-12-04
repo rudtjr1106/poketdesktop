@@ -1260,13 +1260,14 @@ class Overlay(object):
             return
         self.reskin(pet)
 
-    def reskin(self, pet, num=None):
+    def reskin(self, pet, num=None, mon=None):
         """그 도트를 num 의 모습으로 갈아 입힌다 (연출 없이). 못 하면 False.
 
         num 을 안 주면 그 포켓몬이 지금 입어야 할 모습(look_num)으로 되돌린다.
+        mon 을 주면 그 포켓몬의 색(이로치)으로 입힌다 - 일루전이 다른 포켓몬으로 둔갑할 때 (2.6.3, mega_fx.disguise).
         """
         num = num or look_num(pet.mon)
-        anim = self.anim_of(pet.mon, num)
+        anim = self.anim_of(mon or pet.mon, num)
         if anim is None:
             return False
         from . import evolve_fx
@@ -1276,7 +1277,7 @@ class Overlay(object):
             config.log("도트를 갈아 입히지 못했습니다: %s" % e)
             return False
         pet.look = num
-        pet.skin = T.skin(pet.mon)
+        pet.skin = T.skin(mon or pet.mon)
         # 새 모습의 다른 동작(Idle·Hop)이 더 큰 칸을 쓸 수 있다. 지금 한 번에
         # 잡아 둔다 - 윈도우에서는 칸이 커질 때마다 창이 검게 번쩍인다.
         try:
