@@ -23,6 +23,7 @@
   · 특성이 발동하면 {"t": "ability"} 이벤트를 먼저 낸다. 화면이 "[갸라도스의
     위협]" 처럼 띄운다.
 """
+from . import illusion as IL
 from . import movecalc as MC
 
 MOLD_BREAKERS = {"MOLDBREAKER", "TERAVOLT", "TURBOBLAZE"}
@@ -209,15 +210,18 @@ IMPLEMENTED = (
        "WANDERINGSPIRIT", "PICKPOCKET", "MAGICIAN", "HARVEST", "CUDCHEW", "SPICYSPRAY",
        "MEGASOL", "DELTASTREAM", "PRIMORDIALSEA", "DESOLATELAND", "IMPOSTER", "DANCER", "GULPMISSILE", "EMERGENCYEXIT", "WIMPOUT",
        "MULTITYPE", "RKSSYSTEM", "FORECAST", "FLOWERGIFT", "HUNGERSWITCH", "SHIELDSDOWN",
-       "SCHOOLING", "ZENMODE", "ZEROTOHERO", "ICEFACE", "TERASHIFT", "AURABREAK"}
+       "SCHOOLING", "ZENMODE", "ZEROTOHERO", "ICEFACE", "TERASHIFT", "AURABREAK",
+       # 2.6.3: 일루전 - 파티의 마지막 포켓몬으로 둔갑해 나온다 (illusion_* · common/illusion.py, 게시판 #1135)
+       "ILLUSION"}
     | set(PRIORITY_GUARD) | set(TRAP_ABILITY) | set(RUIN) | set(AURA))
 
 # 1:1 배틀에서는 원작도 아무 일이 없는 특성 (같은 편이 있어야 하거나 배틀 밖의 것).
 # 화면이 '이 판에서는 효과가 없다' 고 적을 수 있게 따로 둔다.
 SINGLES_NOTHING = {"TELEPATHY", "HEALER", "PLUS", "MINUS", "FRIENDGUARD", "FLOWERVEIL", "SYMBIOSIS",
                    "HOSPITALITY", "POWERSPOT", "BATTERY", "RECEIVER", "POWEROFALCHEMY", "COSTAR",
-                   "STALWART", "PROPELLERTAIL", "COMMANDER", "PICKUP", "HONEYGATHER", "BALLFETCH",
-                   "ILLUSION"}
+                   "STALWART", "PROPELLERTAIL", "COMMANDER", "PICKUP", "HONEYGATHER", "BALLFETCH"}
+# 일루전은 여기 있다가 빠졌다 (2.6.3, 게시판 #1135) - '1:1 에서는 원작도 아무 일 없다' 가 틀렸다. 본가도 1:1 에서
+# 파티의 마지막 포켓몬으로 둔갑해 나온다. 이제 IMPLEMENTED 에 있다.
 
 STAGE_STATS = ("atk", "def", "spa", "spd", "spe")
 
@@ -798,6 +802,8 @@ def on_switch_in(bt, f, who, ev):
         pop(bt, f, who, ev)
         text = ENTRY_SAY[a]
         ev.append({"t": "msg", "who": who, "text": (text % f.name) if "%s" in text else text})
+    if a == "NEUTRALIZINGGAS" and foe is not None:
+        illusion_check(bt, foe, fwho, ev)      # 일루전도 꺼진다 - 둔갑이 풀린다 (2.6.3)
     if a in ("MULTITYPE", "RKSSYSTEM"):
         # 지닌 플레이트(메모리)의 타입이 된다. 물러나면 풀리고 나올 때 다시 정한다.
         t = (MC.PLATE_TYPE if a == "MULTITYPE" else MEMORY_TYPE).get(f._held)
@@ -958,6 +964,60 @@ def hit_count(user, lo, hi):
     return hi if has(user, "SKILLLINK") else None
 
 
+# ---------------------------------------------------------------- 일루전 (2.6.3, 게시판 #1135)
+# 쇼다운 illusion 그대로:
+#   onBeforeSwitchIn  나오기 직전(나온다는 글보다 먼저)에 파티의 마지막 포켓몬을 고른다      -> illusion_enter
+#   onDamagingHit     공격 기술에 데미지를 입으면 풀린다 (대타출동이 맞으면 안 풀린다)        -> after_hit
+#   onEnd             특성이 꺼지거나(위액 · 화학변화가스) 바뀌면(스킬스왑 · 미라 …) 풀린다 -> illusion_check
+# 둔갑은 cond["illusion"] (겉모습 - common/illusion.look) 이라 물러나면 저절로 풀리고 (clear_volatile), 관장 · 실시간
+# 판처럼 턴마다 저장하는 판에서도 같이 저장된다. 판정(데미지 · 상성 · AI)에는 아무것도 안 바꾼다 - 보이는 것만이다.
+def illusion_enter(bt, f, team, order, slot):
+    """f(팀의 slot 자리)가 나오기 직전. 둔갑하면 그 자리 번호, 아니면 None.
+
+    order 는 파티 순서 (common/illusion.py - 이미 이번 교체로 맞바꾼 것). **나온다는 일보다 먼저** 불러야
+    '가랏! 팬텀!' 이 되고 그 일의 포켓몬에 겉모습이 실린다.
+    """
+    if f is None:
+        return None
+    f.cond.pop("illusion", None)
+    if not f.alive() or not has(f, "ILLUSION"):
+        return None                        # 화학변화가스가 퍼져 있으면 둔갑하지 못한다
+    s = IL.pick(team, order, slot)
+    if s is None:
+        return None                        # 혼자 남았다 (뒤에 살아 있는 동료가 없다)
+    t = team[s]
+    if getattr(f, "tera", None) and str((t.mon or {}).get("species") or "").startswith(("OGERPON", "TERAPAGOS")):
+        return None                        # 테라스탈한 채로는 오거폰 · 테라파고스로 둔갑하지 않는다 (쇼다운)
+    f.cond["illusion"] = IL.look(t, bt.dex)
+    return s
+
+
+def illusion_end(bt, f, who, ev):
+    """둔갑이 풀린다 - 진짜 모습으로 돌아간다. 풀렸으면 True.
+
+    {"t": "illusion"} 은 2.6.3 에 생긴 일이다. 옛 앱은 모르는 일의 글만 띄운다 (진짜 모습을 그리고 있었다).
+    """
+    ill = (f.cond or {}).pop("illusion", None) if f is not None else None
+    if not ill:
+        return False
+    if f.ability == "ILLUSION":
+        f.ab["shown"] = True               # 특성이 드러났다 (판 상태가 상대에게도 일루전을 보인다)
+    real = IL.look(f, bt.dex)
+    real["num"] = f.cond.get("look") or real["num"]
+    real["typeIds"] = f.types()
+    real["types"] = [bt.dex.type_name(t) for t in real["typeIds"]]
+    ev.append({"t": "illusion", "who": who, "ability": "ILLUSION",
+               "abilityKr": bt.dex.ability_name("ILLUSION"), "mon": real,
+               "text": IL.END_TEXT % f.name})
+    return True
+
+
+def illusion_check(bt, f, who, ev):
+    """특성이 꺼졌거나 바뀌었으면 둔갑이 풀린다 (쇼다운 onEnd). 기술 하나가 끝날 때 · 턴 끝 · 화학변화가스가 나올 때."""
+    if f is not None and (f.cond or {}).get("illusion") and f.alive() and not has(f, "ILLUSION"):
+        illusion_end(bt, f, who, ev)
+
+
 def survive(bt, user, uwho, target, twho, move, dmg, ev):
     """옹골참·탈: 맞기 전에 데미지를 고친다."""
     g = guard(user, target)
@@ -993,6 +1053,10 @@ def after_hit(bt, user, uwho, target, twho, move, dmg, eff, crit, hp_before, ev)
     """한 대 맞은 뒤. 접촉 반응과 맞는 쪽의 능력 변화."""
     if dmg <= 0:
         return
+    if (target.cond or {}).get("illusion"):
+        # 일루전: 공격 기술의 데미지를 입으면 풀린다 (쇼다운 onDamagingHit - 쓰러지는 한 방이어도 먼저 풀린다).
+        # 대타출동이 맞은 것 · 변화기 · 날씨 · 반동은 여기를 안 지난다.
+        illusion_end(bt, target, twho, ev)
     mtype = move_type(user, move)
     # 방호패드 (1.13): 닿아도 다치지 않는다 (까칠한피부·정전기·미라 …)
     contact = is_contact(move, user) and getattr(user, "held", None) != "PROTECTIVEPADS"
@@ -1307,6 +1371,7 @@ def settle_status(bt, ev):
     """
     for who in ("me", "foe"):
         f = bt.fighter(who)
+        illusion_check(bt, f, who, ev)      # 위액 · 스킬스왑 · 미라 … 로 일루전이 꺼졌다 (2.6.3)
         if f is None or not f.alive() or not on(f):
             continue
         if f.status and f.status in STATUS_IMMUNE.get(f.ability, ()):

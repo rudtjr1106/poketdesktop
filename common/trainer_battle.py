@@ -61,6 +61,7 @@ from . import attackfx as AF
 from . import battle as B
 from . import field as FD
 from . import held as H
+from . import illusion as IL
 from . import movecalc as MC
 from . import statusmoves as SM
 
@@ -194,6 +195,10 @@ class TrainerBattle(object):
         self.foe_team = [self._fighter(trainer_mon(e)) for e in trainer["team"][:TEAM_MAX]]
         self.mi = next(i for i, f in enumerate(self.me_team) if f.alive())
         self.fi = 0
+        # 파티 순서 (일루전이 맨 뒤의 포켓몬을 본다, 2.6.3). 자리 번호의 목록 - 나와 있는 자리가 맨 앞이고, 바꿀 때마다
+        # 나와 있던 자리와 들어오는 자리가 맞바꾼다 (본가 · 쇼다운, common/illusion.py)
+        self.order = {"me": IL.start_order(len(self.me_team), self.mi),
+                      "foe": IL.start_order(len(self.foe_team), self.fi)}
         # 메가진화 (시즌 3). 내 키스톤은 서버가 채운다(관장 8곳). 높은 관장은
         # 스톤을 쥐고 알아서 메가진화한다.
         # 악당 출현(시즌 4)의 간부와 전설은 안 받는다 - 간부의 도구는 자료 그대로여야 하고,
@@ -316,7 +321,9 @@ class TrainerBattle(object):
             intro = "%s %s 이(가) 승부를 걸어왔다!" % (self.trainer.get("role") or "",
                                                self.trainer.get("name") or "")
         ev = [{"t": "intro", "trainer": self.trainer, "text": intro.strip()}]
+        self._illusion("foe", self.fi)
         ev.append(self._out_event("foe", self.fi))
+        self._illusion("me", self.mi)
         ev.append(self._out_event("me", self.mi))
         self._entry_abilities(ev, fresh=False)
         return ev
@@ -330,6 +337,16 @@ class TrainerBattle(object):
             text = "가랏! %s!" % f.name
         return {"t": "switch", "who": who, "slot": slot, "mon": self.side(f, who == "me"),
                 "text": text}
+
+    def _illusion(self, who, slot):
+        """일루전: 나온다는 일보다 먼저 둔갑할 포켓몬을 고른다 (abilities.illusion_enter, 2.6.3)."""
+        team = self.me_team if who == "me" else self.foe_team
+        if not hasattr(self, "order"):
+            self.order = {}
+        order = self.order.get(who)
+        if not order or sorted(order) != list(range(len(team))):
+            order = self.order[who] = IL.fix_order(order, len(team), [slot])
+        return A.illusion_enter(self.bt, team[slot], team, order, slot)
 
     def _entry_abilities(self, ev, fresh=True, only=None):
         """나온 순간의 특성(위협·다운로드 ...). 빠른 쪽부터."""
@@ -368,6 +385,7 @@ class TrainerBattle(object):
         old.locked = None
         old.clear_volatile()                    # 씨뿌리기·참기·비축·혼란·대타출동 ... 은 물러나면 풀린다
         old.types_override = None
+        IL.swap(self.order[who], self.mi if who == "me" else self.fi, slot)     # 파티 순서 (일루전)
         if who == "me":
             self.mi = slot
             self.bt.me = team[slot]
@@ -377,6 +395,7 @@ class TrainerBattle(object):
             self.seen.add(slot)
         if carry:
             SM.apply_pass(team[slot], carry.get("state"), shed=carry.get("mode") == "shed")
+        self._illusion(who, slot)
         ev.append(self._out_event(who, slot))
         self.bt.enter(who, ev)                  # 압정·스텔스록·치유소원
         if trigger and team[slot].alive():
@@ -1767,7 +1786,8 @@ class TrainerBattle(object):
         dex = self.dex
         out = {
             # 변신(메타몽)한 동안은 상대의 모습 번호 (statusmoves.h_transform 의 cond["look"])
-            "species": f.mon["species"], "num": f.cond.get("look") or sp.get("num"), "name": f.name,
+            # 이름은 진짜 이름 (일루전으로 둔갑한 동안에도 - 겉모습은 아래 disguise, 2.6.3)
+            "species": f.mon["species"], "num": f.cond.get("look") or sp.get("num"), "name": f.real_name,
             "level": f.level, "hp": f.hp, "maxhp": f.maxhp,
             "status": f.status, "statusKr": B.STATUS_KR.get(f.status),
             "gender": f.mon.get("gender"), "shiny": bool(f.mon.get("shiny")),
@@ -1782,7 +1802,10 @@ class TrainerBattle(object):
             # 조이기류에 붙잡혀 있나 {move, moveKr, turns} (게시판 #664). 남은 턴은 내가 건 것만 - statusmoves.bound_view
             "bound": SM.bound_view(self.bt, f, mine),
         }
-        if mine or f.ab.get("shown"):
+        disguise = f.cond.get("illusion") if f.alive() else None
+        if disguise:
+            out["disguise"] = dict(disguise)       # 일루전으로 둔갑한 겉모습 (2.6.3) - 새 앱은 이것을 그린다
+        if mine or (f.ab.get("shown") and not disguise):
             out["ability"] = f.ability
             out["abilityKr"] = dex.ability_name(f.ability) if f.ability else None
         if mine:
@@ -1868,6 +1891,7 @@ class TrainerBattle(object):
             "keystone": dict(self.keystone), "megaDone": sorted(self.mega_done),
             "gimmick": B.gimmick_dump(self),
             "warStall": dict(self.war_stall), "warSent": self.war_sent, "warLeft": dict(self.war_left),
+            "order": {"me": list(self.order["me"]), "foe": list(self.order["foe"])},
         }
 
     @classmethod
@@ -1900,5 +1924,9 @@ class TrainerBattle(object):
         self.war_stall = dict(d.get("warStall") or {})
         self.war_sent = int(d.get("warSent", -1))
         self.war_left = dict(d.get("warLeft") or {})
+        # 파티 순서 (일루전, 2.6.3) - 옛 판에는 없다: 나와 있는 자리를 앞으로 해서 새로 만든다
+        order = d.get("order") or {}
+        self.order = {"me": IL.fix_order(order.get("me"), len(self.me_team), [self.mi]),
+                      "foe": IL.fix_order(order.get("foe"), len(self.foe_team), [self.fi])}
         self._tune()
         return self

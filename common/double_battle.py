@@ -52,6 +52,7 @@ from . import abilities as A
 from . import battle as B
 from . import field as FD
 from . import held as H
+from . import illusion as IL
 from . import movecalc as MC
 from . import statusmoves as SM
 from . import live_battle as L
@@ -241,6 +242,9 @@ class Player2(object):
             self.active = [next((i for i in alive if self.own.get(i) == tr), None) for tr in (0, 1)]
         else:
             self.active = [alive[0] if alive else None, alive[1] if len(alive) > 1 else None]
+        # 파티 순서 (일루전이 맨 뒤의 포켓몬을 본다, 2.6.3) - 나와 있는 자리가 앞, 바꿀 때마다 맞바꾼다 (common/illusion.py).
+        # 두 사람이 한 편이면 사람마다 따로 (본가 멀티배틀은 사람마다 자기 파티다)
+        self.orders = self.fresh_orders()
         self.picks = None               # 이번에 할 것 ([pick ...] / "forfeit")
         self.need = []                  # 다음 포켓몬을 골라야 하는 자리
         self.pending_out = {}           # {자리: {mode, state, key}} 유턴 · 배턴터치로 물러나는 중
@@ -253,6 +257,16 @@ class Player2(object):
     def owner(self, slot):
         """그 팀 자리 포켓몬의 주인 번호 (한 사람 편이면 늘 0)."""
         return self.own.get(slot, 0)
+
+    def fresh_orders(self):
+        """나와 있는 자리를 앞으로 한 파티 순서 (판을 시작할 때 · 순서가 없는 옛 판을 불러올 때)."""
+        groups = ([[int(s) for s in self.own_slots(tr)] for tr in (0, 1)] if self.trainers
+                  else [list(range(len(self.team)))])
+        return [IL.order_of(g, [i for i in self.active if i is not None and i in g]) for g in groups]
+
+    def order_of(self, slot):
+        """slot 의 포켓몬이 든 파티 순서 (두 사람이 한 편이면 그 주인의 것)."""
+        return self.orders[self.owner(slot)] if self.trainers else self.orders[0]
 
     def owner_at(self, pos):
         """그 자리를 맡은 사람 = 거기 선 포켓몬(쓰러진 채여도)의 주인. 빈 자리면 None."""
@@ -282,6 +296,12 @@ class Player2(object):
 
 def _blank_turn():
     return {"plan": {}, "queue": [], "done": [], "helped": {}, "center": {}, "struck": {}, "zplan": {}}
+
+
+def _shown_name(e):
+    """switch · recall 일의 글에 쓸 이름 - 일루전으로 둔갑한 동안은 그 이름 (2.6.3). name 칸은 진짜 이름이다."""
+    d = e.get("disguise") or ((e.get("mon") or {}).get("disguise") if isinstance(e.get("mon"), dict) else None)
+    return (d or {}).get("name") or e.get("name")
 
 
 def view_log(events, who, mine=None):
@@ -318,10 +338,10 @@ def view_log(events, who, mine=None):
             if not mon_mine:
                 x["mon"] = L.public_mon(x.get("mon"))
             if "tr" not in x or mon_mine:
-                x["text"] = ("가랏! %s!" if side else "상대는 %s 을(를) 내보냈다!") % x.get("name")
+                x["text"] = ("가랏! %s!" if side else "상대는 %s 을(를) 내보냈다!") % _shown_name(x)
         elif t == "recall" and x.get("say") == "back":
             if "tr" not in x or mon_mine:
-                x["text"] = ("%s, 돌아와!" if side else "상대는 %s 을(를) 불러들였다!") % x.get("name")
+                x["text"] = ("%s, 돌아와!" if side else "상대는 %s 을(를) 불러들였다!") % _shown_name(x)
         elif t == "intro":
             x["text"] = "%s 님과의 더블배틀이 시작됐다!" % x.get("foe")
         out.append(x)
@@ -644,6 +664,7 @@ class DoubleBattle(object):
                    "text": "%s 님과 %s 님의 더블배틀이 시작됐다!" % (self.a.name, self.b.name)})
         fresh = []
         for pk, f in self.actives():
+            self._illusion(pk)
             ev.append(self._out_event(pk))
             fresh.append(pk)
         self._entry(fresh, ev)
@@ -659,12 +680,21 @@ class DoubleBattle(object):
         self._ev = None
         return ev
 
+    def _illusion(self, pk):
+        """일루전: 나온다는 일보다 먼저 둔갑할 포켓몬을 고른다 (abilities.illusion_enter, 2.6.3)."""
+        p = self.side(pk[0])
+        slot = p.active[int(pk[1])]
+        if slot is None:
+            return None
+        return A.illusion_enter(self.bt, p.team[slot], p.team, p.order_of(slot), slot)
+
     def _out_event(self, pk, say="out"):
         f = self.at(pk)
         p = self.side(pk[0])
         slot = p.active[int(pk[1])]
+        # name 은 진짜 이름 (화면 · view_log 가 포켓몬을 맞춰 보는 값). 글은 f.name - 일루전이면 둔갑한 이름 (2.6.3)
         e = {"t": "switch", "who": SIDE[pk[0]], "at": pk, "slot": slot,
-             "say": say, "name": f.name, "mon": self.view_mon(f, True),
+             "say": say, "name": f.real_name, "mon": self.view_mon(f, True),
              "text": "%s 님은 %s 을(를) 내보냈다!" % (p.trainer_name(p.owner(slot)), f.name)}
         if p.trainers:
             e["tr"] = p.owner(slot)          # 두 사람이 한 편: 누구의 포켓몬인가 (편 안의 번호)
@@ -1584,11 +1614,13 @@ class DoubleBattle(object):
                 self._flush()
                 was = p.active[pos]
                 e = {"t": "recall", "who": seat, "at": pk, "say": "drag" if dragged else "back",
-                     "name": old.name,
+                     "name": old.real_name,
                      "text": ("%s 은(는) 끌려 나갔다!" % old.name) if dragged
                      else "%s 님은 %s 을(를) 불러들였다!" % (p.trainer_name(p.owner(was)), old.name)}
                 if p.trainers:
                     e["tr"], e["slot"] = p.owner(was), was        # 두 사람이 한 편: 누구의 포켓몬인가
+                if old.cond.get("illusion"):
+                    e["disguise"] = {"name": old.name}            # 둔갑한 채 물러난다 - 글은 그 이름으로 (view_log, 2.6.3)
                 ev.append(e)
             # 떠나는 포켓몬이 걸어 둔 것(헤롱헤롱 · 검은눈빛 · 조이기)을 푼다 - 맞은편 둘 다
             o = self.other(who)
@@ -1602,6 +1634,8 @@ class DoubleBattle(object):
             old.locked = None
             old.clear_volatile()
             old.types_override = None
+        if p.active[pos] is not None:
+            IL.swap(p.order_of(slot), p.active[pos], slot)    # 파티 순서 (일루전)
         p.active[pos] = slot
         new = self.mon(who, pos)
         if face is None:
@@ -1611,6 +1645,7 @@ class DoubleBattle(object):
             SM.apply_pass(new, carry.get("state"), shed=carry.get("mode") == "shed")
             if new.seeded and old is not None:
                 new.seed_by = seeder
+        self._illusion(pk)
         ev.append(self._out_event(pk))
         bt.enter(seat, ev)
         self._flush()
@@ -1789,6 +1824,7 @@ class DoubleBattle(object):
     # ---------------- 저장 ----------------
     def _dump_side(self, p):
         out = {"uid": p.uid, "name": p.name, "active": list(p.active),
+               "orders": [list(o) for o in p.orders],
                "team": [self._dump_fighter(f) for f in p.team],
                "picks": p.picks, "need": list(p.need),
                "pendingOut": dict((str(k), v) for k, v in p.pending_out.items()),
@@ -1800,6 +1836,11 @@ class DoubleBattle(object):
     def _load_side(self, d):
         p = Player2(d["uid"], d["name"], [self._load_fighter(x) for x in d["team"]], d.get("trainers"))
         p.active = [None if x is None else int(x) for x in d["active"]]
+        # 파티 순서 (일루전, 2.6.3) - 옛 판에는 없다: 나와 있는 자리를 앞으로 해서 새로 만든다
+        fresh, got = p.fresh_orders(), d.get("orders")
+        ok = isinstance(got, list) and len(got) == len(fresh) and all(
+            isinstance(o, list) and sorted(int(x) for x in o) == sorted(f) for o, f in zip(got, fresh))
+        p.orders = [[int(x) for x in o] for o in got] if ok else fresh
         p.picks = d.get("picks")
         p.need = [int(x) for x in d.get("need") or []]
         p.pending_out = dict((int(k), v) for k, v in (d.get("pendingOut") or {}).items())

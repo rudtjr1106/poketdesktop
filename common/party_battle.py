@@ -52,6 +52,7 @@ from . import abilities as A
 from . import battle as B
 from . import field as FD
 from . import held as H
+from . import illusion as IL
 from . import movecalc as MC
 from . import statusmoves as SM
 from . import trainer_battle as TB
@@ -92,7 +93,8 @@ def _side_view(f):
     # Fighter 가 이미 도감 항목을 들고 있으니 거기서 가져온다 - 화면이
     # 도트를 찾을 때 쓰는 값이라 비면 아무것도 안 뜬다.
     sp = f.species or {}
-    out = {"name": f.name, "species": f.mon.get("species"),
+    # 이름은 진짜 이름 - 일루전으로 둔갑했으면 겉모습은 아래 disguise (2.6.3, common/illusion.py)
+    out = {"name": f.real_name, "species": f.mon.get("species"),
            # 메가진화한 선수가 다시 나오면 메가 모습으로 (시즌 3)
            "num": sp.get("num") if f.mega else (f.mon.get("num") or sp.get("num")),
            "level": f.mon.get("level"),
@@ -107,6 +109,9 @@ def _side_view(f):
         out["mega"] = True
     if f.tera:
         out["tera"] = f.tera           # 테라스탈한 타입 (2.5.0). 이것도 했을 때만 싣는다
+    if f.alive() and f.cond.get("illusion"):
+        # 일루전으로 둔갑한 겉모습 (2.6.3). 이것도 둔갑했을 때만 싣는다. 도구 · 특성은 없다 - 상대의 것이 새지 않는다
+        out["disguise"] = dict(f.cond["illusion"])
     return out
 
 
@@ -221,6 +226,8 @@ class PartyBattle(object):
         # 이번 라운드에 새로 링에 오른 쪽. 나올 때 발동하는 특성(위협 ...)을 여기서 본다.
         self.entered = {"me": True, "foe": True}
         self.ia = self.ib = 0          # 지금 나와 있는 선수의 자리
+        # 파티 순서 (일루전이 맨 뒤의 선수를 본다, 2.6.3) - 나와 있는 자리가 맨 앞, 바꿀 때마다 맞바꾼다 (common/illusion.py)
+        self.order = {"me": IL.start_order(len(self.a)), "foe": IL.start_order(len(self.b))}
         self.events = []
         self.turns = 0
         self.winner = None
@@ -398,6 +405,7 @@ class PartyBattle(object):
         old = team[self.ia if who == "me" else self.ib]
         self._retire(old)
         SM.on_leave(bt, who)
+        IL.swap(self.order[who], self.ia if who == "me" else self.ib, nxt)      # 파티 순서 (일루전)
         if who == "me":
             self.ia = nxt
             bt.me = team[nxt]
@@ -406,6 +414,7 @@ class PartyBattle(object):
             bt.foe = team[nxt]
         if mode in ("pass", "shed"):
             SM.apply_pass(team[nxt], state, shed=mode == "shed")
+        A.illusion_enter(bt, team[nxt], team, self.order[who], nxt)            # 선수를 세우기 전에 둔갑한다
         ev.append({"t": "round", "n": self.round_no, "mi": self.ia, "fi": self.ib,
                    "me": _side_view(self.a[self.ia]), "foe": _side_view(self.b[self.ib])})
         bt.enter(who, ev)
@@ -425,6 +434,7 @@ class PartyBattle(object):
                             "foe": [_side_view(f) for f in self.b]})
         for n in range(1, MAX_ROUNDS + 1):
             self.round_no = n
+            self._illusion_round()
             # **자리 번호를 같이 보낸다.** 예전에는 화면이 "쓰러지지 않은
             # 첫 자리" 로 스스로 계산했는데, 그러면 서버가 순서를 바꿔
             # 내보내는 순간 다른 포켓몬이 나온다. 오류도 안 난다.
@@ -443,6 +453,14 @@ class PartyBattle(object):
                             "turns": self.turns, "rounds": n})
         return {"winner": self.winner, "turns": self.turns,
                 "events": self.events, "seed": self.seed}
+
+    def _illusion_round(self):
+        """새로 링에 오르는 선수의 일루전 (2.6.3) - 선수 소개(round)보다 먼저 둔갑한다. 맞은편(화학변화가스)은 미리 붙여 둔다."""
+        a, b = self.a[self.ia], self.b[self.ib]
+        a.rival, b.rival = b, a
+        for who, team, slot in (("me", self.a, self.ia), ("foe", self.b, self.ib)):
+            if self.entered.get(who):
+                A.illusion_enter(self, team[slot], team, self.order[who], slot)
 
     def _one_round(self):
         """한 라운드를 끝까지. 누가 쓰러졌는지("me"/"foe"/"both") 돌려준다."""
@@ -552,6 +570,7 @@ class PartyBattle(object):
             if nxt is None:
                 a_out = True
             else:
+                IL.swap(self.order["me"], self.ia, nxt)
                 self.ia = nxt
                 self.entered["me"] = True
         if side in ("foe", "both"):
@@ -560,6 +579,7 @@ class PartyBattle(object):
             if nxt is None:
                 b_out = True
             else:
+                IL.swap(self.order["foe"], self.ib, nxt)
                 self.ib = nxt
                 self.entered["foe"] = True
 
@@ -801,6 +821,7 @@ class PartyBattle(object):
         for who in down:
             if picks[who] is None:
                 continue
+            IL.swap(self.order[who], self.ia if who == "me" else self.ib, picks[who])     # 파티 순서 (일루전)
             if who == "me":
                 self.ia = picks[who]
             else:

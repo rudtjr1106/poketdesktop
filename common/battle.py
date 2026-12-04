@@ -256,6 +256,20 @@ class Fighter(object):
     def held(self, value):
         self._held = value
 
+    # ---- 이름: 일루전으로 둔갑한 동안은 겉모습의 이름 (2.6.3) ----
+    # 배틀 글('가랏! 팬텀!' · '팬텀의 섀도볼!')은 전부 f.name 을 쓴다 - 본가처럼 둔갑한 이름으로 나온다.
+    # 판 상태의 이름 칸(화면이 포켓몬을 맞춰 보는 값)은 real_name 을 쓴다 (common/illusion.py).
+    @property
+    def name(self):
+        ill = (self.__dict__.get("cond") or {}).get("illusion")
+        if isinstance(ill, dict) and ill.get("name"):
+            return ill["name"]
+        return self.real_name
+
+    @name.setter
+    def name(self, value):
+        self.real_name = value
+
     # ---- 상태 ----
     def alive(self):
         return self.hp > 0

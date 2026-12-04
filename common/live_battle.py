@@ -41,6 +41,7 @@ from . import abilities as A
 from . import battle as B
 from . import field as FD
 from . import held as H
+from . import illusion as IL
 from . import movecalc as MC
 from . import pokelogic as P
 from . import statusmoves as SM
@@ -90,6 +91,8 @@ class Player(object):
         self.name = name or "?"
         self.team = team
         self.slot = next((i for i, f in enumerate(team) if f.alive()), 0)
+        # 파티 순서 (일루전이 맨 뒤의 포켓몬을 본다, 2.6.3) - 나와 있는 자리가 맨 앞, 바꿀 때마다 맞바꾼다 (common/illusion.py)
+        self.order = IL.start_order(len(team), self.slot)
         self.choice = None              # 이번 턴에 할 것
         self.need_switch = False        # 다음 포켓몬을 골라야 한다
         self.pending_out = None         # 유턴·배턴터치로 물러나는 중
@@ -178,10 +181,17 @@ class LiveBattle(object):
         self.started = True
         ev = [{"t": "intro", "me": self.a.name, "foe": self.b.name,
                "text": "%s 님과의 승부가 시작됐다!" % self.b.name}]
+        self._illusion("a")
         ev.append(self._out_event("a"))
+        self._illusion("b")
         ev.append(self._out_event("b"))
         self._entry_abilities(ev, fresh=False)
         return ev
+
+    def _illusion(self, who):
+        """일루전: 나온다는 일보다 먼저 둔갑할 포켓몬을 고른다 (abilities.illusion_enter, 2.6.3)."""
+        p = self.side(who)
+        return A.illusion_enter(self.bt, p.mon, p.team, p.order, p.slot)
 
     def _out_event(self, who, text=None):
         p = self.side(who)
@@ -541,6 +551,7 @@ class LiveBattle(object):
         old.locked = None
         old.clear_volatile()
         old.types_override = None
+        IL.swap(p.order, p.slot, slot)          # 파티 순서 (일루전)
         p.slot = slot
         if seat == "me":
             self.bt.me = p.mon
@@ -549,6 +560,7 @@ class LiveBattle(object):
         if carry:
             SM.apply_pass(p.mon, carry.get("state"),
                           shed=carry.get("mode") == "shed")
+        self._illusion(who)
         ev.append(self._out_event(who))
         self.bt.enter(seat, ev)
         if trigger and p.mon.alive():
@@ -647,7 +659,8 @@ class LiveBattle(object):
         dex = self.dex
         out = {
             # 변신(메타몽)한 동안은 상대의 모습 번호 (statusmoves.h_transform 의 cond["look"])
-            "species": f.mon["species"], "num": f.cond.get("look") or sp.get("num"), "name": f.name,
+            # 이름은 진짜 이름 (일루전으로 둔갑한 동안에도 - 겉모습은 아래 disguise, 2.6.3)
+            "species": f.mon["species"], "num": f.cond.get("look") or sp.get("num"), "name": f.real_name,
             "level": f.level, "hp": f.hp, "maxhp": f.maxhp,
             "status": f.status, "statusKr": B.STATUS_KR.get(f.status),
             "gender": f.mon.get("gender"), "shiny": bool(f.mon.get("shiny")),
@@ -661,7 +674,11 @@ class LiveBattle(object):
             # 조이기류에 붙잡혀 있나 {move, moveKr, turns} (게시판 #664). 남은 턴은 내가 건 것만 - statusmoves.bound_view
             "bound": SM.bound_view(self.bt, f, mine),
         }
-        if mine or f.ab.get("shown"):
+        disguise = f.cond.get("illusion") if f.alive() else None
+        if disguise:
+            # 일루전으로 둔갑한 겉모습 (2.6.3) - 새 앱은 이것을 그린다. 도구 · 특성은 없다
+            out["disguise"] = dict(disguise)
+        if mine or (f.ab.get("shown") and not disguise):
             out["ability"] = f.ability
             out["abilityKr"] = dex.ability_name(f.ability) if f.ability else None
         if mine:
@@ -768,7 +785,7 @@ class LiveBattle(object):
         return f
 
     def _dump_side(self, p):
-        return {"uid": p.uid, "name": p.name, "slot": p.slot,
+        return {"uid": p.uid, "name": p.name, "slot": p.slot, "order": list(p.order),
                 "team": [self._dump_fighter(f) for f in p.team],
                 "choice": list(p.choice) if p.choice else None,
                 "needSwitch": p.need_switch, "pendingOut": p.pending_out,
@@ -778,6 +795,7 @@ class LiveBattle(object):
     def _load_side(self, d):
         p = Player(d["uid"], d["name"], [self._load_fighter(x) for x in d["team"]])
         p.slot = int(d["slot"])
+        p.order = IL.fix_order(d.get("order"), len(p.team), [p.slot])     # 옛 판에는 없다 (2.6.3)
         p.choice = tuple(d["choice"]) if d.get("choice") else None
         p.need_switch = bool(d.get("needSwitch"))
         p.pending_out = d.get("pendingOut")

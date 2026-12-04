@@ -34,6 +34,7 @@ import re
 import random
 
 from common import double_battle as DB2
+from common import illusion as IL
 from common import live_battle as LB
 
 from . import config, db, deps, pvp, social
@@ -560,6 +561,25 @@ SPECTATE_EVENT = ("t", "who", "target", "text", "move", "moveType", "cat", "hp",
 _RECALL = re.compile(r"^(?:상대는 )?(.+?)(?:, 돌아와!| 을\(를\) 불러들였다!)$")
 
 
+def spectate_mon(m):
+    """구경꾼에게 줄 포켓몬. 일루전으로 둔갑했으면 **그 겉모습을 이름 · 번호 칸에 그대로** 싣는다 (2.6.3) - 구경꾼도
+    본가처럼 속고, 옛 앱(2.6.2)의 구경 화면도 둔갑한 모습을 그린다 (disguise 칸을 몰라도)."""
+    m = IL.shown(m or {})
+    return dict((k, m.get(k)) for k in SPECTATE_MON)
+
+
+def spectate_event(e, one):
+    """구경꾼에게 줄 일 하나의 마무리 (one = SPECTATE_EVENT 만 고른 것). 일루전이 풀린 일은 옛 앱도 아는 '모습이 바뀌는
+    글'(look · label - 배틀 중 폼과 같은 길)로 바꿔 준다 - 구경 화면이 진짜 모습으로 갈아입는다 (2.6.3)."""
+    if e.get("t") == "switch" and isinstance(e.get("mon"), dict):
+        one["mon"] = spectate_mon(e["mon"])
+    elif e.get("t") == "illusion":
+        one["t"] = "msg"
+        one["look"] = (e.get("mon") or {}).get("num")
+        one["label"] = "일루전이 풀렸다!"
+    return one
+
+
 def _neutral(e, who, names):
     """배틀의 글은 a 쪽 시점이다 ('가랏!', '상대는 ...', '상대 피카츄 의 ...'). 구경꾼이 읽을 글로 바꾼다."""
     t, text = e.get("t"), e.get("text") or ""
@@ -567,7 +587,7 @@ def _neutral(e, who, names):
     if t == "intro":
         return "%s 님과 %s 님의 승부!" % (names["a"], names["b"])
     if t == "switch" and isinstance(e.get("mon"), dict):
-        return "%s: 가랏! %s!" % (me, e["mon"].get("name") or "?")
+        return "%s: 가랏! %s!" % (me, IL.shown(e["mon"]).get("name") or "?")     # 일루전이면 둔갑한 이름 (2.6.3)
     if t == "recall":
         m = _RECALL.match(text)
         return "%s: %s, 돌아와!" % (me, m.group(1)) if m else text.replace("상대 ", "")
@@ -597,7 +617,7 @@ def spectate(row):
         p = lb.side(who)
         m = lb.view_mon(p.mon, False)
         return {"id": row["%s_id" % who], "name": p.name, "left": len(p.alive_slots()),
-                "size": len(p.team), "mon": dict((k, m.get(k)) for k in SPECTATE_MON)}
+                "size": len(p.team), "mon": spectate_mon(m)}
 
     def seat(v):                         # 일은 a 쪽 기준(me/foe)으로 적혀 있다
         return {"me": "a", "foe": "b"}.get(v, v)
@@ -612,9 +632,7 @@ def spectate(row):
                 one[k] = seat(one[k])
         if isinstance(one.get("text"), str):
             one["text"] = _neutral(e, one.get("who"), names)
-        if e.get("t") == "switch" and isinstance(e.get("mon"), dict):
-            one["mon"] = dict((k, e["mon"].get(k)) for k in SPECTATE_MON)
-        events.append(one)
+        events.append(spectate_event(e, one))
     done = row["state"] == "done"
     return {"id": row["id"], "rev": row["rev"], "turn": lb.turn, "step": lb.step,
             "a": side("a"), "b": side("b"), "events": events, "over": bool(lb.over or done),
