@@ -523,6 +523,13 @@ def public(row, uid, now=None):
             datetime.datetime.fromisoformat(_add(row["created_at"],
                                                  config.LIVE_INVITE_SEC))
             - _now(now)).total_seconds()))
+        # 이 판에서 내가 쓰는 팀의 이름 (게시판 #1136 - 실시간 배틀이 바탕화면 파티가 아니라 랭크 팀으로 싸운다는 걸
+        # 몰라서, 설정한 파티가 안 나온다고 신고했다. 친구 탭의 '배틀' 은 바탕화면 파티라 더 헷갈린다).
+        # 초대 · 수락 창이 적는다. 초대 중일 때만 싣는다 - 싸우는 동안 묻는 길에는 쓸 데가 없다.
+        try:
+            out["myTeam"] = team_label(uid, kind_of(row))
+        except Exception:                                   # noqa: BLE001
+            pass
     if row["data"]:
         lb = _load(row)
         # **step 은 turn 과 다르다.** 교체는 턴을 안 올리므로, 화면이 turn 만

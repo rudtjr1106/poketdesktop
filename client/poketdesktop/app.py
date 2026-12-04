@@ -10,7 +10,7 @@ from common import deco as DECO                # noqa: E402
 from common import patchnotes                  # noqa: E402
 from common import pokelogic as P              # noqa: E402
 from common import tint as T                   # noqa: E402
-from common.korean import natural              # noqa: E402
+from common.korean import natural, with_josa  # noqa: E402
 from common.version import VERSION             # noqa: E402
 
 from . import api as apimod                    # noqa: E402
@@ -85,6 +85,19 @@ HOT_MS = 70                   # 긴급 숨기기 단축키가 눌렸는지 묻�
 # 포켓몬과 집중하기: 집중하는 동안 대전을 걸거나 보지 않는다 (투기장이 바탕화면을 쥔다)
 FOCUS_MATCH_MSG = "포켓몬과 집중하는 중에는 대전을 볼 수 없어요. 집중을 끝낸 뒤에 봐 주세요."
 FOCUS_PVP_MSG = "포켓몬과 집중하는 중에는 대전을 걸 수 없어요. 집중을 끝낸 뒤에 해 주세요."
+
+
+def live_team_line(match, league=False):
+    """실시간 배틀 초대를 받았을 때 적는 '내 팀' 한 줄 (게시판 #1136 - 바탕화면 파티가 아니라 랭크 팀으로 싸운다는
+    걸 몰라서 설정한 파티가 안 나온다고 신고했다). 서버가 myTeam 을 주면 그 이름, 옛 서버면 규칙을 적는다."""
+    team = (match or {}).get("myTeam")
+    if not team:
+        return "" if league else "\n내 팀: 랭크 팀 (등록하지 않았으면 바탕화면 파티)"
+    if team == "바탕화면 파티":
+        return "\n내 팀: 바탕화면 파티 (랭크 탭에서 랭크 팀을 등록하면 그 팀으로 싸웁니다)"
+    if team == "랭크 팀" and not league:
+        return "\n내 팀: 랭크 팀 (랭크 탭의 '랭크 팀' 에서 바꿀 수 있습니다)"
+    return "\n내 팀: %s" % team
 
 
 def _focus_on(app):
@@ -1637,8 +1650,9 @@ class App(object):
                     except Exception:                       # noqa: BLE001
                         pass
                 return None
-            self.notify("%s 님에게 실시간 배틀을 신청했습니다. 수락하면 바로 시작합니다."
-                        % (name or "상대"))
+            team = (r or {}).get("myTeam") if isinstance(r, dict) else None
+            self.notify("%s 님에게 실시간 배틀을 신청했습니다. 수락하면 바로 시작합니다.%s"
+                        % (name or "상대", " (내 %s 싸웁니다)" % with_josa(team, "으로") if team else ""))
             # 폴링을 기다리지 않고 그 자리에서 친구 탭에 표시한다.
             if isinstance(r, dict) and r.get("state") == "invited":
                 self.live_pending = r
@@ -1742,8 +1756,9 @@ class App(object):
             ok = confirm(self.root, "챔피언리그 · 독도" if league else "실시간 배틀",
                          "%s 님이 %s 신청했습니다.\n"
                          "수락하면 바로 시작합니다. 양쪽 포켓몬은 모두 Lv.%d 로 "
-                         "맞춰집니다.%s" % (match.get("foeName") or "친구", what, match.get("level") or 50,
-                                          "\n더블배틀은 두 마리씩 내보냅니다 (팀의 앞 두 마리가 먼저)." if double else ""),
+                         "맞춰집니다.%s%s" % (match.get("foeName") or "친구", what, match.get("level") or 50,
+                                            "\n더블배틀은 두 마리씩 내보냅니다 (팀의 앞 두 마리가 먼저)." if double else "",
+                                            live_team_line(match, league)),
                          danger=False, ok_text="수락")
         except Exception:                                   # noqa: BLE001
             ok = False

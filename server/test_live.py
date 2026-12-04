@@ -111,6 +111,11 @@ def main():
     chk("남은 시간을 준다", 0 < v.get("inviteLeft", 0) <= config.LIVE_INVITE_SEC,
         v.get("inviteLeft"))
     chk("아직 판은 없다", "battle" not in v)
+    # 게시판 #1136 - 실시간 배틀은 랭크 팀(없으면 바탕화면 파티)으로 싸운다. 초대 · 수락 창이 적을 이름을 준다
+    want = "랭크 팀" if pvp.team_ids(b) else "바탕화면 파티"
+    chk("받는 쪽이 이 판에서 쓸 팀 이름을 준다", v.get("myTeam") == want, (v.get("myTeam"), want))
+    chk("  건 쪽도", live.public(row, a).get("myTeam") == ("랭크 팀" if pvp.team_ids(a) else "바탕화면 파티"),
+        live.public(row, a).get("myTeam"))
     chk("걸어 둔 채로 또 못 건다", live.can_invite(a, b) is not None)
     card = live.me_card(b)
     chk("/api/me 가 받은 초대를 알린다", card and card.get("invited") is True, card)
