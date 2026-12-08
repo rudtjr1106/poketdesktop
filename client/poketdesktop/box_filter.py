@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""포켓몬 관리 창의 거르기 — 타입과 이름.
+"""포켓몬 관리 창의 거르기 — 타입과 이름 (그리고 ★ 즐겨찾기만, 게시판 #1147).
 
 창(ui_box)에서 떼어 둔 순수 계산이다. 화면 없이 검사할 수 있고, 창은
 '무엇을 보여줄지' 만 여기서 받아 그린다.
@@ -29,8 +29,10 @@ def _species(mon, dex):
     return sp or {}
 
 
-def matches(mon, dex, type_id=None, query=""):
-    """이 포켓몬이 거름망을 통과하는가."""
+def matches(mon, dex, type_id=None, query="", fav=False):
+    """이 포켓몬이 거름망을 통과하는가. fav 면 ★ 즐겨찾기가 붙은 것만 (게시판 #1147 '★만')."""
+    if fav and not mon.get("favorite"):
+        return False
     sp = _species(mon, dex)
     if type_id:
         if type_id not in (sp.get("types") or []):
@@ -48,9 +50,9 @@ def matches(mon, dex, type_id=None, query=""):
     return any(q in _norm(h) for h in hay if h)
 
 
-def apply(mons, dex, type_id=None, query=""):
+def apply(mons, dex, type_id=None, query="", fav=False):
     """거른 목록. 순서는 그대로 둔다 (파티 -> 박스 순이 유지되어야 한다)."""
-    return [m for m in mons if matches(m, dex, type_id, query)]
+    return [m for m in mons if matches(m, dex, type_id, query, fav)]
 
 
 def split(mons):
@@ -60,7 +62,7 @@ def split(mons):
     return party, box
 
 
-def apply_box(mons, dex, type_id=None, query=""):
+def apply_box(mons, dex, type_id=None, query="", fav=False):
     """거름망은 **PC 박스에만** 건다. (파티 전부, 걸러진 박스).
 
     데리고 다니는 여섯은 늘 보여야 한다. 지금 뭐가 나와 있는지 보는
@@ -68,7 +70,7 @@ def apply_box(mons, dex, type_id=None, query=""):
     몇십 마리로 늘었을 때 찾으려고 있는 것이다.
     """
     party, box = split(mons)
-    return party, apply(box, dex, type_id, query)
+    return party, apply(box, dex, type_id, query, fav)
 
 
 def iv_of(mon):

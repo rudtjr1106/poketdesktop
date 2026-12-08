@@ -33,6 +33,7 @@ from common import movetext as MT
 
 from ... import box_filter, fish_text, item_icons
 from ... import ui_bond as BD
+from ... import ui_box as BX
 from ... import ui_common as U
 from ..dp import box as DPX
 from ..dp import font, tone
@@ -88,7 +89,8 @@ class BoxWindow(DPX.BoxWindow):
         for b in (self.btn_party, self.btn_nick, self.btn_move, self.btn_tint, self.btn_release,
                   self.btn_multi_move, self.btn_multi_release, self.btn_multi_all, self.btn_multi_clear,
                   self.btn_multi_done, self.btn_prev, self.btn_next, self.btn_rename, self.btn_party_name,
-                  self.btn_reload, self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order):
+                  self.btn_reload, self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order,
+                  self.btn_fav):
             P.to_capsule(b)
         P.to_capsule(self.btn_bond, "purple")
 
@@ -164,16 +166,31 @@ class BoxWindow(DPX.BoxWindow):
         # 1) 고르기 줄: 타입 · 찾기 · 줄 세우기
         th = s(32)
         tlabel = self.btn_type.text + " ▾"
-        tw = K.tkfont_of(cv, font(10)).measure(tlabel) + s(30)
+        f10 = K.tkfont_of(cv, font(10))
+        # 좁은 창에서 찾기 캡슐이 모자라면 차례로 줄인다 (글씨 크기는 그대로): 줄 세우기 · 타입 안쪽 여백 →
+        # '★만'(#1147)을 '★' 로 → 여백을 더. 찾기 캡슐이 줄 세우기와 겹치지 않게
+        for spad, tpad, qt in ((s(18), s(30), BX.FAV_ONLY), (s(10), s(22), BX.FAV_ONLY),
+                               (s(10), s(22), BX.FAV_MARK), (s(6), s(18), BX.FAV_MARK)):
+            sw = P.seg_width(cv, SORTS, font(10), pad=spad)
+            tw = f10.measure(tlabel) + tpad
+            qw = f10.measure(qt) + tpad
+            if x2 - sw - s(10) - (x0 + tw + s(8) + qw + s(10)) >= s(110):
+                break
         P.capsule(cv, x0, y, x0 + tw, y + th, "cyan" if self.f_type else "white", tlabel, font(10), rim_w=2,
                   tags=T + ("tsel",))
         self._boxes["type"] = (x0, y, x0 + tw, y + th)
         cv.tag_bind("tsel", "<Button-1>", lambda _e: self._open_type_menu())
         self._hand("tsel")
-        sw = P.seg_width(cv, SORTS, font(10), pad=s(18))
         P.seg(cv, x2 - sw, y, sw, th, SORTS, self.sort, "bsort", self.set_sort, spec=font(10))
         self._hand("bsort")
-        fx = x0 + tw + s(10)
+        # ★만 (게시판 #1147) - 타입 캡슐 바로 옆. 켜지면 타입처럼 하늘색
+        qx = x0 + tw + s(8)
+        P.capsule(cv, qx, y, qx + qw, y + th, "cyan" if self.f_fav else "white", qt, font(10), rim_w=2,
+                  tags=T + ("favonly",))
+        self._boxes["favonly"] = (qx, y, qx + qw, y + th)
+        cv.tag_bind("favonly", "<Button-1>", lambda _e: self.toggle_fav_only())
+        self._hand("favonly")
+        fx = qx + qw + s(10)
         P.entry_capsule(self, cv, "find", self.find_box, fx, y, max(s(110), x2 - sw - s(10) - fx), th,
                         label="찾기", tags=T)
         # 2) 데리고 다니는 판 + 박스 판
@@ -314,6 +331,7 @@ class BoxWindow(DPX.BoxWindow):
             cv.create_text(sx1 + s(48), mid + s(9), anchor="w", font=font(9), fill=INK2, tags=tg,
                            text=("%d%%" % box_filter.egg_progress(m.get("egg") or {})[0]) if m.get("isEgg")
                            else "Lv.%d" % m.get("level", 0))
+            DPX.mark_fav(cv, m, sx2 - s(8), sy1 + s(3), font(8), anchor="ne", tags=tg)      # ★ 즐겨찾기 (#1147)
             self._pslots[pid] = (sx1, sy1, sx2, sy2)
         self._hand("pslot")
 
@@ -391,6 +409,8 @@ class BoxWindow(DPX.BoxWindow):
                 ah = f.metrics("linespace") + s(2)
                 P.rpoly(cv, mx - aw / 2, y2 - ah - 3, mx + aw / 2, y2 - 3, ah // 2, fill=BLUE)
                 cv.create_text(mx, y2 - 3 - ah / 2, text="탐험 중", fill=WHITE, font=font(8))
+            # ★ 즐겨찾기 (#1147) - 왼쪽 아래. 탐험 중 알약이 있으면 그 위로
+            DPX.mark_fav(cv, m, x1 + 6, (y2 - ah - 5) if m.get("away") else y2 - 3, font(9))
             if chk:
                 bx, by = x2 - d - 3, y1 + d + 3
                 cv.create_oval(bx - d, by - d, bx + d, by + d, fill=GREEN, outline=GREEN_LINE, width=1)
@@ -441,7 +461,7 @@ class BoxWindow(DPX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -457,6 +477,7 @@ class BoxWindow(DPX.BoxWindow):
         tw = tx2 - tx1
         ty = y + s(12)
         cv.create_text(tx1, ty, text=d["num"], fill="#e8e2ff", font=font(9), anchor="w", tags=D)
+        DPX.lay_fav(self, d, tx2, y + s(2), s(22), s(16))           # ★ 즐겨찾기 (#1147) - 번호 줄 오른쪽 끝
         lvw = K.tkfont_of(cv, font(12)).measure(d["lv"]) + s(22)
         lvh = K.tkfont_of(cv, font(12)).metrics("linespace") + s(6)
         ty += s(12)
@@ -546,7 +567,7 @@ class BoxWindow(DPX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             if b.box:
                 b.draw()
 

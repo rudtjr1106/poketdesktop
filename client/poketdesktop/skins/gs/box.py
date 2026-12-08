@@ -243,6 +243,7 @@ class BoxWindow(DPB.BoxWindow):
         _gs(self.btn_unhold, "chip")
         _gs(self.btn_remember, "chip", primary=True)
         _gs(self.btn_order, "chip")
+        _gs(self.btn_fav, "chip")                   # ★ 즐겨찾기 (게시판 #1147)
         _gs(self.btn_bond, "chip", primary=True)
 
     # ---------------- 판 전체 ----------------
@@ -307,10 +308,23 @@ class BoxWindow(DPB.BoxWindow):
         self._hand("tsel")
         right = chips(cv, lx2, y, th, SORTS, self.sort, "bsort", self.set_sort, spec=font(10), align="right",
                       hand=self._hand)
-        fx = lx1 + tw + s(14)
+        # ★만 (게시판 #1147) - 타입 칩 바로 옆의 네모 칩. 켜지면 분홍 바탕 · 분홍 글. 좁은 창이면 '★' 하나
+        on = bool(self.f_fav)
+        qx = lx1 + tw + s(8)
+        room = right[0][1][0] - s(14) - qx - s(14) - K.tkfont_of(cv, font(10)).measure("찾기") - s(8)
+        qt, qw = DPB.fav_only_text(cv, font(10), s(20), room, s(70))
+        tg = T + ("favonly",)
+        cv.create_rectangle(qx + 1, y + 1, qx + qw - 1, y + th - 1, fill=DPB.FAV_BG if on else PAPER,
+                            outline=DPB.FAV_FG if on else INK, width=2, tags=tg)
+        cv.create_text(qx + qw // 2, y + th // 2, text=qt, fill=DPB.FAV_FG if on else INK, font=font(10),
+                       anchor="center", tags=tg)
+        self._boxes["favonly"] = (qx, y, qx + qw, y + th)
+        cv.tag_bind("favonly", "<Button-1>", lambda _e: self.toggle_fav_only())
+        self._hand("favonly")
+        fx = qx + qw + s(14)
         cv.create_text(fx, y + th // 2, text="찾기", fill=INK, font=font(10), anchor="w", tags=T)
         fx += K.tkfont_of(cv, font(10)).measure("찾기") + s(8)
-        self._place("find", self.find_box, fx, y, max(s(90), right[0][1][0] - fx - s(14)), th)
+        self._place("find", self.find_box, fx, y, max(s(40), right[0][1][0] - fx - s(14)), th)
         # 3) 아래 상자 높이를 먼저 (단추 줄 + 글 두 줄)
         f11 = K.tkfont_of(cv, font(11))
         msg_h = 2 * f11.metrics("linespace") + s(4)          # 알림 글 두 줄
@@ -493,6 +507,7 @@ class BoxWindow(DPB.BoxWindow):
                            else "Lv.%d" % m.get("level", 0))
             if chk:
                 cv.create_text(sx2 - s(4), sy2 - s(2), text="✓", fill=CHECK, font=font(12), anchor="se", tags=tg)
+            DPB.mark_fav(cv, m, sx2 - s(5), sy1 + s(3), font(8), anchor="ne", tags=tg)     # ★ 즐겨찾기 (#1147)
             self._pslots[pid] = (sx1, sy1, sx2, sy2)
         self._hand("pslot")
 
@@ -569,6 +584,9 @@ class BoxWindow(DPB.BoxWindow):
                 if bb:
                     cv.create_rectangle(x1 + 2, bb[1] - 1, x2 - 2, bb[3], fill=fill, outline="")
                     cv.tag_raise(a_id)
+            # ★ 즐겨찾기 (#1147) - 왼쪽 아래. 탐험 중 띠가 있으면 그 위로
+            bb = cv.bbox(a_id) if m.get("away") else None
+            DPB.mark_fav(cv, m, x1 + 4, (bb[1] - 2) if bb else y2 - 2, font(9))
             self._cells[pid] = (x1, y1, x2, y2)
         # 마우스가 올라간 포켓몬의 이름 (진한 테의 네모 칩)
         m = self._by_id.get(self._hover) if self._hover else None
@@ -596,7 +614,7 @@ class BoxWindow(DPB.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -617,6 +635,7 @@ class BoxWindow(DPB.BoxWindow):
         cv.create_rectangle(x1 + s(8), y + s(8), x1 + s(8) + nw, y + s(8) + s(20), fill=INK, outline="", tags=D)
         cv.create_text(x1 + s(8) + nw // 2, y + s(18), text=d["num"], fill=PAPER, font=font(9), anchor="center",
                        tags=D)
+        DPB.lay_fav(self, d, x2 - s(8), y + s(6), s(24), s(16))     # ★ 즐겨찾기 (#1147) - 번호 칩 맞은편
         a = cv.create_image(w // 2, y + sh // 2 + s(2), image=self.d_art.image or "", tags=D)
         b = cv.create_text(w // 2, y + sh // 2, text="" if self.d_art.image else self.d_art.text,
                            fill=tone(self.d_art.fg), font=font(11), tags=D)
@@ -663,7 +682,7 @@ class BoxWindow(DPB.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             if b.box:
                 b.draw()
 

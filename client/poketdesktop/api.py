@@ -22,6 +22,8 @@ LEARN_TIMEOUT = 60
 RAID_TIMEOUT = 20
 # 2:2 랭크가 닫혀 있을 때 (시즌 7 전 · 그 길을 모르는 옛 서버). 서버가 같은 말을 준다 - Api._pvp2
 PVP2_CLOSED = "2:2 랭크는 시즌 7 부터 열립니다."
+# ★ 즐겨찾기 (게시판 #1147)를 모르는 옛 서버 - 앱을 먼저 내고 서버를 나중에 올리는 사이 (Api.favorite)
+FAV_OLD_SERVER = "★ 즐겨찾기는 서버 업데이트 뒤에 쓸 수 있습니다."
 
 
 class ApiError(Exception):
@@ -444,6 +446,19 @@ class Api(object):
     def release(self, pid):
         return self._call("DELETE", "/api/pokemon/%d" % pid)
 
+    def favorite(self, pid, on):
+        """★ 즐겨찾기를 붙이거나 뗀다 (게시판 #1147). {"ok", "favorite": 지금 값, "pokemon"}.
+        ★ 가 붙은 포켓몬은 서버가 놓아주기를 막는다.
+
+        **옛 서버에는 이 길이 없다** (앱을 먼저 내고 서버를 나중에 올린다 - 404·405). 그때는 FAV_OLD_SERVER 를
+        말로 하는 ApiError 를 올린다. 새 서버의 404 는 "그런 포켓몬이 없습니다" 라 그건 그대로 올린다."""
+        try:
+            return self._call("POST", "/api/pokemon/%d/favorite" % int(pid), {"on": bool(on)})
+        except ApiError as e:
+            if e.status == 405 or (e.status == 404 and "없습니다" not in (e.message or "")):
+                raise ApiError(FAV_OLD_SERVER, e.status)
+            raise
+
     # 서버가 한 번에 받는 수 (ReleaseManyIn 의 max_length). 그 넘게 고르면 나눠 보낸다.
     RELEASE_CHUNK = 200
 
@@ -476,20 +491,25 @@ class Api(object):
             done += r.get("released") or []
             failed += r.get("failed") or []
             bag += r.get("heldToBag") or []
-        return {"ok": True, "released": done, "failed": failed, "heldToBag": bag,
-                "message": self._release_msg(len(done), len(failed), len(bag))}
+        # ★ 로 뺀 것 (게시판 #1147) - failed 에 같이 오지만 글에는 따로 적는다 (서버 main._release_msg 와 같게)
+        fav = sum(1 for x in failed if x.get("favorite"))
+        return {"ok": True, "released": done, "failed": failed, "heldToBag": bag, "skippedFavorite": fav,
+                "message": self._release_msg(len(done), len(failed) - fav, len(bag), n_fav=fav)}
 
     @staticmethod
-    def _release_msg(n_done, n_failed, n_bag, bag_note=""):
-        """여러 마리 놓아주기 알림 글. 서버(main.release_many)와 같은 말 - 나눠 보내거나 옛 서버여도 같게."""
+    def _release_msg(n_done, n_failed, n_bag, bag_note="", n_fav=0):
+        """여러 마리 놓아주기 알림 글. 서버(main._release_msg)와 같은 말 - 나눠 보내거나 옛 서버여도 같게.
+        n_fav = ★ 즐겨찾기라 뺀 수 (게시판 #1147). n_failed 에는 넣지 않는다 - 막힌 것이 아니라 일부러 뺀 것이다."""
         msg = "%d마리를 보내주었습니다." % n_done if n_done else "한 마리도 놓아주지 못했습니다."
         if bag_note:
             msg += " " + bag_note
         elif n_bag:
             msg += " 지니고 있던 도구 %d개는 가방에 넣었습니다." % n_bag
+        if n_fav:
+            msg += " ★ %d마리는 놓아주지 않았습니다." % n_fav
         if n_failed:
             # 다 막혔으면 '한 마리도 …' 뒤에 몇 마리가 막혔는지만 (못 보낸 수 = 고른 수)
-            msg += (" %d마리는 못 보냈습니다." if n_done else " (%d마리 모두 막혔습니다)") % n_failed
+            msg += (" %d마리는 못 보냈습니다." if (n_done or n_fav) else " (%d마리 모두 막혔습니다)") % n_failed
         return msg
 
     def _release_one_by_one(self, ids):
