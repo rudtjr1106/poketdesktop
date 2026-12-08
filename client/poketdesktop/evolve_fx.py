@@ -56,6 +56,7 @@ from PIL import Image
 from common import tint as T
 from common.korean import josa
 
+from . import pet_size
 from . import platform_os as PLAT
 from . import sprite_cache, sprites, walk_cache
 from . import ui_common as U
@@ -270,15 +271,13 @@ class Evolution(object):
                 sheet, meta = walk_cache.ensure(api, num, shiny=shiny)
                 if sheet and meta:
                     try:
-                        anim = sprites.load_walk(
-                            sheet, meta, s["targetHeight"], s["minScale"],
-                            max(2.5, s["maxScale"]), deco=deco)
+                        # 진화한 모습의 키로 (바탕화면과 같은 크기 규칙, 2.6.4 #1144)
+                        anim = pet_size.walk(s, sheet, meta, {"num": num}, deco=deco)
                         walk = (sheet, meta)
                     except Exception:                       # noqa: BLE001
                         anim = None
                 if anim is None and path:
-                    anim = sprites.load_battle_walker(
-                        path, s["targetHeight"], s["minScale"], s["maxScale"])
+                    anim = pet_size.battle_walker(s, path, {"num": num})
                 if anim is not None:
                     # 진화 전이 걷는 도트(4방향)였는데 진화 후가 배틀
                     # 도트(좌우 2방향)일 수 있다. 그 반대도 된다.

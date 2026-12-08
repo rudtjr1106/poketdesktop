@@ -18,6 +18,7 @@ from common.korean import natural
 
 from . import ball_menu, config, effects, item_icons, sprite_cache, sprites
 from . import hide as HIDE
+from . import pet_size
 from . import platform_os as PLAT
 from . import shiny_fx, walk_cache
 from . import ui_common as U
@@ -930,9 +931,7 @@ class WildController(object):
                        or ov.walks.get(mon.get("num")) or (None, None))
         if sheet and meta:
             try:
-                anim = sprites.load_walk(sheet, meta, s["targetHeight"],
-                                         s["minScale"],
-                                         max(2.5, s["maxScale"]))
+                anim = pet_size.walk(s, sheet, meta, mon)        # 내 포켓몬과 같은 크기 규칙 (2.6.4, #1144)
             except Exception:                              # noqa: BLE001
                 anim = None
         if anim is None:
@@ -945,8 +944,7 @@ class WildController(object):
             if not path:
                 return
             try:
-                anim = sprites.load_battle_walker(path, s["targetHeight"],
-                                                  s["minScale"], s["maxScale"])
+                anim = pet_size.battle_walker(s, path, mon)
             except Exception:                              # noqa: BLE001
                 return
         if self.grass:

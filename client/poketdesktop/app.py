@@ -17,6 +17,7 @@ from . import api as apimod                    # noqa: E402
 from . import autostart                     # noqa: E402
 from . import config, single, sprite_cache, ui_loading, updater, walk_cache  # noqa: E402
 from . import watchdog                         # noqa: E402
+from . import pet_size                         # noqa: E402
 from . import skins                            # noqa: E402
 from . import platform_os as PLAT              # noqa: E402
 from . import ui_common as U                   # noqa: E402
@@ -487,6 +488,7 @@ class App(object):
                                    % getattr(err, "message", err))
             data, how = r
             self.dex = P.Pokedex(data)
+            pet_size.set_dex(self.dex)          # 바탕화면 포켓몬 크기가 도감의 키를 본다 (2.6.4, #1144)
             config.log("도감 %s (%d종)" % (how, len(self.dex.species)))
             self.start_ui()
         run_async(self.root, lambda: apimod.load_pokedex(self.api), done)

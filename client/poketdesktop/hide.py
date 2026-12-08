@@ -20,7 +20,7 @@ import random
 import time
 import tkinter as tk
 
-from . import config, sprites
+from . import config, pet_size, sprites
 from . import hide_spots as SP
 from . import platform_os as PLAT
 from . import ui_common as U
@@ -150,7 +150,7 @@ def load_look(ov, num, walk=None, path=None):
     sheet, meta = walk or (None, None)
     if sheet and meta:
         try:
-            anim = sprites.load_walk(sheet, meta, s["targetHeight"], s["minScale"], max(2.5, s["maxScale"]))
+            anim = pet_size.walk(s, sheet, meta, {"num": num})       # 바탕화면과 같은 크기 (2.6.4, #1144)
             fr = anim.frames.get(sprites.DOWN) or next(iter(anim.frames.values()), None)
             if fr:
                 got = body_image(fr[0], anim.key)
@@ -160,7 +160,7 @@ def load_look(ov, num, walk=None, path=None):
             config.log("숨은 포켓몬 걷는 도트를 못 읽었습니다 (%s): %s" % (num, e))
     if path:
         try:
-            anim = sprites.load_battle_walker(path, s["targetHeight"], s["minScale"], s["maxScale"])
+            anim = pet_size.battle_walker(s, path, {"num": num})
             fr = anim.frames.get(sprites.RIGHT) or next(iter(anim.frames.values()), None)
             if fr:
                 return body_image(fr[0], anim.key)

@@ -17,6 +17,7 @@ from common import deco as DECO
 from common import tint as T
 
 from . import config
+from . import pet_size
 from . import platform_os as PLAT
 from . import sprites
 from . import walk_cache
@@ -142,9 +143,8 @@ def walk_entry(walks, mon, num=None):
 def build_walk(settings, sheet, meta, mon):
     """바탕화면의 걷는 도트. **작업 스레드에서 미리 불러 둘 수 있다** (장식 얹기는 0.05~0.1초 -
     app 이 동기화 때 같은 인자로 먼저 만들어 두면 Overlay.anim_of 는 sprites 캐시에서 바로 꺼낸다)."""
-    s = settings
-    return sprites.load_walk(sheet, meta, s["targetHeight"], s["minScale"], max(2.5, s["maxScale"]),
-                             deco=DECO.parts(mon.get("deco"))[0])
+    # 크기는 도감의 키를 반영한다 - 몸 한 장의 높이 x 키 배율 (2.6.4, 게시판 #1144, pet_size)
+    return pet_size.walk(settings, sheet, meta, mon, deco=DECO.parts(mon.get("deco"))[0])
 
 
 class Pet(object):
@@ -1314,8 +1314,7 @@ class Overlay(object):
             if not path:
                 return None
             try:
-                anim = sprites.load_battle_walker(path, s["targetHeight"],
-                                                  s["minScale"], s["maxScale"])
+                anim = pet_size.battle_walker(s, path, dict(mon or {}, lookNum=num))
             except Exception:                              # noqa: BLE001
                 return None
         return anim

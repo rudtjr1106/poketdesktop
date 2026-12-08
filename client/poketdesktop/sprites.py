@@ -202,7 +202,7 @@ def load_animation(path, target_height=48, min_scale=0.25, max_scale=2.5,
     return anim
 
 
-def load_battle_walker(path, target_height=48, min_scale=0.25, max_scale=2.5):
+def load_battle_walker(path, target_height=48, min_scale=0.25, max_scale=2.5, body=False):
     """걷는 도트가 없는 종이 **바탕화면을 걸을 때** 쓰는 배틀 도트.
 
     **쇼다운 배틀 도트는 왼쪽을 본다.** load_animation 은 원본을 RIGHT,
@@ -212,8 +212,9 @@ def load_battle_walker(path, target_height=48, min_scale=0.25, max_scale=2.5):
     없는 57종 전부). 여기서 좌우를 바꿔 RIGHT 가 오른쪽을 보게 한다.
 
     load_animation 이 캐시한 것은 건드리지 않는다 - 관장 창·목록이 같이 쓴다.
+    body=True 면 몸 한 장의 높이에 맞춘다 (load_animation 의 body, 2.6.4 pet_size).
     """
-    a = load_animation(path, target_height, min_scale, max_scale)
+    a = load_animation(path, target_height, min_scale, max_scale, body=body)
     return Animation(a.frames[LEFT], a.frames[RIGHT], a.durations, a.w, a.h, a.scale, a.key)
 
 
@@ -313,7 +314,7 @@ class WalkAnimation(object):
 
 
 def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
-              max_scale=3.0, key=None, scale=None, name=None, deco=()):
+              max_scale=3.0, key=None, scale=None, name=None, deco=(), body=False):
     """스프라이트시트를 잘라 방향별 애니메이션으로 만든다.
 
     meta 는 서버가 준 {frameW, frameH, durations, rows, rowmap} 이다.
@@ -324,6 +325,10 @@ def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
     동작에 물려주기 위한 것이다 - 동작마다 목표 높이에 맞추면 공격할
     때만 몸이 작아진다.
 
+    body=True 면 target_height 를 **몸 한 장의 높이**(body_height)에 맞춘다 (2.6.4, 게시판 #1144 - pet_size).
+    아니면 예전처럼 장을 다 겹친 높이에 맞춘다 - 날갯짓 · 몸을 젖히는 종은 그만큼 몸이 작게 나왔다.
+    scale 을 주면 body 는 안 본다 (배율이 이미 정해졌다).
+
     deco 는 꾸미기 장식 열쇠들 (버전 2, deco_place). 키운 뒤에 화면 픽셀 단위로 얹는다 - 배율은 장식 없는
     몸으로 정하고(장식 때문에 몸이 작아지지 않게), 장식이 잘리지 않게 칸을 늘려 기준점(ax, ay)을 옮긴다.
     """
@@ -331,7 +336,7 @@ def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
     deco = tuple(deco or ())
     # 장식은 머리 자리(pts)에 따라 놓이는 곳이 다르다 - 자리를 나중에 받으면 다시 만든다 (walk_cache.needs_points)
     ck = ("anim", sheet_path, name, key, target_height, min_scale, max_scale,
-          scale, deco, bool(meta.get("pts")) if deco else None)
+          scale, deco, bool(meta.get("pts")) if deco else None, bool(body) and scale is None)
     if ck in _cache:
         return _cache[ck]
 
@@ -397,7 +402,8 @@ def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
     l, t, r, b = union_bbox(every)
     bw, bh = max(1, r - l), max(1, b - t)
     if scale is None:
-        scale = float(target_height) / bh if bh else 1.0
+        sh = (body_height([c.getchannel("A") for c in every]) or bh) if body else bh
+        scale = float(target_height) / sh if sh else 1.0
         scale = max(min_scale, min(max_scale, scale))
     ow = max(8, int(round(bw * scale)))
     oh = max(8, int(round(bh * scale)))
