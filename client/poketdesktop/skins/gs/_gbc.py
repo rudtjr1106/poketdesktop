@@ -42,7 +42,7 @@ from ... import box_filter
 from ... import ui_common as U
 from ..dp import font, tone
 from ..dp import kit as K
-from ..dp.scene import POCKET_NAME, POCKETS, T
+from ..dp.scene import PANES, POCKET_NAME, POCKETS, T
 from . import AMBER, BROWN, CIRCLE, DIM, DOT, G_BG, HOV, INK, INK2, PAPER, RED, SEL, SEP
 
 BADGE = "#e02820"            # 새 소식 점
@@ -369,7 +369,7 @@ class GSBag(object):
         rows = []
         for key, _l in POCKETS:
             name = POCKET_NAME.get(key, key).replace("\n", " ")
-            if key not in ("all", "tms") and now != "tms":
+            if key != "all" and key not in PANES and now not in PANES:      # 다른 칸에서는 개수를 모른다
                 name = "%s · %d" % (name, self._pocket_count(key))
             if key == "tms" and getattr(self, "_tm_badge", False):
                 name += " · 새것"

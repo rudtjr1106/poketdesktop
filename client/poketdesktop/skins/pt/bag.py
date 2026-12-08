@@ -29,7 +29,7 @@ from ... import ui_common as U
 from ..dp import bag as DPB
 from ..dp import font, tone
 from ..dp import kit as K
-from ..dp.scene import POCKETS, T, mid_column
+from ..dp.scene import PANES, POCKETS, T, mid_column
 from . import CYAN_SOFT, DIM, FAINT, INK, ON_STEEL_DIM, PANEL, PURPLE, PURPLE_SH, PURPLE_TOP, STEEL, WHITE
 from . import _pt as P
 
@@ -139,7 +139,7 @@ class PtBag(object):
         y = y1
         for key, label in POCKETS:
             on = key == now
-            empty = key not in ("all", "tms") and self._pocket_count(key) == 0
+            empty = key != "all" and key not in PANES and self._pocket_count(key) == 0
             tg = T + ("ppk", "ppk_" + key)
             text = label if two else label.replace("\n", " ")
             if not two and f10.measure(text) > x2 - x1 - s(10):

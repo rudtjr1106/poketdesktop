@@ -444,6 +444,11 @@ jobs:
       - name: 병뚜껑 · 이로치사탕 대상 고르기 · 확인 창 (진짜 Tk, 테마 일곱)
         if: matrix.shard == 1
         run: python client/test_bag_bottlecap.py
+      # 게시판 #1147: 가방 [지닌 포켓몬] 칸 - 지닌 것만 도구 이름 차례로 · 찾기 · [벗기기] 뒤 관리 창 · 바탕화면 맞추기 ·
+      # 옛 서버(405) 안내 · DP 계열 주머니로 오가기 (기본 + DP 계열 테마 여섯)
+      - name: 가방 지닌 포켓몬 칸 (진짜 Tk, 테마 일곱)
+        if: matrix.shard == 2
+        run: python client/test_bag_held.py
       # 2.1.1: 타입 스프레이(타입 고르기) · 닉네임 변경권(이름 묻기 · 세션 이름) · 2.5.3 버닝 부스터
       - name: 타입 스프레이·닉네임 변경권 가방 화면 (진짜 Tk)
         if: matrix.shard == 2
@@ -906,6 +911,8 @@ jobs:
           python test_json_response.py
           # 상자 창이 바뀐 것만 다시 받는다 (2.5.0, POST /api/pokemon/pick): 물은 것 + 파티, 모습은 전체 목록과 같다
           python test_box_pick.py
+          # 가방 [지닌 포켓몬] 칸 (게시판 #1147, GET /api/pokemon/held): 지닌 것만 · 줄에 쓸 것만 · 남의 것은 안 온다
+          python test_held_list.py
           python test_boxes.py
           # 여러 마리 놓아주기: 한 마리씩 따로 보고 막힌 것(탐험·배틀 중·남의 것)은 까닭과 함께
           python test_release_many.py

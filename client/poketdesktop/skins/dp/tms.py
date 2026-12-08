@@ -167,6 +167,9 @@ class TmWindow(Scene, PocketDial, Plates, Band, TM.TmWindow):
         show = getattr(self._switch, "show", None)
         if show is None:
             return
+        if key == "holding":             # 지닌 포켓몬 칸 (게시판 #1147)
+            show(key)
+            return
         pane = show("items")
         pick = getattr(pane, "_pick_pocket", None)
         if pick is not None:

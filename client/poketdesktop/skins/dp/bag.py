@@ -28,7 +28,7 @@ from ... import ui_bag as B
 from ... import ui_common as U
 from . import CUR, DIM, HOVER, INK, LIST_FRAME, LIST_IN, SEP, font
 from . import kit as K
-from .scene import POCKET_NAME, T, Band, Plates, PocketDial, Scene, list_box, mid_column
+from .scene import PANES, POCKET_NAME, T, Band, Plates, PocketDial, Scene, list_box, mid_column
 
 # 화면 밖에서 쓰던 이름 (bag_tabs · 검사)
 from .scene import POCKETS  # noqa: F401
@@ -91,7 +91,7 @@ class BagWindow(Scene, PocketDial, Plates, Band, B.BagWindow):
 
     def _item_entries(self, owned):
         """고른 주머니의 도구만 (찾는 말이 있으면 모든 주머니에서)."""
-        if self.pocket not in ("all", "tms") and not self.item_q.get().strip():
+        if self.pocket != "all" and self.pocket not in PANES and not self.item_q.get().strip():
             owned = [i for i in owned if i.get("cat") == self.pocket]
         return B.BagWindow._item_entries(self, owned)
 
@@ -164,7 +164,7 @@ class BagWindow(Scene, PocketDial, Plates, Band, B.BagWindow):
         return POCKET_NAME.get(self.pocket, self.pocket).replace("\n", " ")
 
     def _pocket_count(self, key):
-        if key in ("all", "tms"):
+        if key == "all" or key in PANES:
             return 1
         return sum(1 for i in self.items if i.get("cat") == key and self.bag.get(i["id"], 0) > 0)
 
@@ -175,10 +175,10 @@ class BagWindow(Scene, PocketDial, Plates, Band, B.BagWindow):
         self._pick_pocket(key)
 
     def _pick_pocket(self, key):
-        if key == "tms":
+        if key in PANES:                 # 기술머신 · 지닌 포켓몬 (게시판 #1147) - 가방 탭의 그 칸으로
             show = getattr(self._switch, "show", None)
             if show is not None:
-                show("tms")
+                show(key)
             return
         if key == self.pocket:
             return

@@ -39,7 +39,7 @@ from ... import ui_common as U
 from ..dp import DIM, INK, INK2, font, tone
 from ..dp import bag as DPB
 from ..dp import kit as K
-from ..dp.scene import POCKET_NAME, POCKETS, T
+from ..dp.scene import PANES, POCKET_NAME, POCKETS, T
 from . import GREEN_OK, GRP, NAVY, PAPER, SELY
 from . import gba
 
@@ -62,8 +62,8 @@ class GBABag(object):
         return "소지금"
 
     def _pocket_count_text(self, key):
-        """주머니 줄 오른쪽 글 (든 종류 수). 전체 · 기술머신은 비운다."""
-        if key in ("all", "tms"):
+        """주머니 줄 오른쪽 글 (든 종류 수). 전체 · 기술머신 · 지닌 포켓몬은 비운다."""
+        if key == "all" or key in PANES:
             return ""
         return str(self._pocket_count(key))
 
@@ -155,7 +155,11 @@ class GBABag(object):
         inner = py2 - py1 - 2 * ins - s(20) - lh
         f11 = font(11)
         # 줄은 글씨 높이 + 조금까지 줄어든다 (s(22) 아래로 안 줄이면 가장 작은 창에서 맨 끝 '기술머신' 줄이 빠졌다)
-        rh = max(K.tkfont_of(cv, f11).metrics("linespace") + s(4), min(s(34), inner // n))
+        lsp = K.tkfont_of(cv, f11).metrics("linespace")
+        rh = max(lsp + s(4), min(s(34), inner // n))
+        if rh * n > inner:
+            # 그래도 다 안 들면 (주머니가 열셋 - '지닌 포켓몬', 게시판 #1147 - 가장 작은 창의 도구 칸) 글씨 높이까지
+            rh = max(lsp, inner // n)
         y = py1 + ins + s(4)
         now = self._pocket_now()
         for key, _l in POCKETS:
@@ -168,7 +172,7 @@ class GBABag(object):
             mid = y + rh // 2
             if on:
                 gba.cursor(cv, x1 + ins + s(6), mid, s(6), tags=tg)
-            empty = key not in ("all", "tms") and self._pocket_count(key) == 0
+            empty = key != "all" and key not in PANES and self._pocket_count(key) == 0
             name = POCKET_NAME.get(key, key).replace("\n", " ")
             nx = x1 + ins + s(24)
             cv.create_text(nx, mid, text=name, fill=DIM if empty else INK, font=f11, anchor="w", tags=tg)

@@ -1878,6 +1878,38 @@ def list_desktop(ctx=Depends(current)):
     return deps.json_response({"pokemon": [deps.decorate_row(r) for r in rows]})
 
 
+# 가방의 [지닌 포켓몬] 칸이 한 줄에 쓰는 것 (held_listing). 이름은 별명이 있으면 별명이다.
+HELD_FIELDS = ("id", "species", "level", "num", "formNum", "shiny", "tint", "held", "heldKr", "onDesktop")
+
+
+def held_listing(uid):
+    """도구를 지닌 포켓몬만 (GET /api/pokemon/held 의 내용). 검사는 이걸 바로 부른다.
+
+    상자 전체(GET /api/pokemon - 800마리면 1MB 넘게)를 받지 않고, 지닌 것만 줄 하나에 쓸 것만 싣는다 -
+    번호 · 이름 · 종 이름 · 레벨 · 그림(도감 번호 · 폼 그림 번호 · 이로치 · 색조) · 지닌 도구와 그 이름 · 따라다님.
+    모습은 상자 목록과 같은 decorate 에서 뽑는다 (행이 그대로면 지난번 것 - deps.decorate_row).
+    줄 세우기는 앱이 한다 (도구 이름 → 포켓몬). 여기서는 상자 목록과 같은 차례로 준다."""
+    rows = db.q("SELECT * FROM pokemon WHERE user_id=? AND held IS NOT NULL AND held<>''"
+                " ORDER BY on_desktop DESC, slot ASC, id ASC", (uid,))
+    out = []
+    for r in rows:
+        full = deps.decorate_row(r)
+        m = dict((k, full[k]) for k in HELD_FIELDS if full.get(k) is not None)
+        info = full.get("info") or {}
+        m["name"] = info.get("name") or r["nickname"] or dex().name(r["species"])
+        m["speciesKr"] = info.get("species") or dex().name(r["species"])
+        out.append(m)
+    return {"pokemon": out}
+
+
+@app.get("/api/pokemon/held")
+def list_held(ctx=Depends(current)):
+    """도구를 지닌 포켓몬 (게시판 #1147) - 가방의 [지닌 포켓몬] 칸이 읽는다. 벗기기는 DELETE /api/pokemon/{pid}/hold.
+
+    이 길을 모르는 옛 서버는 405 (같은 꼴의 DELETE /api/pokemon/{pid} 가 있다) - 앱은 그 칸에 '서버 업데이트 뒤에' 를 적는다."""
+    return deps.json_response(held_listing(ctx["user"]["id"]))
+
+
 def _own(uid, pid):
     r = db.q1("SELECT * FROM pokemon WHERE id=? AND user_id=?", (pid, uid))
     if not r:
