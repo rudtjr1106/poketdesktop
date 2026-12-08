@@ -76,7 +76,11 @@ def wait_for(root, cond, secs=4):
 
 
 def settle_rows(root, win):
-    """줄을 나눠 만들고 담는 일까지 다 끝날 때까지 돌린다."""
+    """줄을 나눠 만들고 담는 일까지 다 끝날 때까지 돌린다.
+
+    **불러오기(reload 의 작업 스레드)가 끝나기를 먼저 기다린다** - 줄 만들기(_rows_job)는 불러온 뒤에야 생긴다.
+    예전에는 아직 안 생긴 것을 '끝났다' 로 보고 넘어가, 기계가 바쁘면 줄 0개로 검사해 가끔 틀렸다 (12/8)."""
+    wait_for(root, lambda: getattr(win, "_wait", None) is None)
     wait_for(root, lambda: not (win._rows_job is not None and win._rows_job.pending))
     settle(root)
 
