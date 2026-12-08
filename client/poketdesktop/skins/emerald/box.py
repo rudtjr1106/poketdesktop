@@ -181,10 +181,18 @@ class BoxWindow(DPB.BoxWindow):
             cv.tag_bind("bsort" + key, "<Button-1>", lambda _e, k=key: self.set_sort(k))
             sx += w + gap
         self._hand("bsort")
-        fx = rx1 + tw + s(12)
+        # ★만 (게시판 #1147) - 타입 칸 바로 옆. 켜지면 줄 세우기처럼 남색 바탕. 좁은 창이면 '★' 하나
+        qx = rx1 + tw + s(8)
+        room = left - s(12) - qx - s(12) - f10.measure("찾기") - s(8)
+        qt, qw = DPB.fav_only_text(cv, font(10), s(24), room, s(70))
+        gba.sort_box(cv, qx, ry, qx + qw, ry + th, qt, font(10), bool(self.f_fav), tags=T + ("favonly",))
+        self._boxes["favonly"] = (qx, ry, qx + qw, ry + th)
+        cv.tag_bind("favonly", "<Button-1>", lambda _e: self.toggle_fav_only())
+        self._hand("favonly")
+        fx = qx + qw + s(12)
         cv.create_text(fx, ry + th // 2, text="찾기", fill=INK, font=font(10), anchor="w", tags=T)
         fx += f10.measure("찾기") + s(8)
-        self._place("find", self.find_box, fx, ry, max(s(90), left - fx - s(12)), th)
+        self._place("find", self.find_box, fx, ry, max(s(40), left - fx - s(12)), th)
         # 3) 데리고 다니는 포켓몬 + 벽지 위 박스 칸
         y += fh + s(6)
         BOT = s(92)
@@ -284,6 +292,7 @@ class BoxWindow(DPB.BoxWindow):
                            else "Lv.%d" % m.get("level", 0))
             if chk:
                 cv.create_text(sx2 - s(4), sy2 - s(2), text="✓", fill=GREEN_OK, font=font(11), anchor="se", tags=tg)
+            DPB.mark_fav(cv, m, sx2 - s(5), sy1 + s(3), font(8), anchor="ne", tags=tg)      # ★ 즐겨찾기 (#1147)
             self._pslots[pid] = (sx1, sy1, sx2, sy2)
         self._hand("pslot")
 
@@ -382,8 +391,12 @@ class BoxWindow(DPB.BoxWindow):
             if kind:
                 cv.create_text(x2 - 4, y1 + 3, text="◆" if kind == "legendary" else "✦", fill="#a050c0",
                                font=font(8), anchor="ne")
+            fy = y2 - 2
             if m.get("away"):
-                cv.create_text(mx, y2 - 3, text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                a_id = cv.create_text(mx, y2 - 3, text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                bb = cv.bbox(a_id)
+                fy = (bb[1] - 1) if bb else fy
+            DPB.mark_fav(cv, m, x1 + 4, fy, font(9))         # ★ 즐겨찾기 (#1147) - 왼쪽 아래 (탐험 중이면 그 위)
             if chk:
                 cv.create_text(x2 - 4, y2 - 2, text="✓", fill=GREEN_OK, font=font(12), anchor="se")
             self._cells[pid] = (x1, y1, x2, y2)
@@ -415,7 +428,7 @@ class BoxWindow(DPB.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -435,6 +448,7 @@ class BoxWindow(DPB.BoxWindow):
         cv.create_rectangle(x1 + lw, y + lw, x1 + lw + nw, y + lw + s(20), fill=NAVY, outline="", tags=D)
         cv.create_text(x1 + lw + nw // 2, y + lw + s(10), text=d["num"], fill="#ffffff", font=font(9),
                        anchor="center", tags=D)
+        DPB.lay_fav(self, d, x2 - lw - s(6), y + lw + s(4), s(24), s(16))   # ★ 즐겨찾기 (#1147) - 번호 맞은편
         a = cv.create_image(w // 2, y + sh // 2 + s(4), image=self.d_art.image or "", tags=D)
         b = cv.create_text(w // 2, y + sh // 2, text="" if self.d_art.image else self.d_art.text,
                            fill=tone(self.d_art.fg), font=font(11), tags=D)
@@ -497,7 +511,7 @@ class BoxWindow(DPB.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             if b.box:
                 b.draw()
 

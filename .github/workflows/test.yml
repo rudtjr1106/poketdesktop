@@ -644,6 +644,11 @@ jobs:
       - name: 놓아준 뒤 저절로 고르지 않기 (진짜 Tk)
         if: matrix.shard == 2
         run: python client/test_box_release_select.py
+      # ★ 즐겨찾기 (게시판 #1147): 상세 칸 단추 · 목록/칸의 ★ · 거르기 '★만' · ★ 는 놓아주기를 막는다 · 옛 서버면 말만.
+      # 기본 테마 + dp · bw · pt · emerald · gs · swsh 를 하나씩 띄운다
+      - name: ★ 즐겨찾기 - 테마 일곱 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/smoke_favorite.py
       # 시즌 4 (1.12.0): 배틀 창의 Z기술 단추, 악당 출현(검은 지도·악당 창), 길드전 칸 · 2.5.0: 테라스탈 단추
       - name: 테라스탈 · Z기술 단추 (진짜 Tk)
         if: matrix.shard == 1
@@ -904,6 +909,8 @@ jobs:
           python test_boxes.py
           # 여러 마리 놓아주기: 한 마리씩 따로 보고 막힌 것(탐험·배틀 중·남의 것)은 까닭과 함께
           python test_release_many.py
+          # ★ 즐겨찾기 (게시판 #1147): 붙이고 떼기(내 것만) · 목록에 favorite · 한 마리 놓아주기 409 · 여러 마리는 ★ 를 빼고
+          python test_favorite.py
           python test_achievements.py
           python test_mega.py
           python test_legend_limit.py

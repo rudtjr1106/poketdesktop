@@ -1601,6 +1601,9 @@ MIGRATIONS = [
     ("battle_record", "partner_id", "ALTER TABLE battle_record ADD COLUMN partner_id INTEGER"),
     ("battle_record", "partner_name", "ALTER TABLE battle_record ADD COLUMN partner_name TEXT"),
     ("battle_record", "foe2_id", "ALTER TABLE battle_record ADD COLUMN foe2_id INTEGER"),
+    # ★ 즐겨찾기 (게시판 #1147): 1 이면 놓아주기를 막는다 (한 마리 · 여러 마리 모두 - main.release · _release_one).
+    # 관리 창이 ★ 를 그리고 '★만' 으로 찾는다. 옛 행은 0 (안 붙은 것)
+    ("pokemon", "favorite", "ALTER TABLE pokemon ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0"),
 ]
 
 # MIGRATIONS 로 단 칸에 거는 색인. SCHEMA 는 MIGRATIONS 보다 먼저 돌아서, 거기 두면 옛 DB 에서는 칸이 아직 없어 깨진다.
@@ -1893,6 +1896,8 @@ def _row_to_mon(r):
         "deco": _deco_of(r),
         # 깃발 들기 (2.5.0) - 그 포켓몬이 깃발 칸을 쓰면 주인이 지금 든 길드의 깃발 그림 (없으면 None)
         "decoFlag": _deco_flag(r),
+        # ★ 즐겨찾기 (게시판 #1147). 붙은 포켓몬은 놓아줄 수 없다. 옛 행 · 칸이 없는 DB 는 False
+        "favorite": bool(r["favorite"]) if "favorite" in r.keys() else False,
     }
     # 낚아서 잡았으면 잰 무게 (시즌 7). 낚시가 아니면 칸 자체가 없다 - 앱은 있을 때만 관리 창에 한 줄을 그린다
     fish = _fish_of(r)

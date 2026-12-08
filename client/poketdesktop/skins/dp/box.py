@@ -40,6 +40,37 @@ G = ("gscene",)                # 박스 칸 캔버스의 항목
 SORTS = [("num", "도감"), ("name", "이름"), ("level", "Lv"), ("bst", "종족값")]
 WALL = ("#7cc06a", "#6cb05c", "#5a9a4c")      # 벽지 (DP 의 '숲' 벽지처럼 초록 격자)
 HIDDEN_FG = "#1f8a8a"           # 숨은 특성 ◎ - 이로치 ★ 금빛 · 전설 ◆ 보라 와 다른 청록
+FAV_FG = "#e04888"              # ★ 즐겨찾기 (게시판 #1147) - 친밀도 하트와 같은 분홍 (이로치 ★ 금빛과 다르게)
+FAV_BG = "#fde6ef"              # '★만' 이 켜졌을 때의 바탕
+
+
+def mark_fav(cv, m, x, y, fnt, fill=FAV_FG, anchor="sw", tags=()):
+    """★ 즐겨찾기 표시 (게시판 #1147). 박스 칸은 왼쪽 아래, 파티 칸은 오른쪽 위에 둔다 - 이로치 ★ (왼쪽 위 · 금빛)와
+    자리도 빛깔도 다르게. DP 를 이어 쓰는 테마(BW · 금은 · Pt · 에메랄드 · 소드실드)가 같이 쓴다. 안 붙었거나 알이면 None."""
+    if not m.get("favorite") or m.get("isEgg"):
+        return None
+    return cv.create_text(x, y, text=BX.FAV_MARK, fill=fill, font=fnt, anchor=anchor, tags=tags)
+
+
+def lay_fav(view, d, x2, y, h, pad):
+    """요약 칸 도트 무대 오른쪽 위의 '☆ 즐겨찾기 / ★ 즐겨찾기' 단추 (#1147). 왼쪽 위의 도감 번호와 마주 본다.
+    x2 = 무대 오른쪽 안쪽 끝, y = 단추 위, h = 높이, pad = 단추 안 여백. 알이면 안 놓는다 (숨긴 채). 테마들이 같이 쓴다."""
+    b = view.btn_fav
+    if not d or d.get("egg"):
+        return
+    b.configure(text=BX.fav_label(d.get("m")))
+    w = b.want_width(pad)
+    b.layout(x2 - w, y, x2, y + h)
+
+
+def fav_only_text(cv, spec, pad, room, keep):
+    """거르기 줄 '★만' 알약의 (글, 폭) (#1147). room = 알약과 그 뒤 찾기 칸이 나눠 쓸 폭, keep = 찾기 칸에 남길 폭.
+    창이 좁아 모자라면 '★' 하나로 줄인다 - 찾기 칸이 줄 세우기 칸까지 밀고 나가지 않게. 테마들이 같이 쓴다."""
+    f = K.tkfont_of(cv, spec)
+    w = f.measure(BX.FAV_ONLY) + pad
+    if room - w >= keep:
+        return BX.FAV_ONLY, w
+    return BX.FAV_MARK, f.measure(BX.FAV_MARK) + pad
 
 
 def mark_hidden(cv, m, x, y, star, fnt, fill=HIDDEN_FG):
@@ -294,6 +325,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         self.btn_unhold = K.CButton(self.dcv, "벗기기", self.do_unhold, "gray", font(9))
         self.btn_remember = K.CButton(self.dcv, "기술 떠올리기", self.do_remember, "blue", font(9))
         self.btn_order = K.CButton(self.dcv, "기술 순서", self.do_move_order, "gray", font(9))   # 게시판 #1132
+        self.btn_fav = K.CButton(self.dcv, BX.FAV_OFF, self.toggle_favorite, "gray", font(9))   # ★ 즐겨찾기 #1147
         self.btn_bond = K.CButton(self.dcv, "", self._bond_click, "red", font(9))
         self.btn_type = Slot("타입: 전체", self._soon)
         self.lbl_page = "page"                 # open_box_menu 가 _menu 에 넘기는 '단추' - 판 위치 이름
@@ -605,10 +637,22 @@ class BoxWindow(Scene, BX.BoxWindow):
         for key, _b in right:
             cv.tag_bind("bsort" + key, "<Button-1>", lambda _e, k=key: self.set_sort(k))
         self._hand("bsort")
-        fx = x0 + tw + s(12)
+        # ★만 (게시판 #1147) - 타입 바로 옆. 켜지면 분홍 테 · 글씨. 좁은 창이면 '★' 하나 (찾기 칸을 남긴다)
+        on = bool(self.f_fav)
+        qx = x0 + tw + s(8)
+        room = right[0][1][0] - s(12) - qx - s(12) - K.tkfont_of(cv, font(10)).measure("찾기") - s(8)
+        qt, qw = fav_only_text(cv, font(10), s(20), room, s(70))
+        K.rrect(cv, qx, y, qx + qw, y + th, th // 2, fill=FAV_BG if on else PANEL, outline=FAV_FG if on else LINE,
+                width=2 if on else 1, tags=T + ("favonly",))
+        cv.create_text(qx + qw // 2, y + th // 2, text=qt, fill=FAV_FG if on else INK, font=font(10),
+                       anchor="center", tags=T + ("favonly",))
+        self._boxes["favonly"] = (qx, y, qx + qw, y + th)
+        cv.tag_bind("favonly", "<Button-1>", lambda _e: self.toggle_fav_only())
+        self._hand("favonly")
+        fx = qx + qw + s(12)
         cv.create_text(fx, y + th // 2, text="찾기", fill=INK2, font=font(10), anchor="w", tags=T)
         fx += K.tkfont_of(cv, font(10)).measure("찾기") + s(8)
-        self._place("find", self.find_box, fx, y, max(s(90), right[0][1][0] - fx - s(12)), th)
+        self._place("find", self.find_box, fx, y, max(s(40), right[0][1][0] - fx - s(12)), th)
         # 3) 데리고 다니는 포켓몬 + 박스 칸
         y += th + s(10)
         BOT = s(92)
@@ -711,6 +755,7 @@ class BoxWindow(Scene, BX.BoxWindow):
             cv.create_text(sx1 + s(44), mid + s(9), anchor="w", font=font(9), fill=INK2, tags=tg,
                            text=("%d%%" % box_filter.egg_progress(m.get("egg") or {})[0]) if m.get("isEgg")
                            else "Lv.%d" % m.get("level", 0))
+            mark_fav(cv, m, sx2 - s(5), sy1 + s(2), font(8), anchor="ne", tags=tg)     # ★ 즐겨찾기 (#1147)
             self._pslots[pid] = (sx1, sy1, sx2, sy2)
         self._hand("pslot")
 
@@ -771,8 +816,12 @@ class BoxWindow(Scene, BX.BoxWindow):
             if kind:
                 cv.create_text(x2 - 4, y1 + 3, text="◆" if kind == "legendary" else "✦", fill="#a050c0",
                                font=font(8), anchor="ne")
+            fy = y2 - 2
             if m.get("away"):
-                cv.create_text(mx, y2 - 3, text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                a_id = cv.create_text(mx, y2 - 3, text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                bb = cv.bbox(a_id)
+                fy = (bb[1] - 1) if bb else fy
+            mark_fav(cv, m, x1 + 4, fy, font(9))             # ★ 즐겨찾기 (#1147) - 왼쪽 아래 (탐험 중이면 그 위)
             if chk:
                 cv.create_text(x2 - 4, y2 - 2, text="✓", fill="#2c8a3c", font=font(12), anchor="se")
             self._cells[pid] = (x1, y1, x2, y2)
@@ -966,7 +1015,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -981,6 +1030,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         cv.create_oval(w // 2 - s(64), y + sh - s(30), w // 2 + s(64), y + sh - s(10), fill="#e2e9df",
                        outline="", tags=D)
         cv.create_text(x1 + s(10), y + s(8), text=d["num"], fill=INK2, font=font(9), anchor="nw", tags=D)
+        lay_fav(self, d, x2 - s(6), y + s(6), s(24), s(16))          # ★ 즐겨찾기 (#1147) - 도감 번호 맞은편
         a = cv.create_image(w // 2, y + sh // 2 + s(2), image=self.d_art.image or "", tags=D)
         b = cv.create_text(w // 2, y + sh // 2, text="" if self.d_art.image else self.d_art.text,
                            fill=tone(self.d_art.fg), font=font(11), tags=D)
@@ -1034,7 +1084,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             if b.box:
                 b.draw()
 

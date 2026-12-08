@@ -26,6 +26,7 @@ from common import movetext as MT
 
 from ... import box_filter, fish_text, item_icons
 from ... import ui_bond as BD
+from ... import ui_box as BX
 from ... import ui_common as U
 from ..dp import font, tone
 from ..dp import box as DPX
@@ -121,7 +122,7 @@ class BoxWindow(DPX.BoxWindow):
                         (self.btn_prev, "navy"), (self.btn_next, "navy"),
                         (self.btn_rename, "white"), (self.btn_party_name, "white"), (self.btn_reload, "white"),
                         (self.btn_hold, "go"), (self.btn_unhold, "white"), (self.btn_remember, "go"),
-                        (self.btn_order, "white"),
+                        (self.btn_order, "white"), (self.btn_fav, "white"),
                         (self.btn_bond, "go")):
             S.restyle(b, kind)
 
@@ -173,11 +174,20 @@ class BoxWindow(DPX.BoxWindow):
         # 2) 타입 (파티 줄과 같은 폭) · 찾기 · 줄 세우기
         y += bh + s(6)
         th = s(30)
-        tt = DPX._clamp(cv, self.btn_type.text, font(10), PW - s(30), 1) + " ▾"
-        S.pill(cv, x0, y, x0 + PW, y + th, tt, spec=font(10), tags=T + ("tsel",))
-        self._boxes["type"] = (x0, y, x0 + PW, y + th)
+        # ★만 (게시판 #1147) - 파티 줄 폭 안, 타입 알약 오른쪽 (타입 알약을 그만큼 줄인다 - 찾기 · 줄 세우기 칸은
+        # 예전 폭 그대로). 켜지면 분홍 바탕 · 흰 글씨 (탭과 같은 말)
+        qw = S.pill_w(cv, BX.FAV_ONLY, font(10))
+        tw = PW - qw - s(6)
+        tt = DPX._clamp(cv, self.btn_type.text, font(10), tw - s(30), 1) + " ▾"
+        S.pill(cv, x0, y, x0 + tw, y + th, tt, spec=font(10), tags=T + ("tsel",))
+        self._boxes["type"] = (x0, y, x0 + tw, y + th)
         cv.tag_bind("tsel", "<Button-1>", lambda _e: self._open_type_menu())
         self._hand("tsel")
+        qx = x0 + PW - qw
+        S.pill(cv, qx, y, qx + qw, y + th, BX.FAV_ONLY, on=bool(self.f_fav), spec=font(10), tags=T + ("favonly",))
+        self._boxes["favonly"] = (qx, y, qx + qw, y + th)
+        cv.tag_bind("favonly", "<Button-1>", lambda _e: self.toggle_fav_only())
+        self._hand("favonly")
         f10 = K.tkfont_of(cv, font(10))
         seg_w = sum(f10.measure(lb) + s(16) for _k, lb in DPX.SORTS) + s(5) * (len(DPX.SORTS) - 1)
         sx1 = x2 - seg_w
@@ -275,6 +285,7 @@ class BoxWindow(DPX.BoxWindow):
                            else "Lv.%d" % m.get("level", 0))
             if chk:
                 self._check(cv, sx2, sy2, tg)
+            DPX.mark_fav(cv, m, sx2 - s(6), sy1 + s(3), font(8), anchor="ne", tags=tg)      # ★ 즐겨찾기 (#1147)
             self._pslots[pid] = (sx1, sy1, sx2, sy2)
         self._hand("pslot")
 
@@ -342,8 +353,12 @@ class BoxWindow(DPX.BoxWindow):
             if kind:
                 cv.create_text(x2 - s(5), y1 + s(3), text="◆" if kind == "legendary" else "✦", fill="#a050c0",
                                font=font(8), anchor="ne")
+            fy = y2 - s(3)
             if m.get("away"):
-                cv.create_text(mx, y2 - s(3), text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                a_id = cv.create_text(mx, y2 - s(3), text="탐험 중", fill="#2860c0", font=font(8), anchor="s")
+                bb = cv.bbox(a_id)
+                fy = (bb[1] - 1) if bb else fy
+            DPX.mark_fav(cv, m, x1 + s(6), fy, font(9))        # ★ 즐겨찾기 (#1147) - 왼쪽 아래 (탐험 중이면 그 위)
             if chk:
                 self._check(cv, x2, y2)
             self._cells[pid] = (x1, y1, x2, y2)
@@ -374,7 +389,7 @@ class BoxWindow(DPX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -393,6 +408,7 @@ class BoxWindow(DPX.BoxWindow):
         K.rrect(cv, x1 + s(8), y + s(8), x1 + s(8) + num_w, y + s(28), 6, fill=NAVY, tags=D)
         cv.create_text(x1 + s(8) + num_w // 2, y + s(18), text=d["num"], fill=ON_NAVY_DIM, font=font(9),
                        anchor="center", tags=D)
+        DPX.lay_fav(self, d, x2 - s(8), y + s(6), s(24), s(16))     # ★ 즐겨찾기 (#1147) - 번호 맞은편
         a = cv.create_image(mid, y + sh // 2 + s(2), image=self.d_art.image or "", tags=D)
         b = cv.create_text(mid, y + sh // 2, text="" if self.d_art.image else self.d_art.text,
                            fill=ON_NAVY_DIM, font=font(11), tags=D)
@@ -449,7 +465,7 @@ class BoxWindow(DPX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
             if b.box:
                 b.draw()
 

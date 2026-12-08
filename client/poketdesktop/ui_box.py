@@ -80,6 +80,22 @@ COL_MAX = 480
 # 상세 칸 폭 (설정 boxDetailW). 목록과의 경계를 끌어 넓힌다. 0 이면 DETAIL_W.
 DETAIL_MAX = 2 * 340
 
+# ---- ★ 즐겨찾기 (게시판 #1147) ----
+# 실수로 놓아주지 않게, ★ 붙은 것만 빨리 찾게. 서버가 ★ 붙은 포켓몬의 놓아주기를 막는다 (앱도 먼저 막는다).
+# **★ 이로치 표시와 헷갈리지 않게** 목록 · 칸에서는 자리와 빛깔을 따로 둔다: 이로치는 이름 앞 · 칸 왼쪽 위의 노란 ★,
+# 즐겨찾기는 도감 번호 칸 오른쪽 끝 · 칸 왼쪽 아래의 분홍 ★ (테마마다 그 테마의 하트 빛깔).
+FAV_MARK = "★"
+FAV_COLOR = U.PINK
+FAV_OFF = "☆ 즐겨찾기"          # 상세 칸 단추 - 안 붙었다 (누르면 붙는다)
+FAV_ON = "★ 즐겨찾기"           #               붙었다 (누르면 뗀다)
+FAV_ONLY = "★만"                # 거르기 줄 - 켜면 박스를 넘어 ★ 붙은 것만
+FAV_RELEASE = "즐겨찾기(★)한 포켓몬은 놓아줄 수 없습니다. ★를 먼저 풀어 주세요."   # 서버(main._FAV_RELEASE)와 같은 말
+
+
+def fav_label(m):
+    """상세 칸 ★ 단추의 글 (테마들도 쓴다)."""
+    return FAV_ON if (m or {}).get("favorite") else FAV_OFF
+
 
 def col_layout(widths=None):
     """칸 배치 [(제목, x, 폭, 맞춤)]. widths = {제목: 폭} (끌어서 바꾼 것). 없는 칸은 COLS 의 폭."""
@@ -141,7 +157,7 @@ def _row_sig(mon):
     return (mon.get("num"), mon.get("species"), mon.get("formKey"), info.get("name"),
             bool(mon.get("shiny")), L.has_hidden(mon), mon.get("gender"), mon.get("level"),
             info.get("nature"), info.get("ivPercent"),
-            bool(mon.get("onDesktop")), bool(mon.get("away")), mon.get("held"))
+            bool(mon.get("onDesktop")), bool(mon.get("away")), mon.get("held"), bool(mon.get("favorite")))
 
 
 # 알 (1.4.1). 목록의 타입 칸과 상세 칸에 적는다.
@@ -343,6 +359,12 @@ class Row(object):
         self.cells = []
         self._num_text = "알" if self.egg else "%04d" % mon.get("num", 0)
         self.num_cell = self._cell(self._num_text, 0, U.FG_FAINT, U.FONT_XS)
+        # ★ 즐겨찾기 (게시판 #1147): 도감 번호 칸 오른쪽 끝에 분홍 ★ (이로치의 노란 ★ 는 이름 앞이다)
+        self.fav_cell = None
+        if mon.get("favorite") and not self.egg:
+            self.fav_cell = tk.Label(self.f, text=FAV_MARK, bg=base, fg=FAV_COLOR, font=U.FONT_XS, bd=0, padx=0)
+            self.fav_cell.place(x=self._fav_x(), rely=0.5, anchor="e")
+            self.cells.append(self.fav_cell)
         self.name_cell = self._cell(
             name, 1,
             self._egg_fg() or (U.SHINY if shiny else
@@ -465,6 +487,10 @@ class Row(object):
         after = self._gender_x() + U.h(14) if self.gender is not None else self.cols[1][1] + getattr(self, "_name_px", 0) + 6
         return max(self.cols[1][1], min(after, self.cols[2][1] - U.h(HELD_ICON) - 2))
 
+    def _fav_x(self):
+        """★ 즐겨찾기 표시의 오른쪽 끝 - 도감 번호 칸의 끝 (#1147). 칸 폭을 끌어 바꾸면 따라간다."""
+        return self.cols[0][1] + self.cols[0][2]
+
     def relayout(self, cols):
         """칸 폭이 바뀌었다 (머리글 경계를 끌었다, 2.5.0) - 칸들을 새 자리 · 폭으로 다시 놓는다. 줄을 다시 만들지 않는다."""
         self.cols = cols
@@ -476,6 +502,8 @@ class Row(object):
                 self.gender.place_configure(x=self._gender_x())
             if self.held_icon is not None:
                 self.held_icon.place_configure(x=self._held_x())
+            if self.fav_cell is not None:
+                self.fav_cell.place_configure(x=self._fav_x())
             self.types.place_configure(x=cols[3][1])
         except tk.TclError:
             pass
@@ -577,6 +605,9 @@ class BoxWindow(object):
         # 여러 마리 놓아주기 요청이 도는 중. 그동안 고르기 단추를 잠가 같은 요청이 두 번 나가지 않게 한다
         # (서버가 겹친 놓아주기를 막긴 하지만, 두 번째 답이 '없습니다' 로 와서 바닥 글이 헷갈린다).
         self._releasing = False
+        # ★ 즐겨찾기 (게시판 #1147): f_fav = 거르기 '★만' 이 켜졌나, _fav_busy = ★ 를 바꾸는 요청이 도는 중
+        self.f_fav = False
+        self._fav_busy = False
         self._page_ids = []      # 지금 박스 칸에 보일 줄 (순서대로, 아직 안 만든 것도)
         self.boxes = {}          # 서버가 준 박스 정보 (size/count/names/used)
         self.party = None        # 서버가 준 파티 프리셋 (active/presets ...). 옛 서버면 None
@@ -710,6 +741,11 @@ class BoxWindow(object):
         self.btn_type = U.ghost_button(bar, "타입: 전체", self._open_type_menu,
                                        height=26)
         self.btn_type.pack(side="left", pady=7)
+        # ★ 즐겨찾기만 (게시판 #1147). 켜면 박스를 넘어 ★ 붙은 것만 찾아 보인다 (파티는 늘 보인다). 막대가 꽉 차 있어
+        # 단추를 글자만큼만 넓힌다 (PushButton 은 72 보다 좁게 안 잡는다 - 글을 안 바꾸므로 그대로 남는다)
+        self.btn_fav_only = U.ghost_button(bar, FAV_ONLY, self.toggle_fav_only, height=26)
+        self.btn_fav_only.holder.configure(width=self.btn_fav_only.label.winfo_reqwidth() + 18)
+        self.btn_fav_only.pack(side="left", padx=(6, 0))
         # 박스 넘기기. **위아래 여백을 주지 않는다** - 막대가 U.h(40) 인데
         # 단추는 그림자까지 30 이라, 여백을 주면 윈도우에서 눌린다.
         self.btn_prev = U.ghost_button(bar, "◀", lambda: self._page(-1), height=26)
@@ -724,6 +760,9 @@ class BoxWindow(object):
         self.lbl_page.bind("<Button-1>", lambda _e: self.open_box_menu())
         self.btn_next = U.ghost_button(bar, "▶", lambda: self._page(1), height=26)
         self.btn_next.pack(side="left")
+        # ◀ ▶ 는 글자만큼만 넓힌다 (PushButton 의 72 대신) - '★만'(#1147)이 들어와도 가장 작은 창에서 찾기 칸이 예전만큼 남게
+        for arrow in (self.btn_prev, self.btn_next):
+            arrow.holder.configure(width=arrow.label.winfo_reqwidth() + 26)
         self.btn_rename = U.ghost_button(bar, "이름 바꾸기", self.rename_box,
                                          height=26)
         self.btn_rename.pack(side="left", padx=(8, 0))
@@ -998,6 +1037,10 @@ class BoxWindow(object):
         self.d_art = tk.Label(art, bg="#101623", text="포켓몬을 고르세요",
                               fg=U.FG_FAINT, font=U.FONT_S)
         self.d_art.place(relx=0.5, rely=0.55, anchor="center")
+        # ★ 즐겨찾기 (게시판 #1147) - 도트 액자 오른쪽 위 (왼쪽 위의 도감 번호와 마주 본다). 포켓몬을 골랐을 때만 보인다
+        # (알 · 안 고름이면 뺀다 - _paint_fav). 붙으면 '★ 즐겨찾기' 가 분홍 글씨로, 누르면 뗀다
+        self._fav_art = art
+        self.btn_fav = U.ghost_button(art, FAV_OFF, self.toggle_favorite, height=24)
 
         row = tk.Frame(p, bg=U.BG2)
         row.pack(fill="x", pady=(12, 0))
@@ -1640,6 +1683,24 @@ class BoxWindow(object):
         self._show_type()
         self._refilter()
 
+    # ---------------- ★ 즐겨찾기만 (게시판 #1147) ----------------
+    def toggle_fav_only(self):
+        """거르기 '★만' 을 켜고 끈다. 켜면 타입 · 이름 찾기처럼 **박스를 넘어** ★ 붙은 것만 보인다 (_searching)."""
+        self.f_fav = not self.f_fav
+        self._show_fav_only()
+        self._refilter()
+
+    def _show_fav_only(self):
+        """'★만' 단추를 켜짐 · 꺼짐 모습으로. 켜지면 금빛 바탕 · 글씨 (테마는 판을 다시 그리며 f_fav 를 본다)."""
+        b = getattr(self, "btn_fav_only", None)
+        if b is None or not hasattr(b, "holder"):
+            return
+        on = bool(self.f_fav)
+        b.fill = U.ACCENT_SOFT if on else U.BG3
+        b._fg = U.ACCENT if on else U.FG
+        b.hover = U.ACCENT_DARK if on else U.BG4
+        b.configure(state="normal")
+
     # ---------------- PC 박스 ----------------
     def box_size(self):
         return int(self.boxes.get("size") or BOX_SIZE)
@@ -1660,8 +1721,8 @@ class BoxWindow(object):
                    if not m.get("onDesktop") and int(m.get("box") or 0) == no)
 
     def _searching(self):
-        """거르기가 걸려 있으면 **박스를 넘어 다 뒤진다** (찾기)."""
-        return bool(self.f_type or self.f_query.get().strip())
+        """거르기가 걸려 있으면 **박스를 넘어 다 뒤진다** (찾기). ★만(#1147)도 거르기다."""
+        return bool(self.f_type or self.f_fav or self.f_query.get().strip())
 
     def toggle_sort(self):
         """'개체값' 머리글을 눌렀다: 종족값 높은 순 ↔ 박스 순서."""
@@ -2007,6 +2068,7 @@ class BoxWindow(object):
         """고른 것들을 한 번에 놓아준다: 확인 창 한 번 → 서버 한 번.
 
         탐험에 나가 있는 것은 처음부터 빼고 확인 창에 그렇게 적는다 (서버도 막는다 - 그사이 보냈을 수 있다).
+        ★ 즐겨찾기(#1147)도 처음부터 빼고 확인 창에 적는다 (서버도 뺀다). 뺀 것은 고름에 남는다.
         서버가 막은 것(탐험·배틀 중, 그사이 없어짐)은 고름에 남겨 두고 까닭을 바닥에 적는다.
         """
         if self._releasing:                  # 앞 요청의 답을 기다리는 중 (단추는 잠겨 있다 - 그래도 한 번 더 막는다)
@@ -2014,13 +2076,20 @@ class BoxWindow(object):
         mons = [self._by_id[i] for i in self._page_order(self.checked) if self._can_check(self._by_id.get(i))]
         if not mons:
             return self.say("놓아줄 포켓몬을 먼저 골라 주세요.", U.DANGER)
-        away = [m for m in mons if m.get("away")]
-        go = [m for m in mons if not m.get("away")]
+        fav = [m for m in mons if m.get("favorite")]
+        away = [m for m in mons if m.get("away") and not m.get("favorite")]
+        go = [m for m in mons if not m.get("away") and not m.get("favorite")]
         if not go:
+            if fav and not away:
+                return self.say("고른 포켓몬이 모두 ★ 즐겨찾기라 놓아줄 수 없습니다. ★를 먼저 풀어 주세요.", U.INFO)
+            if fav:
+                return self.say("고른 포켓몬이 모두 ★ 즐겨찾기이거나 탐험에 나가 있어 놓아줄 수 없습니다.", U.INFO)
             return self.say("고른 포켓몬이 모두 탐험에 나가 있어 놓아줄 수 없습니다.", U.INFO)
-        if not confirm_release_many(self.win, go, away):
+        # ★ 가 섞였을 때만 넘긴다 - 확인 창을 바꿔 끼운 옛 검사(parent, mons, away)도 그대로 받게
+        kept = {"fav": fav} if fav else {}
+        if not confirm_release_many(self.win, go, away, **kept):
             return
-        self._do_release_many([m["id"] for m in go])
+        self._do_release_many([m["id"] for m in go], kept_fav=len(fav))
 
     def _page_order(self, ids):
         """고른 번호들을 화면에 보이는 순서로 (확인 창의 이름 목록이 박스에서 본 차례대로 나오게)."""
@@ -2028,7 +2097,8 @@ class BoxWindow(object):
         order = [i for i in self._page_ids if i in ids]
         return order + sorted(ids - set(order))
 
-    def _do_release_many(self, ids):
+    def _do_release_many(self, ids, kept_fav=0):
+        """kept_fav = 고르긴 했지만 ★ 즐겨찾기라 처음부터 뺀 수 (#1147) - 알림 글의 '★ N마리' 에 더한다."""
         ids = list(ids)
         self._releasing = True
         self._paint_multi()
@@ -2047,11 +2117,17 @@ class BoxWindow(object):
             else:
                 gone = set(int(x.get("id")) for x in (r.get("released") or []))
                 failed = r.get("failed") or []
+                # ★ 로 뺀 것(서버가 그사이 붙은 것을 뺐다)은 막힌 것과 따로 센다 - 까닭은 '★ N마리' 한 마디로 족하다
+                others = [x for x in failed if not x.get("favorite")]
                 msg = r.get("message") or "%d마리를 보내주었습니다." % len(gone)
-                if failed:
-                    why = failed[0].get("reason") or ""
+                if kept_fav:
+                    from .api import Api
+                    msg = Api._release_msg(len(gone), len(others), len(r.get("heldToBag") or []),
+                                           n_fav=kept_fav + len(failed) - len(others))
+                if others:
+                    why = others[0].get("reason") or ""
                     msg = "%s %s" % (msg, why) if why and why not in msg else msg
-                self._note = (msg, U.INFO if failed else U.GOOD)
+                self._note = (msg, U.INFO if (failed or kept_fav) else U.GOOD)
             # 놓아준 것을 고른 채면 아무것도 안 고른 모습으로 (#512 - 다시 불러온 뒤 파티 첫 칸이 저절로 골라지지 않게).
             # 오류로 끝났으면 어느 것이 놓아졌는지 모르니 보낸 것 중 하나였으면 비운다.
             if self.sel is not None and self.sel in (set(ids) if err else gone):
@@ -2117,8 +2193,10 @@ class BoxWindow(object):
         try:
             if self._searching():
                 self.f_type = None
+                self.f_fav = False
                 self.f_query.set("")
                 self._show_type()
+                self._show_fav_only()
             if self.sort:
                 self.sort = None                 # 그 포켓몬이 든 박스를 보여 줘야 한다
                 self._paint_sort()
@@ -2211,6 +2289,10 @@ class BoxWindow(object):
             self._box_top.pack_forget()
             self._sep_on = False
         if box_all and filtered and not box:
+            # ★만 만 켰는데 없다 (#1147) - 거름망 말 대신 붙이는 법을 적는다
+            only_fav = self.f_fav and not (self.f_type or self.f_query.get().strip())
+            self._nomatch.configure(text=("★ 즐겨찾기한 포켓몬이 박스에 없습니다. 고른 포켓몬의 '%s' 를 누르면 붙습니다."
+                                          % FAV_OFF) if only_fav else "거름망에 맞는 포켓몬이 박스에 없습니다.")
             self._nomatch.pack(pady=22)
         else:
             self._nomatch.pack_forget()
@@ -2247,9 +2329,9 @@ class BoxWindow(object):
         """
         # 거름망은 박스에만. 데리고 다니는 여섯은 늘 그대로 보인다.
         party, box = box_filter.apply_box(self.mons, self.app.dex, self.f_type,
-                                          self.f_query.get())
+                                          self.f_query.get(), self.f_fav)
         box_all = len(self.mons) - len(party)
-        filtered = bool(self.f_type or self.f_query.get().strip())
+        filtered = bool(self.f_type or self.f_fav or self.f_query.get().strip())
         if self.sort:
             box = box_filter.sort_by(box, self.app.dex, self.sort)
         # **한 박스만 그린다.** 줄 하나에 위젯이 열서너 개라 수백 마리를 다
@@ -2693,6 +2775,7 @@ class BoxWindow(object):
         g = U.gender_mark(m.get("gender"))
         self.d_gender.configure(text=g, fg=U.gender_color(m.get("gender")))
         self.d_lv.configure(text="Lv.%d" % m["level"])
+        self._paint_fav(m)
 
         sp = _species_of(dex, m)
         # 특성·성격은 아래 칸에 설명과 함께 따로 둔다. 여기 또 적으면
@@ -2830,6 +2913,7 @@ class BoxWindow(object):
         self.d_name.configure(text=e.get("name") or "포켓몬 알", fg=color)
         self.d_gender.configure(text="")
         self.d_lv.configure(text="%d%%" % pct)
+        self._paint_fav(None)                       # 알에는 ★ 가 없다 (놓아줄 수도 없다)
         self.d_sub.configure(text=EGG_SUB.get(kind, "무엇이 태어날까?"))
         for w in self.d_types.winfo_children():
             w.destroy()
@@ -2899,6 +2983,58 @@ class BoxWindow(object):
             "배우려던 기술: %s  ·  기술 떠올리기에서 무료로 배울 수 있습니다."
             % ", ".join(pending)))
         self.d_pending.pack(fill="x", pady=(5, 0), after=self.d_moves)
+
+    # ---------------- ★ 즐겨찾기 (게시판 #1147) ----------------
+    def _paint_fav(self, m):
+        """상세 칸의 ★ 단추를 이 포켓몬에 맞춘다. m 이 없거나 알이면 뺀다.
+        테마(skins/)는 이 단추를 요약 칸 캔버스에 그리므로(_paint_detail) 여기서는 아무것도 안 한다."""
+        b = getattr(self, "btn_fav", None)
+        art = getattr(self, "_fav_art", None)
+        if b is None or art is None or not hasattr(b, "holder"):
+            return
+        if not m or m.get("isEgg"):
+            b.holder.place_forget()
+            return
+        b._fg = FAV_COLOR if m.get("favorite") else U.FG
+        b.configure(text=fav_label(m), state="normal")
+        b.holder.place(in_=art, relx=1.0, x=-8, y=6, anchor="ne")
+
+    def toggle_favorite(self):
+        """고른 포켓몬의 ★ 를 붙이거나 뗀다. 서버가 답한 값으로 줄 · 칸 · 상세를 다시 칠한다.
+
+        옛 서버(이 길이 없다 - 앱을 먼저 내고 서버를 나중에 올리는 사이)면 api 가 '서버 업데이트 뒤에' 말로 올린다 -
+        창은 그 말만 적고 그대로 쓴다. ★만 으로 보던 중에 떼면 그 포켓몬은 목록에서 빠지므로 고름을 비운다
+        (다른 줄이 저절로 골라지지 않게 - 놓아준 뒤와 같다, #512).
+        """
+        m = self.current()
+        if not m or m.get("isEgg") or self._fav_busy:
+            return
+        pid, want = m["id"], not m.get("favorite")
+        self._fav_busy = True
+
+        def done(r, err):
+            self._fav_busy = False
+            if not self._alive():
+                return
+            if err:
+                from .api import FAV_OLD_SERVER
+                msg = getattr(err, "message", str(err))
+                return self.say(msg, U.INFO if msg == FAV_OLD_SERVER else U.DANGER)
+            on = bool((r or {}).get("favorite", want))
+            for x in self.mons:
+                if x.get("id") == pid and not x.get("isEgg"):
+                    x["favorite"] = on
+            name = (m.get("info") or {}).get("name") or "포켓몬"
+            if on:
+                msg = "%s 에 ★ 즐겨찾기를 붙였습니다. ★를 풀기 전에는 놓아줄 수 없습니다." % name
+            else:
+                msg = "%s 의 ★ 즐겨찾기를 풀었습니다." % name
+            gone = self.f_fav and not on and not m.get("onDesktop")      # ★만 으로 보던 박스 칸에서 빠진다
+            if gone and self.sel == pid:
+                self.clear_selection()
+            self._note = (msg, U.GOOD)
+            self._show_mons()
+        U.run_async(self.root, lambda: self.app.api.favorite(pid, want), done)
 
     # ---------------- 기술 순서 (게시판 #1127 · #1132) ----------------
     def do_move_order(self):
@@ -3247,6 +3383,9 @@ class BoxWindow(object):
         m = self.current()
         if not m or m.get("isEgg"):
             return
+        if m.get("favorite"):
+            # ★ 즐겨찾기 (게시판 #1147) - 확인 창도 안 띄운다. 서버도 막는다 (옛 앱 · 그사이 붙인 것)
+            return self.say(FAV_RELEASE, U.INFO)
         if m.get("away"):
             return self.say("탐험에 나가 있는 포켓몬은 놓아줄 수 없습니다.", U.INFO)
         if not confirm_release(self.win, self.app, m):
@@ -3283,6 +3422,7 @@ class BoxWindow(object):
         """상세 칸을 창을 처음 열었을 때처럼 ('포켓몬을 고르세요'). 테마는 자기 칸을 비우게 바꿔 쓴다."""
         self.d_num.configure(text="")
         self.d_art.configure(image="", text="포켓몬을 고르세요", fg=U.FG_FAINT)
+        self._paint_fav(None)
         for w in (self.d_name, self.d_gender, self.d_lv, self.d_sub):
             w.configure(text="")
         self._fish_line(None)
@@ -3759,11 +3899,12 @@ def confirm_release(parent, app, mon):
     return out["v"]
 
 
-def release_many_text(mons, away=()):
+def release_many_text(mons, away=(), fav=()):
     """여러 마리 놓아주기 확인 창에 적을 것: (머리말, [(이름 줄, 표시)], [경고]).
 
     **한 마리 확인 창의 경고를 빠뜨리지 않는다** - 숨은 특성(10/22 사용자). 거기에 여러 마리라서 섞여
-    들어가기 쉬운 것들도 한데 모아 적는다: 이로치, 지닌 도구(가방으로 돌아간다), 탐험 중이라 빠지는 것.
+    들어가기 쉬운 것들도 한데 모아 적는다: 이로치, 지닌 도구(가방으로 돌아간다), 탐험 중이라 빠지는 것,
+    ★ 즐겨찾기라 빠지는 것 (게시판 #1147).
     창을 띄우지 않고도 검사할 수 있게 따로 둔다.
     """
     rows, hidden, shiny, held = [], [], [], []
@@ -3792,13 +3933,17 @@ def release_many_text(mons, away=()):
     if away:
         warns.append("탐험에 나가 있는 %d마리(%s)는 빼고 놓아줍니다."
                      % (len(away), ", ".join(m.get("info", {}).get("name", "?") for m in away)))
+    if fav:
+        warns.append("★ 즐겨찾기한 %d마리(%s)는 빼고 놓아줍니다."
+                     % (len(fav), ", ".join(m.get("info", {}).get("name", "?") for m in fav)))
     head = "%d마리를 놓아줄까요?" % len(mons)
     return head, rows, warns
 
 
-def confirm_release_many(parent, mons, away=()):
-    """여러 마리 놓아주기 확인. 몇 마리인지, 이름 전부, 경고 모음. 이름이 많으면 목록 칸이 굴러간다."""
-    head, rows, warns = release_many_text(mons, away)
+def confirm_release_many(parent, mons, away=(), fav=()):
+    """여러 마리 놓아주기 확인. 몇 마리인지, 이름 전부, 경고 모음. 이름이 많으면 목록 칸이 굴러간다.
+    fav = ★ 즐겨찾기라 빼는 것 (#1147) - mons 에는 없다."""
+    head, rows, warns = release_many_text(mons, away, fav)
     win, f = _shell(parent, "놓아주기", 400, 260, danger=True)
     out = {"v": False}
     tk.Label(f, text=head, bg=U.BG, fg=U.FG, font=U.FONT_B, anchor="w").pack(anchor="w")

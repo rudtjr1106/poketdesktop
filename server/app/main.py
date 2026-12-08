@@ -220,6 +220,10 @@ class DesktopIn(BaseModel):
     on: bool
 
 
+class FavoriteIn(BaseModel):
+    on: bool
+
+
 class BoxIn(BaseModel):
     box: int = Field(ge=0, lt=1000)
 
@@ -1954,6 +1958,20 @@ def set_tint(pid: int, body: TintIn, ctx=Depends(current)):
     return {"ok": True, "pokemon": _decorate(db.row_to_mon(_own(uid, pid)))}
 
 
+@app.post("/api/pokemon/{pid}/favorite")
+def set_favorite(pid: int, body: FavoriteIn, ctx=Depends(current)):
+    """★ 즐겨찾기를 붙이거나 뗀다 (게시판 #1147 - 실수로 놓아주지 않게, ★ 붙은 것만 빨리 찾게).
+
+    붙은 포켓몬은 놓아줄 수 없다 (한 마리 길은 409, 여러 마리 길은 빼고 놓아준다 - release · _release_one).
+    내 포켓몬만 바꾼다 (남의 번호 · 없는 번호는 404). 돌려주는 것: {"ok", "favorite": 지금 값, "pokemon"}.
+    """
+    uid = ctx["user"]["id"]
+    _own(uid, pid)
+    db.run("UPDATE pokemon SET favorite=? WHERE id=? AND user_id=?", (1 if body.on else 0, pid, uid))
+    mon = db.row_to_mon(_own(uid, pid))
+    return {"ok": True, "favorite": bool(mon.get("favorite")), "pokemon": _decorate(mon)}
+
+
 @app.patch("/api/pokemon/{pid}")
 def set_nickname(pid: int, body: NicknameIn, ctx=Depends(current)):
     uid = ctx["user"]["id"]
@@ -1968,6 +1986,9 @@ def set_nickname(pid: int, body: NicknameIn, ctx=Depends(current)):
 def release(pid: int, ctx=Depends(current)):
     uid = ctx["user"]["id"]
     r = _own(uid, pid)
+    # ★ 즐겨찾기 (게시판 #1147) - 앱도 먼저 막지만 옛 앱(2.6.3)은 ★ 를 모른다. 이 말이 그대로 바닥에 뜬다
+    if _favorite(r):
+        raise HTTPException(409, _FAV_RELEASE)
     if expedition.is_away(uid, pid):
         raise HTTPException(409, _AWAY_RELEASE)
     # 여러 마리 길과 같은 제한 - 한쪽 길로만 배틀 중인 애를 놓을 수 있으면 막은 뜻이 없다
@@ -1975,7 +1996,9 @@ def release(pid: int, ctx=Depends(current)):
     if _fighting(uid, pid):
         raise HTTPException(409, _BATTLE_RELEASE)
     gone = _release_row(uid, r)
-    if gone is None:                         # 그사이 다른 요청(두 번 누르기 등)이 먼저 놓아줬다
+    if gone is None:                         # 그사이 다른 요청(두 번 누르기 등)이 먼저 놓아줬다 - 또는 ★ 가 붙었다
+        if _favorite(db.q1("SELECT * FROM pokemon WHERE id=? AND user_id=?", (pid, uid))):
+            raise HTTPException(409, _FAV_RELEASE)
         raise HTTPException(404, "그런 포켓몬이 없습니다.")
     name, held = gone
     msg = "%s 을(를) 보내주었습니다." % name
@@ -1986,6 +2009,12 @@ def release(pid: int, ctx=Depends(current)):
 
 _AWAY_RELEASE = "탐험에 나가 있는 포켓몬은 놓아줄 수 없습니다. 돌아온 뒤에 해 주세요."
 _BATTLE_RELEASE = "배틀 중인 포켓몬은 놓아줄 수 없습니다. 배틀이 끝난 뒤에 해 주세요."
+_FAV_RELEASE = "즐겨찾기(★)한 포켓몬은 놓아줄 수 없습니다. ★를 먼저 풀어 주세요."
+
+
+def _favorite(r):
+    """★ 즐겨찾기가 붙은 행인가 (게시판 #1147). 행이 없거나 칸이 없으면(옛 DB) False."""
+    return bool(r is not None and "favorite" in r.keys() and r["favorite"])
 
 
 def _release_row(uid, r):
@@ -1998,10 +2027,13 @@ def _release_row(uid, r):
     **지우기를 먼저 하고, 정말 지웠을 때만 도구를 돌려준다.** 예전 차례(도구 먼저 → 지우기)는 같은 놓아주기가
     겹쳐 오면 둘 다 SELECT 로 포켓몬을 보고 둘 다 가방에 도구를 넣었다 - 구애머리띠가 하나 더 생긴다.
     DELETE 의 rowcount 는 한 요청에만 1 이 나온다.
+
+    **★ 즐겨찾기가 붙은 줄은 지우지 않는다** (게시판 #1147, favorite=0 을 DELETE 에 건다) - 부른 쪽이 본 뒤 그사이
+    다른 창에서 ★ 를 붙였어도 놓아지지 않는다. 그때도 None 이다 (부른 쪽이 까닭을 다시 본다).
     """
     pid = int(r["id"])
     name = r["nickname"] or dex().name(r["species"])
-    cur = db.run("DELETE FROM pokemon WHERE id=? AND user_id=?", (pid, uid))
+    cur = db.run("DELETE FROM pokemon WHERE id=? AND user_id=? AND favorite=0", (pid, uid))
     if getattr(cur, "rowcount", 1) != 1:
         return None
     # 지닌 도구는 가방으로 돌려준다. 포켓몬과 같이 사라지면 4000원짜리
@@ -2028,6 +2060,8 @@ def release_many(body: ReleaseManyIn, ctx=Depends(current)):
       * 탐험에 나가 있다       - 한 마리 길과 같은 409 의 말
       * 지금 야생 배틀에 나가 있다 - 한 마리 길에는 없는 제한이다. 여러 마리는 박스 화면에서 한꺼번에
         고르는 것이라 배틀 중인 애가 모르고 섞이기 쉽다 (배틀 줄이 주인 없는 포켓몬을 가리키게 된다).
+      * ★ 즐겨찾기가 붙어 있다 (게시판 #1147) - 빼고 놓아준다. failed 에 "favorite": True 로 싣고(옛 앱은 까닭만
+        읽는다) 몇 마리인지 skippedFavorite 에 따로 센다. 알림 글은 "★ N마리는 놓아주지 않았습니다." 를 붙인다.
     """
     uid = ctx["user"]["id"]
     ids = []
@@ -2055,13 +2089,22 @@ def release_many(body: ReleaseManyIn, ctx=Depends(current)):
         done.append({"id": pid, "name": row["name"]})
         if row["held"]:
             bag.append(items.name_of(row["held"]))
-    msg = "%d마리를 보내주었습니다." % len(done) if done else "한 마리도 놓아주지 못했습니다."
-    if bag:
-        msg += " 지니고 있던 도구 %d개는 가방에 넣었습니다." % len(bag)
-    if failed:
-        # 앱의 Api._release_msg 와 같은 말 (나눠 보내거나 옛 서버로 한 마리씩 보내도 글이 같게)
-        msg += (" %d마리는 못 보냈습니다." if done else " (%d마리 모두 막혔습니다)") % len(failed)
-    return {"ok": True, "released": done, "failed": failed, "heldToBag": bag, "message": msg}
+    fav = sum(1 for x in failed if x.get("favorite"))
+    return {"ok": True, "released": done, "failed": failed, "heldToBag": bag, "skippedFavorite": fav,
+            "message": _release_msg(len(done), len(failed) - fav, len(bag), fav)}
+
+
+def _release_msg(n_done, n_failed, n_bag, n_fav=0):
+    """여러 마리 놓아주기 알림 글. 앱의 Api._release_msg 와 같은 말 (나눠 보내거나 옛 서버로 한 마리씩 보내도 글이 같게).
+    n_failed 는 ★ 로 뺀 것(n_fav)을 뺀 수다 - ★ 는 막힌 것이 아니라 일부러 뺀 것이라 따로 적는다 (게시판 #1147)."""
+    msg = "%d마리를 보내주었습니다." % n_done if n_done else "한 마리도 놓아주지 못했습니다."
+    if n_bag:
+        msg += " 지니고 있던 도구 %d개는 가방에 넣었습니다." % n_bag
+    if n_fav:
+        msg += " ★ %d마리는 놓아주지 않았습니다." % n_fav
+    if n_failed:
+        msg += (" %d마리는 못 보냈습니다." if (n_done or n_fav) else " (%d마리 모두 막혔습니다)") % n_failed
+    return msg
 
 
 def _release_id(x):
@@ -2086,16 +2129,27 @@ def _release_one(uid, pid):
     r = db.q1("SELECT * FROM pokemon WHERE id=? AND user_id=?", (pid, uid))
     if r is None:
         return "failed", {"id": pid, "reason": "그런 포켓몬이 없습니다."}
+    if _favorite(r):                         # ★ 즐겨찾기 (게시판 #1147) - 빼고 놓아준다
+        return _fav_kept(r)
     if expedition.is_away(uid, pid):
         why = _AWAY_RELEASE
     elif _fighting(uid, pid):
         why = _BATTLE_RELEASE
     else:
         gone = _release_row(uid, r)
-        if gone is None:                     # 그사이 다른 요청이 먼저 놓아줬다
+        if gone is None:                     # 그사이 다른 요청이 먼저 놓아줬다 - 또는 ★ 가 붙었다
+            now = db.q1("SELECT * FROM pokemon WHERE id=? AND user_id=?", (pid, uid))
+            if _favorite(now):
+                return _fav_kept(now)
             return "failed", {"id": pid, "reason": "그런 포켓몬이 없습니다."}
         return "done", {"name": gone[0], "held": gone[1]}
     return "failed", {"id": pid, "name": r["nickname"] or dex().name(r["species"]), "reason": why}
+
+
+def _fav_kept(r):
+    """★ 가 붙어 놓아주지 않은 한 마리 (여러 마리 놓아주기의 failed 한 줄). 옛 앱은 reason 만 읽는다."""
+    return "failed", {"id": int(r["id"]), "name": r["nickname"] or dex().name(r["species"]),
+                      "reason": _FAV_RELEASE, "favorite": True}
 
 
 # ---------------------------------------------------------------- 지닌 도구
