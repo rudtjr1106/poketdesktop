@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""가방 탭 안의 [도구 | 기술머신] 검사 (1.8.0).
+"""가방 탭 안의 [도구 | 기술머신 | 지닌 포켓몬] 검사 (1.8.0, 셋째 칸은 게시판 #1147).
 
     python client/test_bag_tabs.py
     python client/run_as_windows.py client/test_bag_tabs.py
@@ -9,7 +9,7 @@
 ## 무엇을 못 박나
 
   1. 탭 목록에서 '기술머신' 이 빠지고 '게시판' 이 생겼다. 가방은 그대로 있다.
-  2. 가방 탭을 열면 도구 칸이 뜨고, 머리줄에 [도구 | 기술머신] 이 있다.
+  2. 가방 탭을 열면 도구 칸이 뜨고, 머리줄에 [도구 | 기술머신 | 지닌 포켓몬] 이 있다.
   3. **기술머신 칸은 처음 눌렀을 때 만든다** (가방만 보는 사람은 목록을 안 받는다).
   4. 두 칸의 고르는 단추가 **같은 자리**에 있다 - 오갈 때 튀지 않는다.
   5. 돌아오면 아까 만든 칸 그대로다 (다시 만들지 않는다).
@@ -130,7 +130,7 @@ def find_seg(pane):
         for c in w.winfo_children():
             kids = c.winfo_children()
             if kids and all(k.winfo_class() == "Label" for k in kids) \
-                    and [k.cget("text") for k in kids] == ["도구", "기술머신"]:
+                    and [k.cget("text") for k in kids] == ["도구", "기술머신", "지닌 포켓몬"]:
                 return c
             got = walk(c)
             if got is not None:
@@ -173,7 +173,7 @@ def main():
     chk("기술머신은 아직 안 받았다", "tms" not in api.calls and tabs.tms is None,
         [c for c in api.calls if c == "tms"])
     seg_a = find_seg(tabs.bag)
-    chk("머리줄에 [도구 | 기술머신]", seg_a is not None)
+    chk("머리줄에 [도구 | 기술머신 | 지닌 포켓몬]", seg_a is not None)
     on = [k.cget("text") for k in seg_a.winfo_children() if k.cget("bg") == U.ACCENT]
     chk("  '도구' 가 골라져 있다", on == ["도구"], on)
     at_a = (seg_a.winfo_rootx() - hub.win.winfo_rootx(),

@@ -182,7 +182,8 @@ class BWBag(object):
         d, gap = s(44), s(10)
         if n * d + (n - 1) * gap > x9 - x0:
             gap = s(4)
-            d = max(s(36), int((x9 - x0 - (n - 1) * gap) / float(n)))
+            # (사이만 줄여 들면 고리는 그대로 - 사이를 줄인 덕에 남는 자리로 고리를 키우지 않는다)
+            d = max(s(36), min(d, int((x9 - x0 - (n - 1) * gap) / float(n))))
         now = self._pocket_now()
         cy = top // 2
         for i, (key, label) in enumerate(cells):

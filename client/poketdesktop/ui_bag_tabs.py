@@ -11,6 +11,8 @@
   · 한 번 만든 칸은 숨겨만 둔다. 다시 오면 보던 그대로다.
     단 도구 칸은 그사이 가방 속이 바뀌었거나(stale - 볼을 던짐 · 잡음 · 상점 …) 읽은 지 오래면(STALE_SEC)
     다시 읽는다 (게시판 #711 - 볼이 0개인데 열어 둔 가방에는 볼이 남아 보였다). 기술머신 칸은 그대로다.
+  · 셋째 칸 [지닌 포켓몬] (게시판 #1147, ui_bag_held) - 도구를 지닌 포켓몬만 모아 [벗기기] 로 가방에 넣는다.
+    지닌 것은 도구 칸 · 포켓몬 관리 창 어디서든 바뀌니 이 칸은 다시 볼 때마다 조용히 다시 받는다 (가볍다).
 """
 import time
 import tkinter as tk
@@ -18,10 +20,11 @@ import tkinter as tk
 from . import skins
 from . import ui_common as U
 from .ui_bag import BagWindow
+from .ui_bag_held import HeldWindow
 from .ui_tms import TmWindow
 
-KINDS = [("items", "도구"), ("tms", "기술머신")]
-CLASSES = {"items": BagWindow, "tms": TmWindow}
+KINDS = [("items", "도구"), ("tms", "기술머신"), ("holding", "지닌 포켓몬")]
+CLASSES = {"items": BagWindow, "tms": TmWindow, "holding": HeldWindow}
 STALE_SEC = 60            # 도구 칸을 다시 볼 때 이보다 오래 전에 읽었으면 다시 읽는다 (게시판 #711)
 
 
@@ -32,9 +35,9 @@ class BagTabs(object):
     def __init__(self, root, app, parent=None):
         self.root = root
         self.app = app
-        self.panes = {}           # 열쇠 -> BagWindow / TmWindow (처음 눌렀을 때 생긴다)
+        self.panes = {}           # 열쇠 -> BagWindow / TmWindow / HeldWindow (처음 눌렀을 때 생긴다)
         self.holders = {}
-        self.segs = []            # 칸마다 머리줄에 있는 [도구 | 기술머신] (점을 같이 칠한다)
+        self.segs = []            # 칸마다 머리줄에 있는 [도구 | 기술머신 | 지닌 포켓몬] (점을 같이 칠한다)
         self.current = None
         self.win = U.panel(parent, root, "포스크탑 — 가방",
                            1000, 664, 950, 600, self.close)
@@ -84,7 +87,15 @@ class BagTabs(object):
 
         **도구 칸에만 건다.** 기술머신 칸은 358줄이라 돌아올 때마다 받을 일이 아니다 (새 기술머신은 app.note_tms 가
         읽힌다). 읽는 중이면 또 읽지 않는다 (app.bag_changed 의 예약과 겹칠 때).
+
+        [지닌 포켓몬] 칸은 다시 볼 때마다 조용히 받는다 (게시판 #1147) - 지닌 것만이라 가볍고, 도구 칸 · 포켓몬 관리
+        창에서 지니게 하거나 벗겼을 수 있다.
         """
+        if self.current == "holding":
+            held = self.held
+            if held is not None and getattr(held, "alive", False) and not getattr(held, "_loading", False):
+                held.reload(quiet=True)
+            return
         pane = self.bag if self.current == "items" else None
         if pane is None or not getattr(pane, "alive", False) or getattr(pane, "_loading", False):
             return
@@ -98,6 +109,10 @@ class BagTabs(object):
     @property
     def tms(self):
         return self.panes.get("tms")
+
+    @property
+    def held(self):
+        return self.panes.get("holding")
 
     # ---------------- 끝 ----------------
     def close(self):

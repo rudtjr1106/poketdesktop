@@ -6,6 +6,7 @@
     Plates      올리브 빗금 칸 - 제목 · 포켓몬 찾기 · 모서리를 깎은 판 목록 (DP 파티 화면)
     Band        보라 설명 띠
     mid_column  가운데 키 큰 목록 칸의 폭 (두 칸이 같은 폭)
+    PANES       주머니가 아니라 가방 탭의 다른 칸인 열쇠 (기술머신 · 지닌 포켓몬)
 
 창 클래스는 이것들을 섞고 (class BagWindow(Scene, PocketDial, Plates, Band, ui_bag.BagWindow)),
 '무엇을 그릴지' 만 알려 준다 (_lcd_text, _plate_info …).
@@ -28,11 +29,13 @@ from . import kit as K
 T = ("scene",)
 
 # 다이얼 둘레의 주머니 (위에서부터 시계 방향). "tms" 는 기술머신 칸이다. "deco" 는 꾸미기 (버전 2) - 서버 가방이 아니라
-# /api/deco 에서 온 것을 도구처럼 섞어 둔다 (ui_bag.deco_items).
+# /api/deco 에서 온 것을 도구처럼 섞어 둔다 (ui_bag.deco_items). "holding" 은 지닌 포켓몬 칸 (게시판 #1147, bag_held.py).
 POCKETS = [("all", "전체"), ("held", "지닌\n도구"), ("megastone", "메가\n스톤"), ("zcrystal", "Z\n크리스탈"),
            ("form", "폼\n도구"), ("stone", "진화의\n돌"), ("ev", "노력치"), ("iv", "단련"),
-           ("misc", "기타"), ("ball", "볼"), ("deco", "꾸미기"), ("tms", "기술\n머신")]
-POCKET_NAME = dict(B.CAT_KR, all="전체", tms="기술머신")
+           ("misc", "기타"), ("ball", "볼"), ("deco", "꾸미기"), ("tms", "기술\n머신"), ("holding", "지닌\n포켓몬")]
+POCKET_NAME = dict(B.CAT_KR, all="전체", tms="기술머신", holding="지닌 포켓몬")
+# 도구 칸의 주머니가 아니라 가방 탭의 다른 칸인 것 - 누르면 그 칸으로 넘어간다 (든 개수를 세지 않는다)
+PANES = ("tms", "holding")
 
 # 가운데 키 큰 목록 칸 (도구 칸 · 기술머신 칸이 같은 폭). 왼쪽 다이얼을 뺀 나머지의 52% -
 # 작은 창(980)에서도 290pt 는 지키고, 큰 창에서는 480pt 에서 멈춘다 (오른쪽 판 칸이 너무 좁아지지 않게).
@@ -390,6 +393,9 @@ class PocketDial(object):
         cx, cy = LW // 2, (dy1 + dy2) // 2
         pr = U.h(24)
         R = max(U.h(70), min((dy2 - dy1) // 2 - pr - 4, LW // 2 - pr - 6))
+        n = len(POCKETS)
+        # 둘레에 단추가 다 들게 (주머니가 늘면 단추를 조금 줄인다 - 테 두께만큼 띄운다)
+        pr = max(U.h(18), min(pr, int(math.pi * R / n) - 2))
         cv.create_oval(cx - R - pr - 8, cy - R - pr - 8, cx + R + pr + 8, cy + R + pr + 8, fill=TAN, outline="",
                        tags=T)
         inner = R - pr - 8
@@ -411,7 +417,6 @@ class PocketDial(object):
                        tags=T + ("refresh",))
         cv.tag_bind("refresh", "<Button-1>", lambda _e: self.reload())
         now = self._pocket_now()
-        n = len(POCKETS)
         for i, (key, label) in enumerate(POCKETS):
             a = math.radians(-90 + 360.0 * i / n)
             bx, by = cx + R * math.cos(a), cy + R * math.sin(a)
@@ -629,13 +634,14 @@ class Plates(object):
                    width=lx2 - lx1 - 40, tags=T)
 
 
-def list_box(view, cv, x0, W, LH, colors=None):
-    """초록 칸(colors 를 주면 그 색) + 흰 목록 상자를 그리고 안쪽 사각형을 돌려준다 (ix1, iy1, ix2, iy2)."""
+def list_box(view, cv, x0, W, LH, colors=None, top=0):
+    """초록 칸(colors 를 주면 그 색) + 흰 목록 상자를 그리고 안쪽 사각형을 돌려준다 (ix1, iy1, ix2, iy2).
+    top 을 주면 그 y 부터 (지닌 포켓몬 칸 - 위에 보라 띠가 있다)."""
     from . import GREEN, GREEN_IN, GREEN_LINE
     fill, line, inner = colors or (GREEN, GREEN_LINE, GREEN_IN)
-    cv.create_rectangle(x0, 0, W, LH, fill=fill, outline="", tags=T)
-    cv.create_rectangle(x0 + 2, 2, W - 2, LH - 2, outline=line, width=4, tags=T)
-    cv.create_rectangle(x0 + 6, 6, W - 6, LH - 6, outline=inner, width=2, tags=T)
-    bx1, by1, bx2, by2 = x0 + U.h(14), U.h(12), W - U.h(14), LH - U.h(12)
+    cv.create_rectangle(x0, top, W, LH, fill=fill, outline="", tags=T)
+    cv.create_rectangle(x0 + 2, top + 2, W - 2, LH - 2, outline=line, width=4, tags=T)
+    cv.create_rectangle(x0 + 6, top + 6, W - 6, LH - 6, outline=inner, width=2, tags=T)
+    bx1, by1, bx2, by2 = x0 + U.h(14), top + U.h(12), W - U.h(14), LH - U.h(12)
     K.framed(cv, bx1, by1, bx2, by2, 8, "#ffffff", LIST_FRAME, LIST_IN, lw=3, iw=3, tags=T)
     return bx1 + U.h(10), by1 + U.h(10), bx2 - U.h(10), by2 - U.h(8)

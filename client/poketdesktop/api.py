@@ -521,6 +521,11 @@ class Api(object):
     def unhold(self, pid):
         return self._call("DELETE", "/api/pokemon/%d/hold" % pid)
 
+    def held_pokemon(self):
+        """도구를 지닌 포켓몬만 (게시판 #1147) - 가방의 [지닌 포켓몬] 칸. 줄에 쓸 것만 온다 (상자 전체보다 훨씬 가볍다).
+        이 길을 모르는 옛 서버는 405 (또는 404) - 부르는 쪽(ui_bag_held)이 '서버 업데이트 뒤에' 를 적는다."""
+        return self._call("GET", "/api/pokemon/held").get("pokemon") or []
+
     def set_evs(self, pid, evs, buy=False, dry=True, cost=None):
         """노력치 한 번에 맞추기 (2.1.3, 게시판 #450). evs = {능력: 맞출 값}. dry 면 계획만 (아무것도 안 바뀐다).
         buy = 모자란 도구를 상점 값에 사서 쓴다, cost = 물어보고 받은 값 (그사이 달라졌으면 서버가 안 쓴다)."""
