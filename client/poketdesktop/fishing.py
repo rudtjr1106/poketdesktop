@@ -383,6 +383,18 @@ class Hold(object):
 
 
 # ---------------------------------------------------------------- 연못 창
+def paint_alpha(win, ov):
+    """설정의 '포켓몬 투명도' 를 연못 · 화단 창에 입힌다 (게시판 #1168 - 바탕화면 포켓몬처럼 비쳐 보이게).
+    그대로(100%)면 손대지 않는다 - 예전과 똑같은 창이다 (overlay.Pet 과 같다). 바꾸면 overlay.apply_alpha 가 다시 칠한다
+    (alpha_also). 말풍선 · 안내 글은 읽어야 해서 따르지 않는다."""
+    a = config.pet_alpha(getattr(ov, "settings", None))
+    if a < 1.0:
+        try:
+            win.attributes("-alpha", a)
+        except Exception:                                   # noqa: BLE001
+            pass
+
+
 class Pond(object):
     """연못 창 하나 (풀숲 · 보따리와 같은 방식의 작은 창). 그림은 fishing_art 가 그린다."""
 
@@ -401,6 +413,7 @@ class Pond(object):
         # 자리를 먼저 - 만들자마자 엉뚱한 곳에 한 번 떴다 옮겨 가는 것이 보이지 않게 (overlay.Pet 과 같다)
         self.win.geometry("+%d+%d" % (self.x, self.y))
         bg = PLAT.transparent_window(self.win, "#%02x%02x%02x" % self.key)
+        paint_alpha(self.win, ov)
         self.view = PLAT.SpriteView(self.win, bg, self.fw, self.fh, cursor="hand2")
         self.label = self.view.widget
         # 맥은 상태마다 그림을 따로 만들면 클릭 자리(알파 합)가 그때그때 달라진다 - 처음에 전부 만들어 둔다
@@ -637,6 +650,10 @@ class FishingController(object):
         self._splash = 0
         self._reel_hidden = False
         self._home = None
+
+    def alpha_win(self):
+        """'포켓몬 투명도' 를 따르는 창 (overlay.alpha_also, 게시판 #1168) - 연못이 없으면 None."""
+        return self.pond.win if self.pond is not None else None
 
     def rect(self):
         """연못 자리 (x1, y1, x2, y2) - 풀숲 · 알이 피한다. 안 보이면 None."""

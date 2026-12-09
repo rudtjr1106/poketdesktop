@@ -20,6 +20,7 @@ API 계약(design-notes/2026-11-26-garden-plan.md 'API 계약') 모양의 카드
  11. 먹이 응답에 evolve 가 있으면 진화 연출 (가방의 진화 도구와 같은 길 - app.show_evolutions)
  12. show_friend(view) → 내 화단 숨고 친구 화단 흐리게, 누르면 visit_water; None → 내 화단
  13. play_water · spot                                14. 풀숲 · 알이 연못과 화단을 둘 다 피한다
+     14b. 연못 · 화단도 '포켓몬 투명도' 를 따른다 (게시판 #1168) - 새로 세울 때 · 설정을 바꿀 때. 말풍선은 또렷하게
  15. 설정 · 트레이 '텃밭 보이기' (물뿌리개를 한 번 쓴 뒤에만) · 안내 셋 순서
  16. 정리 뒤 남는 창 · after 없음, 그리는 중 예외 없음
 """
@@ -295,6 +296,7 @@ class MiniApp(object):
         self.fishing = FI.FishingController(self)
         self.garden = GD.GardenController(self)
         ov.avoid = [self.fishing.rect, self.garden.rect]
+        ov.alpha_also = [self.fishing.alpha_win, self.garden.alpha_win]     # app.start_ui 와 같다
 
     def notify(self, m):
         self.notes.append(m)
@@ -1308,6 +1310,58 @@ def avoid_part(root, ov, app):
     ov.avoid = [fz.rect, gd.rect]
 
 
+def win_alpha(w):
+    try:
+        return round(float(w.attributes("-alpha")), 2)
+    except Exception as e:                                  # noqa: BLE001
+        return repr(e)
+
+
+def alpha_part(root, ov, app):
+    print("=== 14b. 연못 · 화단도 '포켓몬 투명도' 를 따른다 (게시판 #1168) ===")
+    from poketdesktop import ui_settings as ST
+    gd, fz = app.garden, app.fishing
+    chk("연못 · 화단이 다 떠 있다", gd.planter is not None and fz.pond is not None, (gd.planter, fz.pond))
+    was = app.settings.get("petOpacity", 100)
+    app.settings["petOpacity"] = 100
+    ov.apply_alpha()
+    chk("그대로(100%)면 둘 다 또렷하다", win_alpha(fz.pond.win) == 1.0 and win_alpha(gd.planter.win) == 1.0,
+        (win_alpha(fz.pond.win), win_alpha(gd.planter.win)))
+    chk("alpha_win 은 지금 창 (연못 · 화단)", fz.alpha_win() is fz.pond.win and gd.alpha_win() is gd.planter.win)
+    stub = type("S", (), {"app": app, "_save": lambda self: None})()
+    ST.SettingsWindow._set_alpha(stub, 60)              # 설정 창의 '포켓몬 투명도' 60% (= 또렷함 40)
+    settle(root, 0.05)
+    chk("설정에서 바꾸면 떠 있는 연못 · 화단에 바로 입힌다 (overlay.apply_alpha → alpha_also)",
+        app.settings["petOpacity"] == 40 and win_alpha(fz.pond.win) == 0.4 and win_alpha(gd.planter.win) == 0.4,
+        (app.settings["petOpacity"], win_alpha(fz.pond.win), win_alpha(gd.planter.win)))
+    fz.show_tip()
+    tip = fz.tip
+    chk("  연못 말풍선은 또렷하게 (글을 읽어야 한다)", tip is not None and win_alpha(tip) == 1.0,
+        tip and win_alpha(tip))
+    fz.hide_tip()
+    x, y = gd.planter.x, gd.planter.y
+    p2 = GD.Planter(gd, x, y)
+    q2 = FI.Pond(fz, fz.pond.x, fz.pond.y)
+    chk("새로 세우는 화단 · 연못도 처음부터 따른다", win_alpha(p2.win) == 0.4 and win_alpha(q2.win) == 0.4,
+        (win_alpha(p2.win), win_alpha(q2.win)))
+    p2.destroy()
+    q2.destroy()
+    real = ov.alpha_also
+
+    def boom():
+        raise RuntimeError("x")
+    ov.alpha_also = [boom, lambda: None] + list(real)
+    ST.SettingsWindow._set_alpha(stub, 0)
+    settle(root, 0.05)
+    chk("다시 그대로(0%)로 → 둘 다 또렷하게 (부르다 오류 · None 이 섞여도 나머지는 칠한다)",
+        win_alpha(fz.pond.win) == 1.0 and win_alpha(gd.planter.win) == 1.0,
+        (win_alpha(fz.pond.win), win_alpha(gd.planter.win)))
+    ov.alpha_also = real
+    app.settings["petOpacity"] = was
+    hid = GD.GardenController.alpha_win(type("G", (), {"planter": None})())
+    chk("화단이 없으면 alpha_win 은 None", hid is None and FI.FishingController.alpha_win(type("F", (), {"pond": None})()) is None)
+
+
 # ---------------------------------------------------------------- 15. 설정 · 트레이 · 안내
 def walk(w):
     yield w
@@ -1471,6 +1525,8 @@ def wiring_part(root, app):
         < src.index("        self.wild.start()\n        self.resume_battle()"))
     chk("  알 · 풀숲이 연못과 화단을 둘 다 피한다 (avoid 목록)",
         "self.overlay.avoid = [self.fishing.rect, self.garden.rect]" in src)
+    chk("  연못 · 화단이 '포켓몬 투명도' 를 따른다 (alpha_also 목록, 게시판 #1168)",
+        "self.overlay.alpha_also = [self.fishing.alpha_win, self.garden.alpha_win]" in src)
     chk("로그아웃 · 세션 끊김 · 종료가 텃밭을 치운다", src.count("        self._clear_garden()") == 3,
         src.count("        self._clear_garden()"))
     chk("영역이 바뀌면 화단도 다시 놓는다", "self.garden.reposition()" in
@@ -1549,6 +1605,7 @@ def main():
         race_part(root, ov, app)
         friend_part(root, ov, app)
         avoid_part(root, ov, app)
+        alpha_part(root, ov, app)
         settings_part(root, ov, app)
         wiring_part(root, app)
         clean_part(root, ov, app, errors)

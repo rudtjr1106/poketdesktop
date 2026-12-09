@@ -1047,6 +1047,9 @@ class Overlay(object):
         # 알 · 풀숲이 피할 자리 - 부르면 (x1, y1, x2, y2) 나 None 을 주는 것 하나 또는 그 목록.
         # 낚시터(연못) · 텃밭(화단)이 건다 (app.start_ui). avoid_rects() 로 읽는다
         self.avoid = None
+        # '포켓몬 투명도' 를 같이 따르는 바탕화면 창 - 부르면 창 하나나 None 을 주는 것들의 목록.
+        # 낚시터(연못) · 텃밭(화단)이 건다 (app.start_ui, 게시판 #1168). apply_alpha 가 같이 칠한다
+        self.alpha_also = []
         # 부화 연출을 이미 보여 준 알. 서버는 seen 을 받을 때까지 그 알을 계속
         # 실어 보내는데, 그때마다 알을 다시 세우면 태어난 뒤에도 알이 남는다.
         self.eggs_done = set()
@@ -1345,13 +1348,20 @@ class Overlay(object):
     def apply_alpha(self):
         """설정의 투명도를 지금 떠 있는 도트 전부에 입힌다.
 
-        내 포켓몬, 싸우는 상대(야생·투기장), 알까지다. 이름표와 체력바는
-        글자를 읽어야 해서 그대로 둔다.
+        내 포켓몬, 싸우는 상대(야생·투기장), 알, 낚시터 · 텃밭(alpha_also)까지다. 이름표와 체력바,
+        낚시터 · 텃밭의 말풍선은 글자를 읽어야 해서 그대로 둔다.
         """
         for p in list(self.pets.values()) + list(self.extra) + list(self.eggs.values()):
             self.paint_alpha(p.win)
             if getattr(p, "trail", None) is not None:
                 p.trail.set_alpha(self.alpha())       # 클릭 통과를 다시 건다 (윈도우)
+        for get in list(getattr(self, "alpha_also", None) or ()):     # __init__ 를 건너뛴 검사용 Overlay 에도
+            try:
+                w = get()
+            except Exception:                               # noqa: BLE001
+                w = None
+            if w is not None:
+                self.paint_alpha(w)
 
     def clear(self):
         """화면의 도트를 전부 없앤다.

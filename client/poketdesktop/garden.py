@@ -177,6 +177,7 @@ class Planter(object):
         # 자리를 먼저 - 만들자마자 엉뚱한 곳에 한 번 떴다 옮겨 가는 것이 보이지 않게 (overlay.Pet 과 같다)
         self.win.geometry("+%d+%d" % (self.x, self.y))
         bg = PLAT.transparent_window(self.win, "#%02x%02x%02x" % self.key)
+        FI.paint_alpha(self.win, ov)          # '포켓몬 투명도' (게시판 #1168 - 연못과 같다)
         self.view = PLAT.SpriteView(self.win, bg, self.fw, self.fh, cursor="hand2")
         self.label = self.view.widget
         # 누름 · 끌기 · 뗌 (GardenController.on_down - 끌면 옮기고, 안 끌고 떼면 그 화분을 누른 것)
@@ -373,6 +374,10 @@ class GardenController(object):
         self._tip_slot = None
         self._friend_tap = 0.0
         self._feeding = set()
+
+    def alpha_win(self):
+        """'포켓몬 투명도' 를 따르는 창 (overlay.alpha_also, 게시판 #1168) - 화단이 없으면 None."""
+        return self.planter.win if self.planter is not None else None
 
     def rect(self):
         """화단 자리 (x1, y1, x2, y2) - 풀숲 · 알이 피한다. 안 보이면 None."""

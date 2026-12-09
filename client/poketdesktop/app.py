@@ -515,6 +515,7 @@ class App(object):
             from .garden import GardenController
             self.garden = GardenController(self)
         self.overlay.avoid = [self.fishing.rect, self.garden.rect]     # 알 · 풀숲이 연못과 화단을 피한다
+        self.overlay.alpha_also = [self.fishing.alpha_win, self.garden.alpha_win]   # '포켓몬 투명도' 도 따른다 (#1168)
         if self.expedition is None:
             from . import expedition_ui
             self.expedition = expedition_ui.Desk(self)
