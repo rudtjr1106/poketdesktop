@@ -19,6 +19,7 @@ DP 의 위 화면 · 글상자 · 아래 화면 세 캔버스를 그대로 두�
 """
 import tkinter as tk
 
+from ... import stage_text as STG
 from ..dp import DIM, WHITE, kit
 from ..dp import battle as DB
 from ..dp.battle import CAT_COLOR, CAT_KR, F, GENDER, HP_COLORS, MOVE_OFF, U, Z, ball, hp_colors
@@ -573,6 +574,7 @@ def shadow(cv, cx, cy, rx, ry):
 
 class SwDuel(SwLower):
     """1 대 1 배틀 창의 위 화면 (DP DPDuel 의 _scene · _namebox · _show_banner 자리)."""
+    STAGE_COLORS = STG.DARK      # 능력 변화 빛깔 (#1183) - 남색 이름표
 
     def _plate_h(self, mine):
         """이름표 높이 (.hpk 처럼 빽빽하게 - 이름 · 특성 줄 · 막대 · 체력 숫자)."""

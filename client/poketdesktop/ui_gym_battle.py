@@ -30,6 +30,7 @@ from common.korean import natural
 
 from . import battle_fx as FX
 from . import battle_trap as TR
+from . import stage_text as STG
 from . import effects, skins, sprite_cache, sprites
 from . import sendout_fx as SO
 from . import battle_zoom as Z
@@ -521,6 +522,7 @@ class GymBattleWindow(Z.Resizable):
         mon = self.shown.get(who)
         cv = self.cv
         if not mon:
+            STG.clear(cv, "stg_" + who)
             for k in ("name", "lv", "status", "ability"):
                 cv.itemconfigure(items[k], text="")
             return
@@ -534,10 +536,8 @@ class GymBattleWindow(Z.Resizable):
             bits.insert(0, ui_gimmick.tera_tag(mon))     # 테라스탈한 동안 (2.5.0)
         if TR.bound_tag(mon):
             bits.append(TR.bound_tag(mon))               # 조이기류에 붙잡혀 있다 (게시판 #664)
-        kr = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방", "spe": "스피드", "acc": "명중", "eva": "회피"}
-        for k, v in stages.items():
-            bits.append("%s%+d" % (kr.get(k, k), v))
-        cv.itemconfigure(items["status"], text="  ".join(bits))
+        # 능력 변화는 상태 글 뒤에 올라감 · 내려감 빛깔로 한 조각씩 (게시판 #1183)
+        STG.after(cv, items["status"], "  ".join(bits), stages, STG.DARK, tag="stg_" + who)
         cv.itemconfigure(items["ability"], text=mon.get("abilityKr") or "")
         self._bar(who, mon.get("hp") if hp is None else hp, mon.get("maxhp") or 1)
 

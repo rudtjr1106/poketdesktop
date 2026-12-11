@@ -49,6 +49,7 @@ from . import arena_layout as L
 from . import battle_fx as FX
 from . import config
 from . import mega_fx
+from . import stage_text as STG
 from . import tera_fx
 from . import ui_common as U
 
@@ -946,8 +947,9 @@ class ArenaDouble(A.Arena):
             self.float_over(pet, ev.get("abilityKr") or A._short(ev.get("text")), "#ffd66b")
         elif t == "stat":
             n = int(ev.get("change") or 0)
+            # 올라감 주황 · 내려감 파랑 - 배틀 창 이름표 · 기술 연출 화살표와 같은 짝 (게시판 #1183, 예전에는 거꾸로였다)
             self.float_over(pet, "%s %+d" % (STAGE_KR.get(ev.get("stat"), ev.get("stat") or ""), n),
-                            "#7fd7ff" if n > 0 else "#ff9d55")
+                            STG.color(n > 0, STG.DARK))
         elif t == "zpower":
             self.float_over(pet, "Z기술!", "#ffd23c")
         else:

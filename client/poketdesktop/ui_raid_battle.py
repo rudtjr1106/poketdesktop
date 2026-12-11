@@ -37,6 +37,7 @@ from .ui_common import run_async
 from .ui_gym import shade
 from .ui_gym_battle import CAT_COLOR, CAT_KR, FX_SCALE, _FxStage, hp_color
 from . import mon_size as MS
+from . import stage_text as STG
 from . import ui_gimmick
 from . import ui_mega
 from .ui_mega import MegaToggle
@@ -76,6 +77,7 @@ def _key(ev):
 @skins.skinnable
 class RaidBattleWindow(Z.Resizable):
     ZOOM_KIND = "raid"
+    STAGE_COLORS = STG.DARK     # 보스 능력 변화의 올라감 · 내려감 빛깔 (#1183) - 밝은 줄의 테마(DP · Pt · 금은)는 LIGHT
     ZOOM_W, ZOOM_SCENE, ZOOM_MSG, ZOOM_CMD, ZOOM_MIN_SCENE = W, SCENE_H, MSG_H, CMD_H, MIN_SCENE_H
 
     def __init__(self, app, data, on_close=None):
@@ -363,15 +365,11 @@ class RaidBattleWindow(Z.Resizable):
             b = self.view.get("boss") or {}
             cv.itemconfigure(self.boss_name,
                              text="%s  Lv.%d" % (b.get("name") or "", b.get("level") or 0))
-            bits = []
-            if (mon or b).get("statusKr"):
-                bits.append((mon or b)["statusKr"])
-            for k, v in ((mon or b).get("stages") or {}).items():
-                bits.append("%s%+d" % ({"atk": "공", "def": "방", "spa": "특공",
-                                        "spd": "특방", "spe": "스피드"}.get(k, k), v))
-            if (mon or b).get("raged"):
-                bits.append("분노")
-            cv.itemconfigure(self.status_text, text="  ".join(bits))
+            # 상태 · 능력 변화 · 분노를 한 줄 가운데에. 능력 변화는 올라감 · 내려감 빛깔 (게시판 #1183)
+            parts = [((mon or b).get("statusKr") or "", None)]
+            parts += STG.stage_parts((mon or b).get("stages"), self.STAGE_COLORS)
+            parts.append(("분노" if (mon or b).get("raged") else "", None))
+            STG.centered(cv, self.status_text, None, parts, tag="stg_boss")
             cur = (mon or b).get("hp") if hp is None else hp
             self._boss_bar(cur, (mon or b).get("maxhp") or 1)
             return

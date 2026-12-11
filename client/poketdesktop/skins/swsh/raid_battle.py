@@ -11,6 +11,7 @@
 """
 import tkinter as tk
 
+from ... import stage_text as STG
 from ..dp import raid_battle as DPR
 from ..dp.battle import HP_COLORS
 from ..dp import kit
@@ -21,6 +22,7 @@ BOSS = DPR.BOSS
 
 
 class RaidBattleWindow(SwLower, DPR.RaidBattleWindow):
+    STAGE_COLORS = STG.DARK     # 보스 능력 변화 빛깔 (#1183)
 
     def _scene(self):
         s = U.h

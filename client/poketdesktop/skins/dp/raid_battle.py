@@ -13,6 +13,7 @@
 """
 import tkinter as tk
 
+from ... import stage_text as STG
 from ... import ui_raid_battle as RB
 from . import DIM, INK, PLATE_SEL, kit, tone
 from .battle import (BAR_CASE, BAR_LABEL, BAR_TRACK, F, PLATE_EDGE, PLATE_FILL, DPLower, U, backdrop, hp_colors,
@@ -23,6 +24,7 @@ SHIELD, SHIELD_LO = "#6aa8f0", "#3a78c8"
 
 
 class RaidBattleWindow(DPLower, RB.RaidBattleWindow):
+    STAGE_COLORS = STG.LIGHT     # 보스 능력 변화 빛깔 (#1183)
     FORFEIT_TEXT = "물러나기"
     DONE_TEXT = "닫기"
     SWITCH_ASK = "누구로 바꿀까? 교체한 라운드에는 공격하지 못합니다."

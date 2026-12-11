@@ -13,6 +13,7 @@
 """
 import tkinter as tk
 
+from ... import stage_text as STG
 from ..dp import kit
 from ..dp import raid_battle as DPR
 from . import BG, CYAN, DEEP, DIMT, HP_TRACK, LINE, PANEL_HI, PLATE_BG, STAGE_TOP, TEXT, mix
@@ -23,6 +24,7 @@ SHIELD, SHIELD_INK = "#5aa6f2", "#8fc4f7"
 
 
 class RaidBattleWindow(BWLower, DPR.RaidBattleWindow):
+    STAGE_COLORS = STG.DARK     # 보스 능력 변화 빛깔 (#1183)
 
     def _commands(self):
         BWLower._commands(self)

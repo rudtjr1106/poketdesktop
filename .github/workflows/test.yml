@@ -379,6 +379,9 @@ jobs:
       - name: 붙잡힘 표시 · 교체 잠금 (진짜 Tk)
         if: matrix.shard == 3
         run: python client/test_trap_ui.py
+      - name: 능력 변화 올라감 · 내려감 빛깔 - 관장 · 실시간 · 레이드, 테마 일곱 (진짜 Tk)
+        if: matrix.shard == 3
+        run: python client/test_stage_colors.py
       # 배틀 창 크기 (1.10.3): 배틀 창을 끌어서 키우고 줄일 때 장면·도트·글자가 함께 따라가는지,
       # 어느 크기에서도 눌리는 것이 없는지, 판(고르던 칸·재생)이 그대로인지, 바꾼 크기를 기억하는지
       - name: 배틀 창 크기 (끌어서 바꿔 본다)
@@ -825,6 +828,8 @@ jobs:
           python client/test_hide_ui.py
       - name: 붙잡힘 표시 · 교체 잠금 (진짜 Tk)
         run: python client/test_trap_ui.py
+      - name: 능력 변화 올라감 · 내려감 빛깔 (진짜 Tk)
+        run: python client/test_stage_colors.py
       - name: 챔피언리그 독도 (진짜 Tk)
         run: python client/test_champion_ui.py
       # 2.1.2: 상점 맨 위 랜덤 캡슐 띠 - 돈으로 1회 · 10회 (기본 테마 + DP 테마), 뽑기 기계 돈 모드

@@ -36,6 +36,7 @@ from common import tint as T
 
 from ... import battle_zoom as Z
 from ... import sprite_cache, sprites
+from ... import stage_text as STG
 from ...battle_trap import COLOR as BOUND_COLOR, bound_tag
 from ...ui_common import TYPE_COLOR, run_async
 from ...ui_gimmick import tera_tag
@@ -910,6 +911,7 @@ class DPDuel(DPLower):
 
     글상자 · 아래 화면은 DPLower 가 그리고, 여기서는 위 화면(두 포켓몬 · 이름표)만 그린다.
     """
+    STAGE_COLORS = STG.LIGHT     # 능력 변화 빛깔 (#1183) - 밝은 이름표. 어두운 이름표의 테마(BW)는 DARK
 
     # 상대 이름표에 체력 숫자를 적나 (기본 창과 같게: 관장 창은 적고, 실시간 창은 상대 체력을 숨긴다)
     FOE_HP = True
@@ -1049,10 +1051,11 @@ class DPDuel(DPLower):
             cv.create_text(x + tw // 2, y, text=bound, fill=kit.look_of(col)[3], font=f, anchor="center",
                            tags=("st_" + who, items["tag"]))
             x += tw + U.h(6)
-        kr = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방", "spe": "스피드", "acc": "명중", "eva": "회피"}
-        bits = ["%s%+d" % (kr.get(k, k), v) for k, v in (mon.get("stages") or {}).items()]
-        if bits:
-            kit.text(cv, x, y, "  ".join(bits), f, fill="#2860c0", anchor="w", tags=("st_" + who, items["tag"]))
+        # 능력 변화: 올라감 · 내려감 빛깔로 한 조각씩 (게시판 #1183 - 예전에는 모두 #2860c0 한 빛깔)
+        for i, (t, up) in enumerate(STG.bits(mon.get("stages"))):
+            t = (STG.GAP if i else "") + t
+            kit.text(cv, x, y, t, f, fill=STG.color(up, self.STAGE_COLORS), anchor="w", tags=("st_" + who, items["tag"]))
+            x += kit.tkfont_of(cv, f).measure(t)
         self._bar(who, mon.get("hp") if hp is None else hp, mon.get("maxhp") or 1)
 
     def _plate_note(self, who, mon):

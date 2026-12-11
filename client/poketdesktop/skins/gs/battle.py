@@ -20,6 +20,7 @@
 import tkinter as tk
 
 from ..dp import battle as DB
+from ... import stage_text as STG
 from ..dp import kit
 from ..dp.battle import CAT_COLOR, CAT_KR, F, GENDER, HP_COLORS, MOVE_Z, STATUS, U, Z, ball, hp_colors
 from . import AMBER, BROWN, DIM, INK, INK2, PAPER, SEL, SEP
@@ -564,10 +565,11 @@ class GBDuel(GBLower):
             cv.create_rectangle(x, ry - th // 2, x + tw, ry + th // 2, fill=col, outline="", tags=tg)
             cv.create_text(x + tw // 2, ry, text=bound, fill=kit.look_of(col)[3], font=f, anchor="center", tags=tg)
             x += tw + s(6)
-        kr = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방", "spe": "스피드", "acc": "명중", "eva": "회피"}
-        bits = ["%s%+d" % (kr.get(k, k), v) for k, v in (mon.get("stages") or {}).items()]
-        if bits:
-            kit.text(cv, x, ry, "  ".join(bits), f, fill="#2860c0", anchor="w", tags=tg)
+        # 능력 변화: 올라감 · 내려감 빛깔로 한 조각씩 (게시판 #1183)
+        for i, (t, up) in enumerate(STG.bits(mon.get("stages"))):
+            t = (STG.GAP if i else "") + t
+            kit.text(cv, x, ry, t, f, fill=STG.color(up, self.STAGE_COLORS), anchor="w", tags=tg)
+            x += kit.tkfont_of(cv, f).measure(t)
         self._bar(who, mon.get("hp") if hp is None else hp, mon.get("maxhp") or 1)
 
     def _show_banner(self, who, text):

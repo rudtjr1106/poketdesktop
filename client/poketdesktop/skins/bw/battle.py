@@ -20,6 +20,7 @@ import tkinter as tk
 
 from PIL import Image, ImageTk
 
+from ... import stage_text as STG
 from ..dp import battle as DB
 from ..dp import kit
 from . import (BG, CARD, CYAN, DEEP, DIMT, FAINT, GLOW_BG, GLOW_FAR, HP_TRACK, LINE, LINE_HI, PAD_EDGE,
@@ -436,6 +437,7 @@ class BWLower(object):
 # ---------------------------------------------------------------- 1 대 1 장면 (관장 · 실시간)
 class BWDuel(BWLower):
     """DP 의 DPDuel 앞에 섞어 위 화면(장면 · 이름표 · 알림)을 시안 H 로 그린다."""
+    STAGE_COLORS = STG.DARK      # 능력 변화 빛깔 (#1183) - 어두운 이름표
 
     def _plate_h(self, mine):
         """이름표 높이 (시안 .hp 처럼 낮게 - 체력 숫자가 있는 판만 한 줄 더)."""

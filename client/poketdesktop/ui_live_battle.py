@@ -33,6 +33,7 @@ from common.korean import natural
 
 from . import battle_fx as FX
 from . import battle_trap as TR
+from . import stage_text as STG
 from . import effects, skins, sprite_cache, sprites
 from . import sendout_fx as SO
 from . import battle_zoom as Z
@@ -492,6 +493,7 @@ class LiveBattleWindow(Z.Resizable):
         cv = self.cv
         cv.itemconfigure(it["who"], text=self.who_tag(who))
         if not mon:
+            STG.clear(cv, "stg_" + who)
             for k in ("name", "lv", "status"):
                 cv.itemconfigure(it[k], text="")
             return
@@ -505,11 +507,8 @@ class LiveBattleWindow(Z.Resizable):
             bits.append(mon["statusKr"])
         if TR.bound_tag(mon):
             bits.append(TR.bound_tag(mon))             # 조이기류에 붙잡혀 있다 (게시판 #664)
-        kr = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방",
-              "spe": "스피드", "acc": "명중", "eva": "회피"}
-        for k, v in (mon.get("stages") or {}).items():
-            bits.append("%s%+d" % (kr.get(k, k), v))
-        cv.itemconfigure(it["status"], text="  ".join(bits))
+        # 능력 변화는 상태 글 뒤에 올라감 · 내려감 빛깔로 한 조각씩 (게시판 #1183)
+        STG.after(cv, it["status"], "  ".join(bits), mon.get("stages"), STG.DARK, tag="stg_" + who)
         self._bar(who, mon.get("hp") if hp is None else hp, mon.get("maxhp") or 1)
 
     def _bar(self, who, hp, maxhp):

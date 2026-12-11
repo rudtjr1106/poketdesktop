@@ -35,6 +35,7 @@ from common.korean import natural
 from . import battle_fx as FX
 from . import platform_os as PLAT
 from . import sprite_cache, sprites
+from . import stage_text as STG
 from . import ui_common as U
 from . import ui_gimmick
 from .ui_common import run_async
@@ -318,6 +319,7 @@ class DoubleBattleWindow(object):
         if mark is not None:
             cv.itemconfigure(it["bg"], outline=mark, width=3 if mark != "#39415e" else 2)
         if not mon:
+            STG.clear(cv, "stg_" + key)
             for k in ("name", "lv", "status", "hp"):
                 cv.itemconfigure(it[k], text="")
             x0, y0, _bw, bh = it["bar_geom"]
@@ -331,9 +333,8 @@ class DoubleBattleWindow(object):
             bits.append(ui_gimmick.tera_tag(mon))
         if mon.get("statusKr"):
             bits.append(mon["statusKr"])
-        for k, v in (mon.get("stages") or {}).items():
-            bits.append("%s%+d" % (STAGE_KR.get(k, k), v))
-        cv.itemconfigure(it["status"], text="  ".join(bits))
+        # 능력 변화는 상태 글 뒤에 올라감 · 내려감 빛깔로 한 조각씩 (게시판 #1183)
+        STG.after(cv, it["status"], "  ".join(bits), mon.get("stages"), STG.DARK, tag="stg_" + key, kr=STAGE_KR)
         self._bar(key, mon.get("hp") if hp is None else hp, mon.get("maxhp") or 1)
 
     def _bar(self, key, hp, maxhp):
