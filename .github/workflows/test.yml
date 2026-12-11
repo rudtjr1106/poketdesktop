@@ -657,6 +657,11 @@ jobs:
       - name: ★ 즐겨찾기 - 테마 일곱 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/smoke_favorite.py
+      # 포켓몬별 기술머신 (게시판 #1182): 상세 칸 '기술머신' 단추 · 배울 수 있는 가진 기술머신만 (이미 배움은 흐리게) ·
+      # 가르치기 (네 개면 같은 창에서 잊을 기술, #1125) · 배운 뒤 기술 칸 새로. 기본 테마 + dp · bw · pt · emerald · gs · swsh
+      - name: 포켓몬별 기술머신 - 테마 일곱 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/smoke_tm_for_mon.py
       # 시즌 4 (1.12.0): 배틀 창의 Z기술 단추, 악당 출현(검은 지도·악당 창), 길드전 칸 · 2.5.0: 테라스탈 단추
       - name: 테라스탈 · Z기술 단추 (진짜 Tk)
         if: matrix.shard == 1

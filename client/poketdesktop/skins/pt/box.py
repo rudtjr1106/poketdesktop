@@ -90,7 +90,7 @@ class BoxWindow(DPX.BoxWindow):
                   self.btn_multi_move, self.btn_multi_release, self.btn_multi_all, self.btn_multi_clear,
                   self.btn_multi_done, self.btn_prev, self.btn_next, self.btn_rename, self.btn_party_name,
                   self.btn_reload, self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order,
-                  self.btn_fav):
+                  self.btn_tms, self.btn_fav):
             P.to_capsule(b)
         P.to_capsule(self.btn_bond, "purple")
 
@@ -461,7 +461,8 @@ class BoxWindow(DPX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -567,7 +568,8 @@ class BoxWindow(DPX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -702,6 +704,7 @@ class BoxWindow(DPX.BoxWindow):
         self.btn_remember.layout(x2 - rw, y + s(2), x2, y + s(34))
         ow = self.btn_order.want_width(s(24))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
         self.btn_order.layout(x2 - rw - s(6) - ow, y + s(2), x2 - rw - s(6), y + s(34))
+        y += DPX.lay_tms(self, x1, x2, y + s(2), y + s(34), s(24))       # 기술머신 (게시판 #1182) - 기술 순서 왼쪽
         return y + s(40)
 
     def _d_bond(self, cv, d, x1, x2, y):

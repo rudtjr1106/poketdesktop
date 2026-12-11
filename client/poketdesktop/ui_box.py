@@ -139,6 +139,19 @@ def _text_width(widget, text, font):
     return f.measure(text)
 
 
+def _pad_x(w):
+    """pack 으로 담긴 위젯의 좌우 여백 합 (padx=6 은 양쪽 12, padx=(0, 6) 은 6)."""
+    try:
+        p = w.pack_info().get("padx", 0)
+    except tk.TclError:
+        return 0
+    try:
+        bits = [int(float(x)) for x in (p if isinstance(p, (tuple, list)) else str(p).split())]
+    except (TypeError, ValueError):
+        return 0
+    return 2 * bits[0] if len(bits) == 1 else sum(bits)
+
+
 def _species_of(dex, mon):
     """줄·상세 칸에 그릴 종 자료. 폼(1.13)이면 그 폼의 것 - 타입·종족값이 다르다 (스카이폼 쉐이미는 풀/비행)."""
     if not dex:
@@ -1224,6 +1237,16 @@ class BoxWindow(object):
         self.btn_order = U.ghost_button(mh, "기술 순서", self.do_move_order, height=28)
         self.btn_order.pack(side="right", padx=(0, 6))
         self.btn_order.configure(state="normal" if self.sel else "disabled")
+        # 기술머신 (게시판 #1182) - 이 포켓몬이 배울 수 있는 가진 기술머신 (ui_tm_for_mon). '기술 순서' 왼쪽에 두는데,
+        # 처음 폭(DETAIL_W)에서는 머리줄에 셋이 안 들어가서 그때는 바로 아랫줄 오른쪽 끝에 (_fit_move_head).
+        # 두 줄을 오가야 해서 상세 칸(p)에 만들고 in_ 으로 담는다.
+        self._mh = mh
+        self._mh2 = tk.Frame(p, bg=U.BG2)
+        self.btn_tms = U.ghost_button(p, "기술머신", self.do_tms, height=28)
+        self.btn_tms.configure(state="normal" if self.sel else "disabled")
+        self._mh_one = None
+        self._fit_move_head()
+        mh.bind("<Configure>", lambda _e: self._fit_move_head(), add="+")
         self.d_moves = tk.Frame(p, bg=U.BG2)
         self.d_moves.pack(fill="x")
         # 레벨업 때 자리가 없어 못 배운 기술. 있을 때만 기술 칸 바로 아래에
@@ -1248,6 +1271,32 @@ class BoxWindow(object):
         self.d_move_desc.pack(fill="x", padx=11, pady=(2, 8))
         self._move_cells = []
         self._move_pick = None
+
+    def _fit_move_head(self):
+        """기술 머리줄의 '기술머신' 단추 자리 (게시판 #1182). '기술' · '기술 순서' · '기술 떠올리기' 와 한 줄에 들어가면
+        '기술 순서' 왼쪽, 모자라면 바로 아랫줄 오른쪽 끝 - 글꼴 · 글자 크기 · 상세 칸 폭(끌어 넓힌다)마다 다르다.
+        **한 줄에 억지로 담지 않는다** - pack 은 모자라면 나중에 담은 것부터 눌러서 단추 글씨가 잘린다."""
+        mh, b = getattr(self, "_mh", None), getattr(self, "btn_tms", None)
+        if mh is None or b is None:
+            return
+        try:
+            w = mh.winfo_width()
+            need = b.holder.winfo_reqwidth() + 6
+            for s in mh.pack_slaves():
+                if s is not b.holder:
+                    need += s.winfo_reqwidth() + _pad_x(s)
+            one = w > 1 and w >= need
+            if one == self._mh_one:
+                return
+            self._mh_one = one
+            if one:
+                self._mh2.pack_forget()
+                b.pack(in_=mh, side="right", padx=(0, 6))
+            else:
+                self._mh2.pack(fill="x", after=mh, pady=(0, 5))
+                b.pack(in_=self._mh2, side="right")
+        except tk.TclError:
+            pass
 
     def _egg_panel(self, parent):
         """알 칸. 알의 상태(말 한 줄, 자란 막대, 켜 둔 시간, 남은 시간)와
@@ -1391,7 +1440,7 @@ class BoxWindow(object):
         # 떠올리기 단추는 상세 칸에 있어서 바닥보다 나중에 만들어진다.
         rem = getattr(self, "btn_remember", None)
         for b in (self.btn_party, self.btn_nick, self.btn_release, rem, getattr(self, "btn_order", None),
-                  getattr(self, "btn_evs", None),
+                  getattr(self, "btn_tms", None), getattr(self, "btn_evs", None),
                   getattr(self, "btn_move", None), getattr(self, "btn_tint", None)):
             if b is not None:
                 b.configure(state="normal" if on else "disabled")
@@ -3066,6 +3115,100 @@ class BoxWindow(object):
             self.app.request_sync()
 
         U.run_async(self.root, lambda: self.app.api.move_order(pid, new), done)
+
+    # ---------------- 기술머신 (게시판 #1182) ----------------
+    def do_tms(self):
+        """이 포켓몬이 배울 수 있는 가진 기술머신을 받아 와서 고르게 하고, 네 개면 잊을 기술도 같은 창에서 묻는다.
+
+        목록은 **누를 때마다 서버에 묻는다** (/api/tms/{pid}) - 그사이 기술머신을 주웠거나 기술이 바뀌었을 수 있다.
+        가르치기는 가방 기술머신 칸(ui_tms.teach)과 같은 /api/tms/use 다. 기술머신은 써도 없어지지 않는다.
+        """
+        m = self.current()
+        if not m or m.get("isEgg"):
+            return
+        pid = m["id"]
+        name = (m.get("info") or {}).get("name") or m.get("nickname") or "포켓몬"
+        self.say("배울 수 있는 기술머신을 불러오는 중...")
+        wait = ui_loading.Overlay(self.win, "배울 수 있는 기술머신을 불러오는 중", slow=ui_loading.LEARN_SLOW)
+
+        def listed(r, err):
+            wait.close()
+            if not self._alive():
+                return
+            if err:
+                return self.say(getattr(err, "message", str(err)), U.DANGER)
+            cur = self.current()
+            if not cur or cur["id"] != pid:
+                return self.say("")          # 그사이 다른 포켓몬을 골랐다
+            self.say("")
+            self._ask_tms(pid, name, r or {}, list(m.get("moves") or []))
+
+        U.run_async(self.root, lambda: self.app.api.tms_for(pid), listed)
+
+    def _ask_tms(self, pid, name, r, moves):
+        from . import ui_tm_for_mon
+
+        usable = r.get("usable") or []
+        known = r.get("moves") if r.get("moves") is not None else moves
+        # 기술이 네 개면 잊을 기술도 **같은 창에서** 묻는다 (게시판 #1125 - 맥에서는 창을 닫고 바로 띄운 창이 안 보였다)
+        got = ui_tm_for_mon.ask_tm_for_mon(self.win, name, usable, known, getattr(self.app, "dex", None),
+                                           r.get("canLearn"))
+        if got is None:
+            return
+        if got is False:
+            return self.say("배우지 않았습니다.")
+        no, forget = got
+        t = next((x for x in usable if x.get("no") == no), {})
+        kr = t.get("kr") or "기술머신"
+        self.say("가르치는 중...")
+        # **끝날 때까지 창을 덮는다** (가방 기술머신 칸 · 떠올리기와 같다 - 두 번 눌리지 않고, 느린 인터넷에서도 보인다)
+        wait = ui_loading.Overlay(self.win, "기술을 가르치는 중", slow=ui_loading.LEARN_SLOW)
+
+        def done(res, err):
+            wait.close()
+            if not self._alive():
+                return
+            if err and not getattr(err, "status", 0):
+                return self._tms_failed(pid, name, no, kr, err)     # 응답이 안 왔다
+            if err:
+                return self.say(getattr(err, "message", str(err)), U.DANGER)   # 서버가 거절했다
+            if (res or {}).get("needForget"):
+                # 그사이 기술이 네 개가 됐다. 목록부터 다시 받는다.
+                return self.say("기술이 네 개가 됐습니다. 다시 눌러 주세요.", U.DANGER)
+            self._tms_taught(pid, (res or {}).get("message") or natural("%s이(가) %s을(를) 배웠다!" % (name, kr)))
+
+        U.run_async(self.root, lambda: self.app.api.tm_use(no, pid, forget), done)
+
+    def _tms_taught(self, pid, msg):
+        """배웠다. 결과 말을 남기고 이 포켓몬의 기술 칸을 다시 받는다. 가방의 기술머신 칸이 떠 있으면 그것도 다시 읽는다
+        (가르친 뒤 ui_tms 가 하듯 - 오른쪽 '배울 수 있는 포켓몬' 의 '이미 배움' 이 맞게). 기술머신은 안 줄어서 가방 개수는 그대로다."""
+        self.say(msg, U.GOOD)
+        self._note = (msg, U.GOOD)
+        self.refresh_some([pid])
+        self.app.request_sync()
+        find = getattr(self.app, "_tm_pane", None)
+        pane = find() if find else None
+        if pane is not None:
+            try:
+                pane.reload()
+            except Exception:                               # noqa: BLE001
+                pass
+
+    def _tms_failed(self, pid, name, no, kr, err):
+        """응답을 못 받았다 (인터넷). 서버에서는 배웠을 수도 있으니 먼저 확인한다 (가방 기술머신 칸의 _teach_failed 와 같다)."""
+        wait = ui_loading.Overlay(self.win, "결과를 확인하는 중", slow=ui_loading.LEARN_SLOW)
+
+        def done(r, e2):
+            wait.close()
+            if not self._alive():
+                return
+            row = next((t for t in (r or {}).get("usable") or [] if t.get("no") == no), None)
+            if not e2 and row and row.get("known"):
+                return self._tms_taught(pid, natural("%s이(가) %s을(를) 배웠다!" % (name, kr)))
+            self.say(natural("%s을(를) 가르치지 못했습니다. 다시 눌러 주세요. (%s)"
+                             % (kr, getattr(err, "message", err))), U.DANGER)
+
+        U.run_async(self.root, lambda: self.app.api.tms_for(pid), done)
 
     # ---------------- 기술 떠올리기 ----------------
     def do_remember(self):

@@ -63,6 +63,22 @@ def lay_fav(view, d, x2, y, h, pad):
     b.layout(x2 - w, y, x2, y + h)
 
 
+def lay_tms(view, x1, x2, y1, y2, pad):
+    """요약 칸 기술 쪽의 '기술머신' 단추 (#1182) - '기술 순서' 왼쪽에 (그 단추를 먼저 놓는다). 셋이 한 줄에 안 들어가면
+    (글자를 키웠을 때) 다음 줄 오른쪽 끝에 - 억지로 담으면 기술 칸 왼쪽 밖으로 나가거나 '기술 순서' 와 겹친다.
+    y1 · y2 = 단추 줄 위 · 아래, pad = 단추 안 여백. 다음 줄로 갔으면 늘어난 높이, 아니면 0. 테마들이 같이 쓴다."""
+    s = U.h
+    b, o = view.btn_tms, view.btn_order.box
+    w = b.want_width(pad)
+    right = (o[0] if o else x2) - s(6)
+    if right - w >= x1:
+        b.layout(right - w, y1, right, y2)
+        return 0
+    dy = (y2 - y1) + s(6)
+    b.layout(x2 - w, y1 + dy, x2, y2 + dy)
+    return dy
+
+
 def fav_only_text(cv, spec, pad, room, keep):
     """거르기 줄 '★만' 알약의 (글, 폭) (#1147). room = 알약과 그 뒤 찾기 칸이 나눠 쓸 폭, keep = 찾기 칸에 남길 폭.
     창이 좁아 모자라면 '★' 하나로 줄인다 - 찾기 칸이 줄 세우기 칸까지 밀고 나가지 않게. 테마들이 같이 쓴다."""
@@ -325,6 +341,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         self.btn_unhold = K.CButton(self.dcv, "벗기기", self.do_unhold, "gray", font(9))
         self.btn_remember = K.CButton(self.dcv, "기술 떠올리기", self.do_remember, "blue", font(9))
         self.btn_order = K.CButton(self.dcv, "기술 순서", self.do_move_order, "gray", font(9))   # 게시판 #1132
+        self.btn_tms = K.CButton(self.dcv, "기술머신", self.do_tms, "gray", font(9))   # 배울 수 있는 기술머신 #1182
         self.btn_fav = K.CButton(self.dcv, BX.FAV_OFF, self.toggle_favorite, "gray", font(9))   # ★ 즐겨찾기 #1147
         self.btn_bond = K.CButton(self.dcv, "", self._bond_click, "red", font(9))
         self.btn_type = Slot("타입: 전체", self._soon)
@@ -1015,7 +1032,8 @@ class BoxWindow(Scene, BX.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -1084,7 +1102,8 @@ class BoxWindow(Scene, BX.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -1209,6 +1228,7 @@ class BoxWindow(Scene, BX.BoxWindow):
         self.btn_remember.layout(x2 - rw, y + s(4), x2, y + s(32))
         ow = self.btn_order.want_width(s(20))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
         self.btn_order.layout(x2 - rw - s(6) - ow, y + s(4), x2 - rw - s(6), y + s(32))
+        y += lay_tms(self, x1, x2, y + s(4), y + s(32), s(20))       # 기술머신 (게시판 #1182) - 기술 순서 왼쪽
         return y + s(36)
 
     def _d_bond(self, cv, d, x1, x2, y):

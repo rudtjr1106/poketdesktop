@@ -243,6 +243,7 @@ class BoxWindow(DPB.BoxWindow):
         _gs(self.btn_unhold, "chip")
         _gs(self.btn_remember, "chip", primary=True)
         _gs(self.btn_order, "chip")
+        _gs(self.btn_tms, "chip")                   # 기술머신 (게시판 #1182)
         _gs(self.btn_fav, "chip")                   # ★ 즐겨찾기 (게시판 #1147)
         _gs(self.btn_bond, "chip", primary=True)
 
@@ -614,7 +615,8 @@ class BoxWindow(DPB.BoxWindow):
         if w <= 1:
             return
         cv.delete("all")
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             b.hide()
         s = U.h
         d = self._d
@@ -682,7 +684,8 @@ class BoxWindow(DPB.BoxWindow):
         cv.configure(scrollregion=(0, 0, w, max(total, vh)))
         if top:
             cv.yview_moveto(0)
-        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_fav, self.btn_bond):
+        for b in (self.btn_hold, self.btn_unhold, self.btn_remember, self.btn_order, self.btn_tms, self.btn_fav,
+                  self.btn_bond):
             if b.box:
                 b.draw()
 
@@ -780,6 +783,7 @@ class BoxWindow(DPB.BoxWindow):
         self.btn_remember.layout(x2 - rw, y + s(6), x2, y + s(34))
         ow = self.btn_order.want_width(s(20))                       # 기술 순서 (게시판 #1132) - 떠올리기 왼쪽
         self.btn_order.layout(x2 - rw - s(6) - ow, y + s(6), x2 - rw - s(6), y + s(34))
+        y += DPB.lay_tms(self, x1, x2, y + s(6), y + s(34), s(20))       # 기술머신 (게시판 #1182) - 기술 순서 왼쪽
         return y + s(38)
 
     def _d_bond(self, cv, d, x1, x2, y):
