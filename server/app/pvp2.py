@@ -30,6 +30,19 @@
             짝 · 상대 둘은 전적(started 0)에 남고 다시 볼 수 있다 - 점수 · 하루 판수 · 상금은 그대로.
   · 저장    pvp_match 의 a = 건 사람, a2 = 짝, b = 첫 상대, b2 = 둘째 상대. battle_record 의 foe_name 은 상대 둘을 이은 것
             ('B1 · B2'), partner_id · partner_name · foe2_id 가 나머지. 다시 보기는 match_view (넷 다, 짝의 도구는 안 보인다).
+
+## 한 사람 대 한 사람 (시즌 8, 12/13 사용자 '2:2 배틀은 타인이 아닌 본인의 포켓몬으로 1:1로 싸우는거임 총 6마리')
+
+config.DOUBLE_SOLO_FROM (8) 부터 (solo() - 부를 때마다 시즌 번호와 견준다). 시즌 7 의 네 사람 길은 그대로 남는다 - 시즌 7 판의
+다시 보기 · 전적이 그대로 보이고, 시즌 번호를 되돌리면 그대로 돈다. design-notes/2026-12-13-rank-double-solo.md.
+
+  · 한 판   **두 사람** - 나 대 상대 한 명. 편마다 자기 2:2 팀 6마리가 **다 싸운다** (본가 더블 - 앞 둘이 먼저, 독도 더블과
+            같은 꼴 · DoubleBattle 의 한 사람 편). pvp_match 의 a2 · b2 는 비고, 다시 보기는 pvp.match_view 의 한 사람 길이다.
+  · 팀      꼭 6마리 (team_size). 시즌 7 에 정한 4마리 팀은 못 쓴다 - 정하지 않은 것처럼 랭크 팀(없으면 바탕화면 파티)의 앞
+            6마리로 싸우고, 팀 · 장부 응답의 staleTeam(옛 팀 마릿수)으로 앱이 '6마리로 다시 정해 주세요' 를 띄운다.
+  · 고르기  find_opponent: 1:1 랭크와 같은 막 (RP 띠 · 오늘 만난 사람 감점 · 30분 · 3시간 같은 상대 막이 · 막은/막힌 사람 ·
+            운영자 계정). 후보는 6마리 2:2 팀(Lv.50)을 갖춘 사람. 없으면 409 (solo_short_text).
+  · 점수    1:1 처럼 건 사람만. 상대는 전적(started 0)에 남고 다시 볼 수 있다.
 """
 import datetime
 import itertools
@@ -38,7 +51,8 @@ import random
 from . import config, db, deps, items, pvp, season
 
 KIND = "double"
-TEAM_SIZE = 4
+TEAM_SIZE = 4               # 시즌 7 (네 사람) - 사람마다 4마리
+SOLO_SIZE = 6               # 시즌 8 부터 (두 사람, config.DOUBLE_SOLO_FROM) - 자기 포켓몬 6마리가 다 싸운다
 LABEL = "2:2 랭크 팀"
 DAILY_BATTLES = pvp.DAILY_BATTLES
 PLACEMENT = pvp.PLACEMENT
@@ -61,28 +75,68 @@ def closed_text():
     return "2:2 랭크는 시즌 %d 부터 열립니다." % config.DOUBLE_RANK_FROM
 
 
+def solo():
+    """한 사람 대 한 사람(시즌 8 ~)인가 - 부를 때마다 시즌 번호와 견준다 (import 때 복사하지 않는다 - 검사가 바꾼다)."""
+    return season.SEASON >= config.DOUBLE_SOLO_FROM
+
+
+def team_size():
+    """2:2 팀 마릿수 - 시즌 7 은 4 (네 사람이 한 자리씩), 시즌 8 부터 6 (나 혼자 두 자리)."""
+    return SOLO_SIZE if solo() else TEAM_SIZE
+
+
+def lead_size():
+    """먼저 나가는 마릿수 (앱의 팀 창이 '1·2번이 먼저' 를 적는다). 네 사람이면 사람마다 1번, 한 사람이면 앞 둘."""
+    return 2 if solo() else 1
+
+
+def solo_short_text():
+    return ("지금 2:2 랭크에 붙을 상대가 없습니다 (Lv.%d 이상 %d마리 2:2 팀을 갖춘 사람 가운데, 방금 2:2 로 만난 사람은 "
+            "잠시 빠집니다). 조금 뒤에 다시 해주세요." % (season.RANK_MIN_LEVEL, team_size()))
+
+
 def _iso(t=None):
     return pvp._iso(t)
 
 
 # ---------------------------------------------------------------- 팀
-def team_ids(uid):
-    """정해 둔 2:2 팀의 포켓몬 id (자리 순, 내 것만). 없으면 빈 목록."""
-    rows = db.q("SELECT t.pokemon_id FROM rank2_team t JOIN pokemon p"
+def _saved(uid):
+    """rank2_team 에 남은 줄 [(pokemon_id, 아직 내 것인가)] - 자리 순."""
+    rows = db.q("SELECT t.pokemon_id, p.id have FROM rank2_team t LEFT JOIN pokemon p"
                 " ON p.id=t.pokemon_id AND p.user_id=t.user_id"
                 " WHERE t.user_id=? ORDER BY t.pos", (uid,))
-    return [r["pokemon_id"] for r in rows]
+    return [(r["pokemon_id"], r["have"] is not None) for r in rows]
+
+
+def _stale(n_saved):
+    """정해 둔 팀이 지금 마릿수와 안 맞나 (시즌 7 의 4마리 팀을 시즌 8 에). 시즌 7 은 늘 거짓 - 예전 그대로."""
+    return bool(n_saved) and solo() and n_saved != SOLO_SIZE
+
+
+def stale_size(uid):
+    """시즌 8 에 못 쓰는 옛 2:2 팀(시즌 7 의 4마리)이면 그 마릿수, 아니면 0 - 앱이 '6마리로 다시 정해 주세요' 를 띄운다."""
+    n = len(_saved(uid))
+    return n if _stale(n) else 0
+
+
+def team_ids(uid):
+    """정해 둔 2:2 팀의 포켓몬 id (자리 순, 내 것만). 없으면 빈 목록. 시즌 8 에 남은 시즌 7 의 4마리 팀은 없는 것으로 친다."""
+    rows = _saved(uid)
+    if _stale(len(rows)):
+        return []
+    return [pid for pid, have in rows if have]
 
 
 def team_source(uid):
-    """고르는 창 · 싸우는 팀의 바탕. 정해 둔 팀, 없으면 랭크 팀(없으면 바탕화면 파티)의 **앞 4마리** (제한 뒤에서)."""
+    """고르는 창 · 싸우는 팀의 바탕. 정해 둔 팀, 없으면 랭크 팀(없으면 바탕화면 파티)의 **앞 4마리** (시즌 8 은 6마리,
+    제한 뒤에서)."""
     ids = team_ids(uid)
     if ids:
         marks = ",".join("?" * len(ids))
         rows = dict((r["id"], r) for r in db.q(
             "SELECT * FROM pokemon WHERE user_id=? AND id IN (%s)" % marks, (uid,) + tuple(ids)))
         return [db.row_to_mon(rows[i]) for i in ids if i in rows]
-    return pvp.restrict(pvp._ranked_source(uid))[0][:TEAM_SIZE]
+    return pvp.restrict(pvp._ranked_source(uid))[0][:team_size()]
 
 
 def team(uid):
@@ -90,14 +144,15 @@ def team(uid):
     탐험이 2:2 팀을 막기 전에 보낸 것 · 다른 길로 나간 것이 있어도 싸우지 않게)."""
     from . import expedition
     away = expedition.away_ids(uid)
-    return [m for m in pvp.restrict(team_source(uid))[0] if m.get("id") not in away][:TEAM_SIZE]
+    return [m for m in pvp.restrict(team_source(uid))[0] if m.get("id") not in away][:team_size()]
 
 
 def set_team(uid, ids):
-    """2:2 팀을 정한다. **꼭 4마리** (빈 목록이면 등록을 풀고 랭크 팀의 앞 4마리로 싸운다)."""
+    """2:2 팀을 정한다. **꼭 4마리** (시즌 8 은 6마리 - 빈 목록이면 등록을 풀고 랭크 팀의 앞 마리들로 싸운다)."""
+    size = team_size()
     clean = pvp.check_team(uid, ids, LABEL)
-    if clean and len(clean) != TEAM_SIZE:
-        raise ValueError("%s은 %d마리로 정해야 합니다 (지금 %d마리)." % (LABEL, TEAM_SIZE, len(clean)))
+    if clean and len(clean) != size:
+        raise ValueError("%s은 %d마리로 정해야 합니다 (지금 %d마리)." % (LABEL, size, len(clean)))
     db.run("DELETE FROM rank2_team WHERE user_id=?", (uid,))
     for pos, pid in enumerate(clean):
         db.run("INSERT INTO rank2_team (user_id, pos, pokemon_id) VALUES (?,?,?)", (uid, pos, pid))
@@ -105,9 +160,9 @@ def set_team(uid, ids):
 
 
 def ready(mons):
-    """나갈 수 있는 팀인가 - Lv.RANK_MIN_LEVEL 이상 4마리. (됐나, 그런 마릿수)."""
+    """나갈 수 있는 팀인가 - Lv.RANK_MIN_LEVEL 이상 4마리 (시즌 8 은 6마리). (됐나, 그런 마릿수)."""
     n = sum(1 for m in mons or [] if int(m.get("level") or 1) >= season.RANK_MIN_LEVEL)
-    return n >= TEAM_SIZE, n
+    return n >= team_size(), n
 
 
 def short(uid):
@@ -116,7 +171,7 @@ def short(uid):
     ok, n = ready(mons)
     if not ok:
         return ("2:2 랭크는 Lv.%d 이상 포켓몬 %d마리로 팀을 채워야 걸 수 있습니다 (지금 %d마리)."
-                % (season.RANK_MIN_LEVEL, TEAM_SIZE, n))
+                % (season.RANK_MIN_LEVEL, team_size(), n))
     if pvp.held_rule_on() and pvp.same_held(mons):
         return pvp.held_why(mons, LABEL if team_ids(uid) else "랭크 팀")
     return None
@@ -193,14 +248,19 @@ def can_start(uid, practice_ok=False):
 
 # ---------------------------------------------------------------- 상대 고르기
 def _all_teams():
-    """사람마다 2:2 에서 싸울 팀의 (종, 레벨). 정해 둔 팀, 없으면 1:1 랭크 팀(제한 뒤)의 앞 4마리."""
-    teams = dict((uid, mons[:TEAM_SIZE]) for uid, mons in pvp._all_teams().items())
-    mine = {}
+    """사람마다 2:2 에서 싸울 팀의 (종, 레벨). 정해 둔 팀, 없으면 1:1 랭크 팀(제한 뒤)의 앞 4마리 (시즌 8 은 6마리 -
+    시즌 7 에 정한 4마리 팀은 없는 것으로 친다, team_ids 와 같다)."""
+    size = team_size()
+    teams = dict((uid, mons[:size]) for uid, mons in pvp._all_teams().items())
+    mine, saved = {}, {}
     for r in db.q("SELECT t.user_id, p.species, p.level FROM rank2_team t"
-                  " JOIN pokemon p ON p.id=t.pokemon_id AND p.user_id=t.user_id ORDER BY t.user_id, t.pos"):
-        mine.setdefault(r["user_id"], []).append({"species": r["species"], "level": r["level"]})
+                  " LEFT JOIN pokemon p ON p.id=t.pokemon_id AND p.user_id=t.user_id ORDER BY t.user_id, t.pos"):
+        saved[r["user_id"]] = saved.get(r["user_id"], 0) + 1
+        if r["species"] is not None:
+            mine.setdefault(r["user_id"], []).append({"species": r["species"], "level": r["level"]})
     for uid, mons in mine.items():
-        teams[uid] = pvp.restrict(mons)[0][:TEAM_SIZE]
+        if not _stale(saved[uid]):
+            teams[uid] = pvp.restrict(mons)[0][:size]
     return teams
 
 
@@ -228,17 +288,15 @@ def _block_pairs(ids):
     return set(frozenset((r["user_id"], r["target_id"])) for r in rows)
 
 
-def find_group(uid, rng=None):
-    """2:2 한 판에 모일 나머지 세 사람 (짝, 상대, 상대). 셋이 안 되면 None (부르는 쪽이 SHORT_TEXT 로 409).
+def _candidates(uid):
+    """상대 · 짝 후보 (find_group · find_opponent 가 같이 쓴다). 나를 고를 수 없으면 None, 되면
+    (pool [(전력 차이, user_id)], {user_id: RP}, teams, cost, near_key).
 
-      · 후보  2:2 팀(Lv.50 4마리)을 갖춘 사람. 나 · 막은/막힌 사람 · 30분 안에 2:2 로 만난 사람 · 오늘 3시간 안에 점수판에서
-              만난 사람은 **짝이었든 상대였든** 뺀다 (예전 1:1 꼴 상대 고르기의 막이 그대로).
-      · 셋    RP 가 가까운 띠(±50 · 100 · 200 · 끝없이)부터 - 띠 안에 셋이 있어야 그 띠에서 고른다. 띠 안에서는 RP 차이(오늘
-              만난 사람은 +30)가 셋째로 가까운 사람 + 10 안인 사람들을 전력 · 숨은 점수가 가까운 차례로 세워 앞의
-              PICK_CLOSEST + 2 명 가운데 셋 (rng). 서로 막은 사이는 한 판에 안 모은다 (못 모으면 띠 안의 가까운 열둘에서).
-      · 짝    셋 가운데 두 편의 RP 합이 가장 가까워지는 사람 (같으면 전력 합이 가까운 쪽, 그래도 같으면 rng).
+      · 후보  2:2 팀(Lv.50 4마리 · 시즌 8 은 6마리)을 갖춘 사람. 나 · 막은/막힌 사람 · 운영자 · 30분 안에 2:2 로 만난 사람 ·
+              오늘 3시간 안에 점수판에서 만난 사람은 뺀다 (짝이었든 상대였든).
+      · cost  RP 차이 (오늘 만난 사람은 + MET_PENALTY) - 띠 안에서 가까운 차례.
+      · near_key  전력 차이 + 숨은 점수 차이 (pvp._pick_fresh 와 같은 무게) - RP 가 거의 같은 사람 사이의 차례.
     """
-    rng = rng or random
     hidden = pvp.hidden_ids()           # 운영자는 짝으로도 상대로도 안 뽑는다 (12/01)
     if uid in hidden:
         return None
@@ -257,9 +315,6 @@ def find_group(uid, rng=None):
     my_rp, my_mmr = points.get(uid, 0), ratings.get(uid, pvp.BASE_RATING)
     pool = [(abs(pvp.team_power(t) / my_power - 1.0), other) for other, t in teams.items()
             if other not in skip and ready(t)[0]]
-    need = PEOPLE - 1
-    if len(pool) < need:
-        return None
     seen_today = set(_met(uid, 60 * 24, practice=False))
 
     def cost(c):
@@ -268,6 +323,51 @@ def find_group(uid, rng=None):
     def near_key(c):
         return c[0] + abs(ratings.get(c[1], pvp.BASE_RATING) - my_mmr) * pvp.MMR_WEIGHT
 
+    return pool, points, teams, cost, near_key
+
+
+def find_opponent(uid, rng=None):
+    """시즌 8 (한 사람 대 한 사람) 의 상대 하나. 없으면 None (부르는 쪽이 solo_short_text 로 409).
+
+    1:1 랭크 상대 고르기(pvp.find_opponent · _pick_fresh)와 같은 막이다 - 후보는 _candidates (6마리 2:2 팀 · 막은 사람 ·
+    운영자 · 방금 만난 사람 빼고), RP 가 가까운 띠(±50 · 100 · 200 · 끝없이)부터, 띠 안에서는 RP 차이(오늘 만난 사람은
+    +30)가 가장 가까운 사람 + 10 안인 사람들을 전력 · 숨은 점수가 가까운 차례로 세워 앞의 PICK_CLOSEST 명 가운데 하나 (rng).
+    """
+    rng = rng or random
+    got = _candidates(uid)
+    if got is None:
+        return None
+    pool, points, _teams, cost, near_key = got
+    my_rp = points.get(uid, 0)
+    for band in RP_BANDS:
+        near = [c for c in pool if band is None or abs(points.get(c[1], 0) - my_rp) <= band]
+        if not near:
+            continue
+        best = min(cost(c) for c in near)
+        close = sorted((c for c in near if cost(c) <= best + pvp.RP_TIE), key=near_key)
+        return rng.choice(close[:PICK_CLOSEST])[1]
+    return None
+
+
+def find_group(uid, rng=None):
+    """2:2 한 판에 모일 나머지 세 사람 (짝, 상대, 상대). 셋이 안 되면 None (부르는 쪽이 SHORT_TEXT 로 409).
+
+      · 후보  2:2 팀(Lv.50 4마리)을 갖춘 사람. 나 · 막은/막힌 사람 · 30분 안에 2:2 로 만난 사람 · 오늘 3시간 안에 점수판에서
+              만난 사람은 **짝이었든 상대였든** 뺀다 (예전 1:1 꼴 상대 고르기의 막이 그대로).
+      · 셋    RP 가 가까운 띠(±50 · 100 · 200 · 끝없이)부터 - 띠 안에 셋이 있어야 그 띠에서 고른다. 띠 안에서는 RP 차이(오늘
+              만난 사람은 +30)가 셋째로 가까운 사람 + 10 안인 사람들을 전력 · 숨은 점수가 가까운 차례로 세워 앞의
+              PICK_CLOSEST + 2 명 가운데 셋 (rng). 서로 막은 사이는 한 판에 안 모은다 (못 모으면 띠 안의 가까운 열둘에서).
+      · 짝    셋 가운데 두 편의 RP 합이 가장 가까워지는 사람 (같으면 전력 합이 가까운 쪽, 그래도 같으면 rng).
+    """
+    rng = rng or random
+    got = _candidates(uid)
+    if got is None:
+        return None
+    pool, points, teams, cost, near_key = got
+    my_rp = points.get(uid, 0)
+    need = PEOPLE - 1
+    if len(pool) < need:
+        return None
     for band in RP_BANDS:
         near = [c for c in pool if band is None or abs(points.get(c[1], 0) - my_rp) <= band]
         if len(near) < need:
@@ -365,6 +465,52 @@ def run_match(a_uid, partner_uid, b_uid, b2_uid, seed=None, practice=None):
             "practice": practice, "a": fin_a, "b": fin_b, "partner": fin_p, "b2": fin_b2}
 
 
+def run_solo(a_uid, b_uid, seed=None, practice=None):
+    """시즌 8: 두 사람을 2:2 로 붙이고 결과를 남긴다 - 편마다 자기 2:2 팀 6마리 (앞 둘이 먼저). 부르는 순간 판이 끝난다
+    (pvp.run_match 와 같은 꼴). 점수 · 판수 · 상금은 **건 사람(a)만**, 상대는 전적(started 0)에만 남는다.
+    pvp_match 의 a2 · b2 는 비어 다시 보기는 pvp.match_view 의 한 사람 길이다."""
+    if a_uid == b_uid:
+        raise ValueError("두 사람이 달라야 합니다.")
+    if practice is None:
+        practice = is_practice(a_uid)
+    practice = bool(practice)
+    dex = deps.dex()
+    a_mons = pvp.strip_held(pvp.capped(team(a_uid)))[0]
+    b_mons = pvp.strip_held(pvp.capped(team(b_uid)))[0]
+    if len(a_mons) < 2 or len(b_mons) < 2:
+        raise ValueError("양쪽 다 포켓몬이 두 마리 이상 있어야 합니다.")
+    seed = random.randrange(1 << 30) if seed is None else int(seed)
+    from . import gimmick, mega
+    from common import double_ai as DA         # (판을 걸 때만 부른다 - 서버가 뜰 때 더블 AI 를 안 읽는다)
+    a_name, b_name = pvp._name(a_uid), pvp._name(b_uid)
+    out = DA.simulate(dex, a_mons, b_mons, seed=seed, names=(a_name, b_name),
+                      keystone={"me": mega.has_keystone(a_uid), "foe": mega.has_keystone(b_uid)},
+                      zring=gimmick.flags(a_uid, b_uid), tera_orb=gimmick.orbs(a_uid, b_uid),
+                      max_turns=MAX_TURNS)
+    res_a = {"me": "win", "foe": "lose", "draw": "draw"}[out["winner"]]
+    res_b = {"win": "lose", "lose": "win", "draw": "draw"}[res_a]
+    winner_id = a_uid if res_a == "win" else (b_uid if res_a == "lose" else None)
+    row_a, row_b = stat_row(a_uid), stat_row(b_uid)
+    money_a = pvp._rating_row(a_uid)
+    pay_a, day, used_a = pvp._reward_for(a_uid, money_a, "random", res_a, practice)
+    mid = db.run(
+        "INSERT INTO pvp_match (kind, a_id, b_id, a_name, b_name, winner, turns, seed, engine, log,"
+        " a_reward, b_reward, created_at, practice) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (KIND, a_uid, b_uid, a_name, b_name, winner_id, out["turns"], seed, pvp.VERSION,
+         pvp.pack(out["events"]), pay_a, 0, _iso(), 1 if practice else 0)).lastrowid
+    left = out.get("left") or {}
+    lm, lf = left.get("me", 0), left.get("foe", 0)
+    ratio_a = pvp.power_ratio(a_mons, b_mons)
+    t = out["turns"]
+    fin_a = _settle(a_uid, row_a, b_uid, b_name, res_a, pay_a, day, used_a, t, lm, lf, a_mons[0]["species"],
+                    b_mons[0]["species"], mid, row_b["rating"], True, ratio_a, practice)
+    fin_b = _settle(b_uid, row_b, a_uid, a_name, res_b, 0, day, 0, t, lf, lm, b_mons[0]["species"],
+                    a_mons[0]["species"], mid, row_a["rating"], False, 1.0 / ratio_a, practice)
+    fin_a["name"], fin_b["name"] = a_name, b_name
+    return {"matchId": mid, "winner": winner_id, "turns": t, "kind": KIND, "seed": seed,
+            "practice": practice, "a": fin_a, "b": fin_b}
+
+
 def _settle(uid, row, foe_id, foe_name, result, pay, day, used, turns, my_left, foe_left, lead, foe_lead,
             mid, foe_rating, started, power_ratio, practice, my_rating=None, partner=None, foe2_id=None):
     """한 사람 몫의 뒤처리 (pvp._settle 의 2:2 판). 걸려온 쪽 · 불려 온 짝은 전적에만 남고, 연습판은 상금만.
@@ -433,12 +579,24 @@ def summary(uid):
            "peakTier": season.tier_of(r["peak_rp"] or 0), "nextTier": nxt,
            "nextTierKr": season.TIER_KR.get(nxt) if nxt else None, "rpToNext": need,
            "floorRp": season.floor_rp(r["peak_rp"] or 0), "firstWinToday": r["win_day"] == pvp._today(),
-           "teamRegistered": bool(team_ids(uid)), "teamSize": len(mons), "teamMax": TEAM_SIZE,
+           "teamRegistered": bool(team_ids(uid)), "teamSize": len(mons), "teamMax": team_size(),
            "restrictedMax": pvp.RESTRICTED_MAX, "restrictedDropped": 0,
            "sameSpeciesMax": pvp.SAME_SPECIES_MAX, "sameDropped": 0, "levelCap": season.LEVEL_CAP,
            "rankReady": ready(mons)[0], "rankReadyCount": ready(mons)[1],
-           "rankMin": {"count": TEAM_SIZE, "level": season.RANK_MIN_LEVEL}, "fmt": KIND}
+           "rankMin": {"count": team_size(), "level": season.RANK_MIN_LEVEL}, "fmt": KIND}
+    out.update(shape(uid))
     out.update(season.tier_public(season.tier_of(rp)))
+    return out
+
+
+def shape(uid=None):
+    """2:2 판의 꼴 - 앱이 글(랭크 창 · 팀 창)을 고른다. 시즌 7 서버(이 칸이 없다)는 네 사람 · 4마리로 본다.
+    solo: 한 사람 대 한 사람 (시즌 8 ~) · lead: 먼저 나가는 마릿수 · staleTeam: 못 쓰는 옛 팀의 마릿수 (시즌 7 의 4마리 팀)."""
+    out = {"solo": solo(), "lead": lead_size()}
+    if uid is not None:
+        n = stale_size(uid)
+        if n:
+            out["staleTeam"] = n
     return out
 
 

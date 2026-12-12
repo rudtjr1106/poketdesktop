@@ -17,6 +17,9 @@
   · 눌린 위젯 없음 (test_learn_dialog.squeezed)
   · 팀 창은 하나만 (게시판 #1094): 또 눌러도 그 창 · 1:1 ↔ 2:2 를 바꿔 열면 앞의 창은 닫힌다 · 불러오는 동안 팀 단추가 꺼진다 ·
     포켓몬 800마리여도 팀 창의 위젯은 화면에 걸친 줄만큼
+  · 시즌 8 서버 (solo · teamSize 6 · lead 2): 한 사람 대 한 사람 글 (옆 글 · 규칙 · 내 카드 · 기록 설명 · 빈 글), 시즌 7 의 네 마리
+    팀(staleTeam)이면 '6마리로 다시 정해 주세요', 팀 창은 여섯 자리 · 1·2번이 먼저 (서버 size · lead) · 여섯이어야 저장.
+    solo 가 없는 서버(시즌 7)면 위의 네 사람 글 그대로
 기본 화면을 본 뒤 같은 검사를 DP 테마로 한 번 더 돈다 (자식 프로세스 - 금·은 등 물려받는 테마는 DP 랭킹을 그대로 쓴다).
 """
 import os
@@ -81,6 +84,17 @@ TWO = {"ranking": [{"rank": 1, "name": "둘둘왕", "rp": 600, "tier": "super", 
        "me": {"rp": 150, "tier": "monster", "tierKr": "몬스터볼", "ranked": True, "games": 5, "wins": 2, "losses": 3,
               "teamRegistered": True, "teamSize": 4, "fight": {"left": 15, "dailyBattles": 20, "practice": False}},
        "season": 7, "placement": 5, "rules": RULES2, "hall": {}}
+# 시즌 8 서버 (한 사람 대 한 사람 - 2:2 자료에 solo · teamSize 6 · lead 2, 시즌 7 의 네 마리 팀은 staleTeam)
+RULES2_SOLO = dict(RULES1, season=8, rankMin={"count": 6, "level": 50}, rewards=[], teamSize=6, solo=True, lead=2)
+TWO_SOLO = dict(TWO, season=8, rules=RULES2_SOLO,
+                me=dict(TWO["me"], teamRegistered=False, teamSize=6, teamMax=6, staleTeam=4, solo=True, lead=2))
+REC2_SOLO = {"summary": dict(TWO["me"], solo=True, teamMax=6),
+             "records": [{"id": 21, "foe": "솔로상대", "partner": None, "kind": "double", "result": "win",
+                          "started": True, "rpDelta": 18, "turns": 11, "myLeft": 3, "foeLeft": 0, "matchId": 90,
+                          "canReplay": True, "at": "2026-12-15T02:00:00+00:00", "lead": "PIKACHU", "foeLead": "MEW"},
+                         {"id": 22, "foe": "걸어온솔로", "partner": None, "kind": "double", "result": "lose",
+                          "started": False, "turns": 8, "myLeft": 0, "foeLeft": 2, "matchId": 91,
+                          "canReplay": True, "at": "2026-12-15T01:00:00+00:00"}]}
 REC1 = {"summary": {"games": 12, "wins": 7, "losses": 5},
         "records": [{"id": 1, "foe": "한판상대", "kind": "random", "result": "win", "started": True, "rpDelta": 20,
                      "reward": 500, "turns": 10, "myLeft": 2, "foeLeft": 0, "matchId": 5, "canReplay": True,
@@ -120,6 +134,7 @@ class FakeApi(API.Api):
     def __init__(self):
         API.Api.__init__(self, "http://127.0.0.1:1")
         self.state = "open"         # open | closed (시즌 7 전 - 서버 글) | old (그 길이 없는 옛 서버 - 본문 없는 404)
+        self.solo = False           # 시즌 8 서버 (한 사람 대 한 사람 - solo_checks)
         self.calls = []
         self.sent2 = []
         self.team2 = dict(TEAM_BASE, registered=False, ids=[1, 2, 3], size=4)
@@ -142,17 +157,19 @@ class FakeApi(API.Api):
         if route == "/api/pvp/team":
             return dict(TEAM_BASE, registered=True, ids=[1, 2, 3, 4, 5, 6])
         if route == "/api/pvp2/ranking":
-            return TWO
+            return TWO_SOLO if self.solo else TWO
         if route == "/api/pvp2/records":
-            return REC2
+            return REC2_SOLO if self.solo else REC2
         if route == "/api/pvp2/team" and method == "GET":
             return dict(self.team2)
         if route == "/api/pvp2/team" and method == "PUT":
             ids = list(body["ids"])
             self.sent2.append(ids)
-            if len(ids) != 4:
-                raise API.ApiError("2:2 팀은 꼭 4마리여야 합니다.", 400)
+            need = int(self.team2.get("size") or 4)
+            if len(ids) != need:
+                raise API.ApiError("2:2 팀은 꼭 %d마리여야 합니다." % need, 400)
             self.team2.update(registered=True, ids=ids)
+            self.team2.pop("staleTeam", None)
             return dict(self.team2)
         if route == "/api/pvp2/random":
             return {"matchId": 77, "a": {"result": "win", "rpDelta": 21}}
@@ -721,6 +738,96 @@ def team4_checks(root, host, tw):
     chk("  머리: 짜 둠 · 4 / 4마리", tw.state_parts() == ("짜 둠", "4 / 4마리"), tw.state_parts())
 
 
+def solo_checks(root):
+    """시즌 8 서버 (12/13): 2:2 자료에 solo 가 오면 한 사람 대 한 사람 글 · 여섯 마리 팀 창."""
+    print("-- 시즌 8 서버: 한 사람 대 한 사람 (solo · 여섯 마리)")
+    host = Host(root)
+    host.api.solo = True
+    host.api.team2 = dict(TEAM_BASE, registered=False, ids=[1, 2, 3, 4, 5, 6], size=6, maxParty=6, lead=2, solo=True,
+                          staleTeam=4, rankMin={"count": 6, "level": 50})
+    host.rank_fmt = "double"
+    rw = ui_rank.RankWindow(host)
+    show(root, rw.win, "%dx%d+60+40" % (U.h(ui_rank.W), U.h(ui_rank.H)))
+    pump(root, lambda: ready(rw) and "둘둘왕" in drawn(rw))
+    settle(root, 0.3)
+    chk("옆 글: 상대 한 명과 각자 여섯 마리 (같은 편 글이 아니다)", note_text(rw) == ui_rank.DOUBLE_SOLO_NOTE
+        and "같은 편" not in note_text(rw) and "여섯 마리" in note_text(rw), note_text(rw))
+    chk("  앱이 기억한다 (다음에 2:2 로 열 때 네 사람 글이 안 비친다)", host.rank2_solo is True)
+    rules = (rw._rules_data() or {}).get("text") or ""
+    chk("  규칙: 상대 한 명과 2:2 팀 6마리 · 앞의 두 마리가 먼저 · 조건 6마리 · 상대로 불려 간 판은 점수 밖",
+        rules.startswith("2:2 랭크: 상대 한 명과 각자 2:2 팀 6마리로 싸우는 더블배틀") and "앞의 두 마리가 먼저" in rules
+        and "Lv.50 이상 포켓몬 6마리" in rules and "상대로 불려 간 판은 점수에 안 들어감" in rules
+        and "같은 편" not in rules and "끝 보상이 없습니다" in rules, rules)
+    me = rw._me_data() or {}
+    chk("  내 카드: 시즌 7 팀은 못 씀 · 랭크 팀 앞 6마리로 싸움 · 빨간 줄 '6마리로 다시 정해 주세요'",
+        "지난 시즌 2:2 팀(4마리)은 못 씀 · 지금은 랭크 팀 앞 6마리로 싸움" in me.get("lines", "")
+        and "6마리로 다시 정해 주세요" in (me.get("short") or "") and "같은 편" not in me.get("lines", ""),
+        (me.get("lines"), me.get("short")))
+    chk("  그린 화면에 그 줄이 보인다", "6마리로 다시 정해 주세요" in drawn(rw), drawn(rw)[:400])
+    rw.me = dict(rw.me, teamRegistered=True, staleTeam=None)
+    chk("  다시 정한 뒤: '2:2 팀 6마리 (1·2번이 먼저)' · 빨간 줄 없음", "2:2 팀 6마리 (1·2번이 먼저)" in
+        (rw._me_data() or {}).get("lines", "") and not (rw._me_data() or {}).get("short"), rw._me_data())
+    rw.me = dict(rw.me, teamRegistered=False)
+    chk("  정하지 않았으면 '랭크 팀 앞 6마리로 싸움'", "2:2 팀 없음 · 랭크 팀 앞 6마리로 싸움" in
+        (rw._me_data() or {}).get("lines", ""), rw._me_data())
+    rw._toggle_mode()
+    pump(root, lambda: ready(rw) and rw.mode == "records" and "솔로상대" in drawn(rw))
+    settle(root, 0.2)
+    d = rw._record_data(rw.records[0])
+    d2 = rw._record_data(rw.records[1])
+    chk("기록: 상대 이름만 (같은 편 없음) · 불려 간 판은 'RP 변화 없음' · 설명은 한 사람 글",
+        d["foe"] == "솔로상대" and d2["foe"] == "걸어온솔로" and ui_rank.PULLED2 in d2["bits"]
+        and rw._rec_note() == ui_rank.REC_NOTE2_SOLO and ui_rank.REC_NOTE2_SOLO in drawn(rw)
+        and "같은 편" not in rw._rec_note(), (d["foe"], d2["bits"], rw._rec_note()))
+    rw._pick_filter("defend")
+    rw.records = []
+    rw.draw()
+    settle(root, 0.1)
+    chk("  빈 '불려 간 판' 글도 한 사람 글", rw._rec_empty() == ui_rank.REC_EMPTY2_SOLO["defend"]
+        and (DP or ui_rank.REC_EMPTY2_SOLO["defend"] in drawn(rw))
+        and "같은 편" not in ui_rank.REC_EMPTY2_SOLO["defend"], drawn(rw)[-200:])
+    rw._pick_filter("all")
+    rw._toggle_mode()
+    pump(root, lambda: ready(rw) and rw.mode == "rank")
+
+    print("-- 시즌 8 서버: 2:2 팀 창 (여섯 마리 · 1·2번이 먼저)")
+    tw = rw._team()
+    show(root, tw.win, "%dx%d+80+60" % (U.h(tw.SIZE[0]), U.h(tw.SIZE[1])))
+    pump(root, lambda: tw.mons and tw._wait is None)
+    settle(root, 0.3)
+    chk("여섯 자리 · 먼저 나가는 것은 둘 (서버 size · lead)", tw.max == 6 and len(tw.slot_mons()) == 6 and tw.lead() == 2
+        and tw.solo is True, (tw.max, tw.lead()))
+    note = tw.note_text()
+    chk("  설명: 상대 한 명과 · 꼭 6마리 · 1·2번이 먼저 · 3·4·5·6번은 뒤 (같은 편 글이 아니다)",
+        "상대 한 명과" in note and "꼭 6마리" in note and "1·2번이 먼저 나가고" in note
+        and "3·4·5·6번은 뒤에서" in note and "같은 편" not in note and "불려 갈 때도" in note, note)
+    chk("  열면 '6마리로 다시 정해 주세요' (시즌 7 의 네 마리 팀은 못 쓴다)", "6마리로 다시 정해 주세요" in status(tw)
+        and "4마리" in status(tw), status(tw))
+    chk("  머리: 아직 안 정함 · 6 / 6마리 (서버가 랭크 팀 앞 여섯을 골라 둠)",
+        tw.state_parts() == ("아직 안 정함", "6 / 6마리"), tw.state_parts())
+    if not DP:
+        pos = [(int(lb.grid_info()["row"]), int(lb.grid_info()["column"])) for lb in tw._slot_labels]
+        chk("  자리는 한 줄에 둘 (첫 줄이 같이 나가는 둘)", pos == [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)], pos)
+        bad = squeezed(tw.win)
+        chk("  눌린 위젯 없음 (여섯 마리 창)", not bad, bad[:3])
+    else:
+        chk("  DP: 파티 판 여섯", len(tw._pboxes) + len(tw._eboxes) == 6, (tw._pboxes, tw._eboxes))
+    tw.toggle(6)
+    tw.save()
+    settle(root, 0.2)
+    chk("다섯으로는 저장하지 않는다", host.api.sent2 == [] and "6마리를 꼭 채워야" in status(tw), status(tw))
+    tw.toggle(6)
+    tw.move_slot(4, 1)
+    chk("  2번 자리로 옮기면 '먼저 나갑니다' (둘이 먼저)", tw.picked == [1, 5, 2, 3, 4, 6] and "먼저 나갑니다" in status(tw)
+        and tw.team_hint()[0] != ui_season.MOVE_HINT, (tw.picked, status(tw)))
+    tw.save()
+    pump(root, lambda: host.api.sent2 and tw.registered)
+    chk("여섯이면 pvp2_set_team 으로 고른 차례 그대로", host.api.sent2 == [[1, 5, 2, 3, 4, 6]] and tw.registered
+        and "2:2 팀을 등록했습니다." in status(tw), (host.api.sent2, status(tw)))
+    close(root, tw)
+    close(root, rw)
+
+
 def closed_checks(root):
     for state in ("closed", "old"):
         print("-- 2:2 가 닫혀 있다 (%s)" % ("시즌 7 전" if state == "closed" else "그 길이 없는 옛 서버"))
@@ -808,6 +915,7 @@ def main():
         api_checks()
         app_checks(root)
     rank_checks(root)
+    solo_checks(root)
     closed_checks(root)
     guard_checks(root)
     many_checks(root)

@@ -21,6 +21,9 @@ view_log 로 내 쪽으로 뒤집은 것)를 **끝까지** 재생한다. 진짜 
      여덟(엔진이 두 사람 판을 알면 - common.double_battle 의 멀티): 무리마다 위아래로 모이고 이름표가 한 번씩 ('나'),
      나오는 포켓몬은 주인의 무리에서 걸어 나오고, 자리 이름표 맨 위에 주인, 짝의 체력은 %, 결과는 같은 편 이름과
      '불려 간 판 · RP 변화 없음'. 열여섯 마리 판의 길이 어림 (목표 TARGET_SECONDS_MULTI)
+  9. 시즌 8 (12/13): 다시 편마다 한 사람 · 여섯 대 여섯 - trainers 없는 옛 길로 끝까지 (반원에 여섯씩, 처음 나오는 둘은
+     1 · 2번), 열두 마리 판은 재생 목표 TARGET_SECONDS_MULTI, 상대로 불려 간 사람(서버 started 거짓)은
+     '불려 간 판 · RP 변화 없음'. started 가 없는 옛 한 사람 판 글은 그대로
 """
 import json
 import math
@@ -668,6 +671,62 @@ def multi_main(root, real_target):
                                                min(AD.FX_SPEED_MAX, 1 / sc), est * sc, tgt_old, sc_old))
 
 
+def solo_main(root):
+    """시즌 8: 편마다 한 사람 · 여섯 대 여섯 (서버 로그는 trainers 없는 옛 꼴 그대로)."""
+    print("=== 시즌 8: 편마다 한 사람 · 여섯 마리 ===")
+    six_a = [mon("GARCHOMP", ["EARTHQUAKE", "DRAGONCLAW"]), mon("TOGEKISS", ["AIRSLASH"]),
+             mon("SNORLAX", ["BODYSLAM"], bulky=True), mon("PIKACHU", ["THUNDERBOLT"]),
+             mon("GYARADOS", ["WATERFALL"]), mon("SCIZOR", ["BULLETPUNCH"])]
+    six_b = [mon("TYRANITAR", ["ROCKSLIDE", "CRUNCH"]), mon("ALAKAZAM", ["PSYCHIC"]), mon("MACHAMP", ["CROSSCHOP"]),
+             mon("GENGAR", ["SHADOWBALL"]), mon("LAPRAS", ["SURF"]), mon("ARCANINE", ["FLAMETHROWER"])]
+    raw = simulate(six_a, six_b, seed=21)
+    v = dict(view_of(raw, "a"), started=True)
+    first = [(e["at"], e["slot"]) for e in v["events"] if e.get("t") == "switch"][:4]
+    chk("6:6 로그: 명단 여섯 · 여섯 · trainers 없음 · 처음 나오는 둘은 1 · 2번",
+        len(v["events"][0]["me"]) == 6 and len(v["events"][0]["foe"]) == 6 and AD.trainers_of(v) is None
+        and sorted(first) == [("foe0", 0), ("foe1", 1), ("me0", 0), ("me1", 1)], first)
+    ar, seen, app = play(root, "판 S8 (편마다 한 사람 · 6:6)", v)
+    seated = seen["first"]["seated"]
+    chk("판 S8: 한 사람 판 길 (주인 줄 · 무리 없음) · 첫 기술 때 네 자리 밖에 편마다 넷이 기다린다 (여섯씩)",
+        ar.trainers is None and all(x is None for x in seen["first"]["owners"].values())
+        and len(ar.roster["me"]) == 6 and len(ar.roster["foe"]) == 6
+        and len([k for k in seated if k[0] == "me"]) == 4 and len([k for k in seated if k[0] == "foe"]) == 4,
+        (ar.trainers, sorted(seated)))
+    seats = [ar._seat_of(side, i) for side in ("me", "foe") for i in range(6)]
+    chk("  소집 자리 열둘이 다 다르다", len(set((round(x), round(y)) for x, y in seats)) == 12, seats)
+    chk("  건 사람이 보면 RP · '불려 간 판' 없음", "RP " in app.said[-1] and AD.PULLED_TEXT not in app.said[-1], app.said)
+
+    # 재생 목표: 열두 마리 판은 TARGET_SECONDS_MULTI (4:4 옛 판은 TARGET_SECONDS 그대로)
+    keep = (AD.TARGET_SECONDS, AD.TARGET_SECONDS_MULTI)
+    AD.TARGET_SECONDS, AD.TARGET_SECONDS_MULTI = 1, 10 ** 6
+
+    def paced(view):
+        a = AD.ArenaDouble(FakeApp(None, None), view)
+        teams = next(e for e in a.view["events"] if e.get("t") == "teams")
+        a.roster = {"me": teams["me"], "foe": teams["foe"]}
+        a.queue = [e for e in a.view["events"] if e.get("t") != "teams"]
+        a._pace()
+        return a.scale
+    four = view_of(simulate([mon("PIKACHU", ["THUNDERBOLT"]), mon("EEVEE", ["TACKLE"]), mon("SNORLAX", ["BODYSLAM"]),
+                             mon("GENGAR", ["SHADOWBALL"])],
+                            [mon("MACHAMP", ["CROSSCHOP"]), mon("LAPRAS", ["SURF"]), mon("SCIZOR", ["BULLETPUNCH"]),
+                             mon("ARCANINE", ["FLAMETHROWER"])], seed=3))
+    s6, s4 = paced(v), paced(four)
+    AD.TARGET_SECONDS, AD.TARGET_SECONDS_MULTI = keep
+    chk("  재생 목표: 여섯 대 여섯은 TARGET_SECONDS_MULTI · 네 대 넷은 TARGET_SECONDS 그대로", s6 == 1.0 and s4 < 1.0,
+        (s6, s4))
+
+    # 결과 글: 서버의 started (상대로 불려 간 사람) - 편마다 한 사람인 판도
+    pulled = dict(view_of(raw, "b", rp=0), started=False, rpDelta=0)
+    chk("상대로 불려 간 사람이 보면 '불려 간 판 · RP 변화 없음' (같은 편 글은 없다)",
+        result_of(pulled) == "가 와(과)의 더블배틀 — %s  (%s · Lv.50 상한)" % (
+            {"win": "이겼습니다!", "lose": "졌습니다...", "draw": "비겼습니다."}[pulled["result"]], AD.PULLED_TEXT),
+        result_of(pulled))
+    old = view_of(raw, "b", rp=0)
+    chk("  started 가 없는 옛 한 사람 판은 예전 글 그대로 (불려 간 판 글 없음)", AD.PULLED_TEXT not in result_of(old)
+        and "한 편" not in result_of(old), result_of(old))
+
+
 def main():
     global DEX
     with open(os.path.join(ROOT, "server", "data", "pokedex.json"), encoding="utf-8") as fh:
@@ -792,6 +851,7 @@ def main():
                 for e in quick), (len(quick), len(keep), len(FX_RUNS)))
 
     multi_main(root, real_target)
+    solo_main(root)
 
     try:
         root.destroy()

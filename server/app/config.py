@@ -213,6 +213,9 @@ HIDE_FROM = _int("POKET_HIDE_FROM", 7)
 # 2:2 랭크 (시즌 7, pvp2.py) - 1:1 랭크와 따로 세는 더블 랭크. 부를 때마다 season.SEASON 과 견준다 (pvp2.is_open).
 # 로컬 시험은 POKET_DOUBLE_RANK_FROM=6.
 DOUBLE_RANK_FROM = _int("POKET_DOUBLE_RANK_FROM", 7)
+# 2:2 랭크를 한 사람 대 한 사람(자기 포켓몬 6마리)으로 (시즌 8, pvp2.solo) - 그 전(시즌 7)은 네 사람 · 사람마다 4마리.
+# 부를 때마다 season.SEASON 과 견준다. 로컬 시험은 POKET_DOUBLE_SOLO_FROM=7.
+DOUBLE_SOLO_FROM = _int("POKET_DOUBLE_SOLO_FROM", 8)
 # 풀숲 차례마다 숨길 확률. 부지런히 잡는 사람의 풀숲은 약 400초마다 = 8시간 72번 x 0.042 ≈ 3번
 # (11/27 사용자: "하루 8시간에 3번 나오는 확률로"). 앱이 '지금 보여 줄 수 있다'(hide=1) 고 할 때만 굴린다.
 HIDE_CHANCE = _float("POKET_HIDE_CHANCE", 0.042)
