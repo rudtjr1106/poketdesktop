@@ -11,8 +11,8 @@
   3. 그다음에 RP 를 0, 숨은 점수를 1000 쪽으로 절반만 남긴다. 친구 전적은 그대로.
   4. 두 번 돌려도 선물을 또 넣지 않는다.
   5. 2:2 랭크 장부(rank2_stat)는 건드리지 않는다 - 시즌 7 에 처음 열려 시즌 6 기록이 없다.
-  6. 시즌 7 의 날짜 · 규칙표 · 칭호 목록이 시즌 7 것으로 나온다. 랭크 규칙은 시즌 6 그대로(rules_v5), 길드전은 1:1.
-     시즌 7 에 여는 것(낚시 · 열매 텃밭 · 숨바꼭질 · 2:2 랭크)이 이제 열린다.
+  6. 시즌 7 칭호와 보상표가 있다 (지금 시즌의 날짜 · 규칙표는 test_season8.py). 랭크 규칙은 시즌 6 그대로(rules_v5),
+     길드전은 1:1. 시즌 7 에 연 것(낚시 · 열매 텃밭 · 숨바꼭질 · 2:2 랭크)이 열려 있다.
 """
 import os
 import sys
@@ -66,27 +66,11 @@ def main():
     db.init()
 
     print("=== 시즌 7 ===")
-    chk("시즌 7 은 12/1 ~ 12/15 (2주)", (season.SEASON, season.SEASON_STARTS, season.SEASON_ENDS)
-        == (7, "2026-12-01", "2026-12-15"), (season.SEASON, season.SEASON_STARTS, season.SEASON_ENDS))
+    # 지금 시즌의 날짜 · 규칙표 · 칭호 목록은 test_season8.py 가 본다 (시즌 8, 2026-12-16). 여기는 시즌 7 을 연 손질과 표만.
     chk("랭크 규칙은 시즌 6 그대로 (양쪽 길드전 AI · 같은 도구 한 마리 · 연승 · 연패 ±3)", season.rules_v5()
         and season.rp_bounds() == (20, 3, 15, 3))
     chk("길드전은 1:1 맞대결 그대로", GW.match_mode() is True)
     chk("티어 경계는 그대로", [(k, rp) for k, _n, rp in season.TIERS] == migrations.S6_TIER_RP, season.TIERS)
-    rules = season.rules_public()
-    chk("규칙표가 시즌 7 것 (날짜 · 칭호)", rules["season"] == 7 and rules["startsAt"] == "2026-12-01"
-        and rules["endsAt"] == "2026-12-15"
-        and [r["title"] for r in rules["rewards"]]
-        == ["시즌 7 챔피언", "시즌 7 사천왕", "시즌 7 마스터볼", "시즌 7 하이퍼볼", "시즌 7 슈퍼볼"],
-        [r["title"] for r in rules["rewards"]])
-    chk("보상의 틀은 그대로 (챔피언 전설의 알 + 타입 확정 뽑기권 + 관장 등록, 사천왕 환상의 알 + 랜덤 뽑기권)",
-        rules["rewards"][0]["egg"] == "전설의 포켓몬 알" and rules["rewards"][1]["egg"] == "환상의 포켓몬 알"
-        and [x["id"] for x in rules["rewards"][0]["items"]] == ["RANKTICKETTMTYPE"]
-        and [x["id"] for x in rules["rewards"][1]["items"]] == ["RANKTICKETTM"]
-        and rules["rewards"][0]["perks"] == ["관장 등록"] and rules["rewards"][2]["egg"] is None, rules["rewards"][:2])
-    chk("명패 · 사탕도 그대로 (금빛 · 은빛 · 마스터볼, 사탕은 마스터볼까지 1개)",
-        [(r["frame"], r["shiny"]) for r in rules["rewards"]]
-        == [("금빛 명패", 1), ("은빛 명패", 1), ("마스터볼 명패", 1), (None, 0), (None, 0)],
-        [(r["frame"], r["shiny"]) for r in rules["rewards"]])
     chk("S7 표는 S6 와 같은 틀 (칭호 이름만 s7)", [(t, f, n, e) for t, _ti, f, n, e in season.S7_REWARDS]
         == [(t, f, n, e) for t, _ti, f, n, e in season.S6_REWARDS]
         and season.S7_ITEMS == season.S6_ITEMS and season.S7_PERKS == season.S6_PERKS)
@@ -95,19 +79,17 @@ def main():
             (("s7_champion", "챔피언"), ("s7_elite", "사천왕"), ("s7_master", "마스터볼"),
              ("s7_hyper", "하이퍼볼"), ("s7_super", "슈퍼볼")))
         and "s7_guildwar" not in season.TITLES)
-    seasonal = [o for o in migrations.ONCE if "season" in o[0]]
-    chk("시즌 손질 가운데 맨 끝이 시즌 7 열기",
-        seasonal[-1] == ("0390-season7-open", migrations._season7_open), seasonal[-1][0])
-    chk("시즌 7 열기는 손질 전체에서도 맨 끝 (0380 다음)",
-        [n for n, _f in migrations.ONCE][-2:] == ["0380-gym-move-jiwoo", "0390-season7-open"],
-        [n for n, _f in migrations.ONCE][-3:])
+    chk("시즌 7 열기 손질이 있다", ("0390-season7-open", migrations._season7_open) in migrations.ONCE)
+    names = [n for n, _f in migrations.ONCE]
+    i = names.index("0390-season7-open")
+    chk("시즌 7 열기는 0380 다음", names[i - 1:i + 1] == ["0380-gym-move-jiwoo", "0390-season7-open"],
+        names[i - 1:i + 1])
     howto = dict((t, (g, can)) for t, g, _how, can in achievements._season_titles())
-    chk("칭호 목록: 시즌 7 은 지금 얻을 수 있고 시즌 6 은 지난 시즌",
-        howto["s7_champion"][1] and howto["s7_champion"][0] == "랭킹전 시즌 7"
-        and not howto["s6_champion"][1] and not howto["s5_guildwar"][1],
-        dict((k, howto[k]) for k in ("s7_champion", "s6_champion", "s5_guildwar")))
+    chk("칭호 목록: 시즌 6 · 시즌 5 (길드전 칭호 포함)는 지난 시즌",
+        not howto["s6_champion"][1] and not howto["s5_guildwar"][1],
+        dict((k, howto[k]) for k in ("s6_champion", "s5_guildwar")))
 
-    print("\n=== 시즌 7 에 여는 것 ===")
+    print("\n=== 시즌 7 에 연 것 ===")
     chk("낚시가 열린다 (FISH_FROM = 7)", config.FISH_FROM == 7 and fishing.is_open())
     chk("열매 텃밭이 열린다 (GARDEN_FROM = 7)", config.GARDEN_FROM == 7 and garden.is_open())
     chk("숨바꼭질이 열린다 (HIDE_FROM = 7)", config.HIDE_FROM == 7 and season.SEASON >= config.HIDE_FROM)

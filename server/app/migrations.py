@@ -1113,6 +1113,171 @@ def _season7_open(conn):
                gifts, n_eggs, candies, tickets, n_all))
 
 
+# 시즌 7 보상표. 시즌 6 과 같은 틀 · 같은 도구 (season.S7_REWARDS · S7_ITEMS - **여기 숫자를 적는다**, 규칙 2).
+# 1등의 관장 등록(season.S7_PERKS)은 운영자가 따로 들어준다 - 선물로 넣을 것이 없다. 1:1 랭크만 - 2:2 랭크는 보상이 없다.
+S7_TIER_RP = S6_TIER_RP
+S7_SEATS = S6_SEATS
+S7_MIG_REWARDS = {
+    "champion": ("s7_champion", "gold", 1, "legendary"),
+    "elite": ("s7_elite", "silver", 1, "mythical"),
+    "master": ("s7_master", "master", 1, None),
+    "hyper": ("s7_hyper", None, 0, None),
+    "super": ("s7_super", None, 0, None),
+}
+S7_MIG_ITEMS = {
+    "champion": (("RANKTICKETTMTYPE", 1, "타입 확정 기술머신 뽑기권"),),
+    "elite": (("RANKTICKETTM", 1, "랜덤 기술머신 뽑기권"),),
+}
+S7_TITLE_KR = {"s7_champion": "시즌 7 챔피언", "s7_elite": "시즌 7 사천왕",
+               "s7_master": "시즌 7 마스터볼", "s7_hyper": "시즌 7 하이퍼볼",
+               "s7_super": "시즌 7 슈퍼볼"}
+S7_GIFT_TITLE = "시즌 7 보상"
+# 시즌 7 을 닫았다는 표시 (meta). 손질 끝 표시(mig:0400-...)는 이 함수가 돌아온 **뒤에** 적혀서, 함수를 곧바로 두 번
+# 부르면 점수를 두 번 반으로 깎는다 (0390 까지의 손질이 그렇다). 같은 트랜잭션에 적어 두고, 있으면 아무것도 안 한다.
+S7_CLOSED_KEY = "season:7:closed"
+
+
+def _s7_tier(rp):
+    key = S7_TIER_RP[0][0]
+    for k, need in S7_TIER_RP:
+        if rp >= need:
+            key = k
+    return key
+
+
+def _season8_open(conn):
+    """시즌 7 을 닫고 시즌 8 을 연다 (2026-12-16 - 2:2 랭크가 한 사람 대 한 사람 · 시간의 균열).
+
+    시즌 7 열기(_season7_open)와 같은 순서 · 같은 틀이다 (규칙 1 — 먼저 주고 나중에 지운다).
+      1) 1:1 시즌 7 순위표(RP 순)를 season_result 에 옮긴다 - 명예의 전당
+      2) 최고 티어·자리대로 보상을 선물(gift)로 넣는다 - 맨 위 다섯 자리에는 기술머신 뽑기권도 (S7_MIG_ITEMS)
+      3) 2:2 시즌 7 순위표(rank2_stat, RP 순)를 season_result2 에 옮긴다 - **선물은 없다** (시즌 7 에 2:2 보상은 없다고
+         알렸다). 티어는 2:2 순위표가 보이던 그대로 끝날 때의 RP 로 (2:2 에는 챔피언 · 사천왕 자리가 없다)
+      4) 그다음에 두 장부의 점수를 같은 식으로 비운다 - 숨은 점수는 1000 쪽으로 절반, RP · 판수 · 연승 · 배치 · 첫 승 날짜는
+         0. 하루 판수(fought · fought_day)는 그날의 한도라 그대로 둔다 (1:1 과 같다).
+
+    두 번 불러도 아무것도 하지 않는다 (S7_CLOSED_KEY). 중간에 터지면 run() 이 통째로 되돌린다.
+
+    **이 손질은 서버가 새 판으로 뜨는 순간에 돈다** - 그때 시즌 7 이 닫힌다 (자정에 맞춰 배포).
+    """
+    if conn.execute("SELECT 1 FROM meta WHERE k=?", (S7_CLOSED_KEY,)).fetchone():
+        return "시즌 7 은 이미 닫았다 - 건너뜀"
+    now = datetime.datetime.now(datetime.timezone.utc).replace(
+        microsecond=0).isoformat()
+    rows = conn.execute(
+        "SELECT r.user_id, u.username, r.rating, r.rp, r.peak_rp, r.games, r.wins,"
+        " r.losses, r.draws FROM rank_stat r JOIN users u ON u.id=r.user_id"
+        " WHERE r.ranked=1 ORDER BY r.rp DESC, r.rating DESC, r.wins DESC").fetchall()
+    master_rp = S7_TIER_RP[-1][1]
+    seated = gifts = candies = n_eggs = tickets = 0
+    tiers = {}
+    for i, r in enumerate(rows, 1):
+        uid = _v(r, "user_id", 0)
+        rp = int(_v(r, "rp", 3) or 0)
+        peak = max(rp, int(_v(r, "peak_rp", 4) or 0))
+        seat = None
+        if rp >= master_rp and seated < S7_SEATS:
+            seat = "champion" if seated == 0 else "elite"
+            seated += 1
+        tier = seat or _s7_tier(peak)
+        tiers[tier] = tiers.get(tier, 0) + 1
+        reward = S7_MIG_REWARDS.get(tier)
+        title = reward[0] if reward else None
+        conn.execute(
+            "INSERT INTO season_result (season, user_id, rank, name, rating,"
+            " rp, tier, games, wins, losses, draws, title, at)"
+            " VALUES (7,?,?,?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(season, user_id) DO NOTHING",
+            (uid, i, _v(r, "username", 1), _v(r, "rating", 2), rp, tier,
+             _v(r, "games", 5), _v(r, "wins", 6), _v(r, "losses", 7),
+             _v(r, "draws", 8), title, now))
+        if reward is None:
+            continue            # 몬스터볼은 보관만 하고 보상은 없다
+        if conn.execute("SELECT 1 FROM gift WHERE user_id=? AND title=?",
+                        (uid, S7_GIFT_TITLE)).fetchone():
+            continue
+        title, frame, n, egg = reward
+        extra = S7_MIG_ITEMS.get(tier, ())
+        bits = []
+        if egg:
+            bits.append(S1_EGG_KR[egg])
+        bits.append("칭호 '%s'" % S7_TITLE_KR[title])
+        if frame:
+            bits.append(S2_FRAME_KR[frame])
+        if n:
+            bits.append("이로치사탕 %d개" % n)
+        for _item, cnt, kr in extra:
+            bits.append("%s %d장" % (kr, cnt))
+        if seat:
+            head = "시즌 7 을 %s 자리로 마쳤습니다 (최종 %d위)." % (S2_TIER_KR[seat], i)
+        else:
+            head = "시즌 7 에서 %s 티어까지 올랐습니다 (최종 %d위)." % (S2_TIER_KR[tier], i)
+        msg = "%s %s을(를) 드립니다. %s은(는) 랭킹 탭에서 바꿀 수 있습니다." % (
+            head, ", ".join(bits), "칭호와 명패" if frame else "칭호")
+        if n:
+            msg += " 이로치사탕은 가방에서 포켓몬에게 먹이면 이로치가 됩니다."
+        if egg:
+            msg += (" 알은 바탕화면에 나타나고, 게임을 켜 둔 시간만큼 자라서 "
+                    "부화합니다.")
+        if seat == "champion":
+            msg += " 관장 등록은 따로 안내해 드립니다."
+        lines = []
+        if egg:
+            lines.append(("egg", egg, 1))
+            n_eggs += 1
+        lines.append(("title", title, 1))
+        if frame:
+            lines.append(("frame", frame, 1))
+        if n:
+            lines.append(("item", "SHINYCANDY", n))
+            candies += n
+        for item, cnt, _kr in extra:
+            lines.append(("item", item, cnt))
+            tickets += cnt
+        for kind, rid, cnt in lines:
+            conn.execute(
+                "INSERT INTO gift (user_id, kind, item_id, count, title,"
+                " message, created_at) VALUES (?,?,?,?,?,?,?)",
+                (uid, kind, rid, cnt, S7_GIFT_TITLE, msg, now))
+            gifts += 1
+
+    # 2:2 랭크 (시즌 7 에 처음 열었다) - 보관만, 선물 없음. 순서는 pvp2.ranking 과 같다.
+    rows2 = conn.execute(
+        "SELECT r.user_id, u.username, r.rating, r.rp, r.games, r.wins,"
+        " r.losses, r.draws FROM rank2_stat r JOIN users u ON u.id=r.user_id"
+        " WHERE r.ranked=1 ORDER BY r.rp DESC, r.rating DESC, r.wins DESC").fetchall()
+    tiers2 = {}
+    for i, r in enumerate(rows2, 1):
+        rp = int(_v(r, "rp", 3) or 0)
+        tier = _s7_tier(rp)
+        tiers2[tier] = tiers2.get(tier, 0) + 1
+        conn.execute(
+            "INSERT INTO season_result2 (season, user_id, rank, name, rating,"
+            " rp, tier, games, wins, losses, draws, title, at)"
+            " VALUES (7,?,?,?,?,?,?,?,?,?,?,NULL,?)"
+            " ON CONFLICT(season, user_id) DO NOTHING",
+            (_v(r, "user_id", 0), i, _v(r, "username", 1), _v(r, "rating", 2), rp, tier,
+             _v(r, "games", 4), _v(r, "wins", 5), _v(r, "losses", 6),
+             _v(r, "draws", 7), now))
+
+    n_all = conn.execute("SELECT COUNT(*) FROM rank_stat").fetchone()[0]
+    n_all2 = conn.execute("SELECT COUNT(*) FROM rank2_stat").fetchone()[0]
+    for table in ("rank_stat", "rank2_stat"):
+        conn.execute(
+            "UPDATE %s SET rating = 1000 + CAST((rating - 1000) / 2 AS INTEGER),"
+            " games=0, wins=0, losses=0, draws=0, streak=0, ranked=0,"
+            " rp=0, peak_rp=0, win_day='', updated_at=?" % table, (now,))
+        conn.execute("UPDATE %s SET best = rating" % table)
+    conn.execute("INSERT INTO meta (k, v) VALUES (?, ?)", (S7_CLOSED_KEY, now))
+
+    def _tally(t):
+        return ", ".join("%s %d" % (S2_TIER_KR[k], v) for k, v in sorted(t.items()))
+    return ("시즌 7 순위 %d명 보관 (%s), 선물 %d줄 (알 %d개, 이로치사탕 %d개, 뽑기권 %d장), %d명 점수 전환"
+            " · 2:2 순위 %d명 보관 (%s) - 선물 없음, %d명 점수 전환"
+            % (len(rows), _tally(tiers), gifts, n_eggs, candies, tickets, n_all,
+               len(rows2), _tally(tiers2), n_all2))
+
+
 def _db_bytes():
     return sum(os.path.getsize(config.DB_PATH + s) for s in ("", "-wal")
                if os.path.exists(config.DB_PATH + s))
@@ -1165,6 +1330,8 @@ ONCE = [
     ("0380-gym-move-jiwoo", _gym_move_jiwoo),
     # 시즌 7 (2026-12-01). **서버가 이 판으로 뜨는 순간 시즌 6 이 닫힌다** - 자정에 맞춰 배포한다. 1:1 랭크만 (2:2 는 손대지 않는다).
     ("0390-season7-open", _season7_open),
+    # 시즌 8 (2026-12-16). **서버가 이 판으로 뜨는 순간 시즌 7 이 닫힌다** - 자정에 맞춰 배포한다. 1:1 은 보상까지, 2:2 는 보관 · 초기화만.
+    ("0400-season8-open", _season8_open),
 ]
 
 

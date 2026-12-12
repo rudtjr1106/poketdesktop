@@ -108,8 +108,8 @@ def ranking(limit: int = 50, ctx=Depends(deps.current)):
                           rankMin={"count": pvp2.TEAM_SIZE, "level": season.RANK_MIN_LEVEL},
                           practice={"after": pvp2.DAILY_BATTLES, "win": pvp.PRACTICE_REWARD["win"]},
                           **({"sameHeldMax": pvp.SAME_HELD_MAX} if pvp.held_rule_on() else {})),
-            # 2:2 는 시즌 7 이 처음이라 지난 시즌 명예의 전당이 없다
-            "hall": {"season": season.SEASON - 1, "rows": []}}
+            # 지난 시즌 2:2 명예의 전당 (season_result2 - 시즌 7 이 처음이다. 그 전 시즌은 빈 줄)
+            "hall": {"season": season.SEASON - 1, "rows": season.hall2(season.SEASON - 1)}}
 
 
 @router.get("/api/pvp2/records")
