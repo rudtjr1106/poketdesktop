@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """2:2 랭크 길 (시즌 7, pvp2.py). **응답 꼴은 1:1 길과 같다** - 앱이 같은 그리기를 쓴다.
 
-    GET  /api/pvp2/team            2:2 팀 (GET /api/pvp/team 꼴 + size 4)
-    PUT  /api/pvp2/team {ids}      2:2 팀 정하기 (꼭 4마리, 빈 목록이면 등록을 풀고 랭크 팀의 앞 4마리로)
+    GET  /api/pvp2/team            2:2 팀 (GET /api/pvp/team 꼴 + size 4 · 시즌 8 은 6, solo · lead · staleTeam - pvp2.shape)
+    PUT  /api/pvp2/team {ids}      2:2 팀 정하기 (꼭 size 마리, 빈 목록이면 등록을 풀고 랭크 팀의 앞 마리들로)
     POST /api/pvp2/random          2:2 랜덤 배틀 (POST /api/pvp/random 꼴 + partner · b2) - 네 사람 (나 + 짝 대 상대 둘).
-                                   함께 붙을 사람이 셋이 안 되면 409 (pvp2.SHORT_TEXT)
+                                   함께 붙을 사람이 셋이 안 되면 409 (pvp2.SHORT_TEXT).
+                                   시즌 8 (pvp2.solo) 부터는 두 사람 - 1:1 꼴 그대로 (partner · b2 없음), 상대가 없으면 409
     GET  /api/pvp2/ranking         2:2 순위표 (GET /api/pvp/ranking 꼴)
     GET  /api/pvp2/records         2:2 전적 (GET /api/pvp/records 꼴)
 
@@ -34,9 +35,11 @@ def _team_view(uid):
     out = pvp_routes.team_view(uid, pvp2.team_source(uid), bool(pvp2.team_ids(uid)), pvp2.LABEL)
     mons = pvp2.team(uid)
     ok, n = pvp2.ready(mons)
-    out.update({"size": pvp2.TEAM_SIZE, "maxParty": pvp2.TEAM_SIZE,
-                "rankMin": {"count": pvp2.TEAM_SIZE, "level": season.RANK_MIN_LEVEL},
+    size = pvp2.team_size()
+    out.update({"size": size, "maxParty": size,
+                "rankMin": {"count": size, "level": season.RANK_MIN_LEVEL},
                 "rankReady": ok, "rankReadyCount": n})
+    out.update(pvp2.shape(uid))
     if "heldShort" in out:
         out["heldShort"] = pvp.held_why(mons, pvp2.LABEL) if pvp.same_held(mons) else None
     return out
@@ -77,11 +80,18 @@ def random_battle(body: Optional[RandomIn] = None, ctx=Depends(deps.current)):
         why = pvp2.can_start(uid, practice_ok)
         if why:
             raise HTTPException(409, why)
-        # 두 사람씩 (12/1): RP 가 가까운 세 사람을 모아 짝 하나 · 상대 둘로 나눈다 - 셋이 안 되면 409
-        group = pvp2.find_group(uid)
-        if group is None:
-            raise HTTPException(409, pvp2.SHORT_TEXT)
-        out = pvp2.run_match(uid, *group)
+        if pvp2.solo():
+            # 시즌 8: 한 사람 대 한 사람 - 1:1 랭크와 같은 막으로 상대 하나 (없으면 409)
+            foe = pvp2.find_opponent(uid)
+            if foe is None:
+                raise HTTPException(409, pvp2.solo_short_text())
+            out = pvp2.run_solo(uid, foe)
+        else:
+            # 두 사람씩 (시즌 7, 12/1): RP 가 가까운 세 사람을 모아 짝 하나 · 상대 둘로 나눈다 - 셋이 안 되면 409
+            group = pvp2.find_group(uid)
+            if group is None:
+                raise HTTPException(409, pvp2.SHORT_TEXT)
+            out = pvp2.run_match(uid, *group)
         pvp2.note_fight(uid)
         pvp.mark_seen(uid, out["matchId"])
         return out
@@ -103,11 +113,11 @@ def ranking(limit: int = 50, ctx=Depends(deps.current)):
     return {"ranking": pvp2.ranking(max(1, min(100, limit)), uid), "me": me, "season": season.SEASON,
             "placement": pvp2.PLACEMENT, "fmt": pvp2.KIND,
             "rules": dict(season.rules_public(), restrictedMax=pvp.RESTRICTED_MAX,
-                          sameSpeciesMax=pvp.SAME_SPECIES_MAX, teamSize=pvp2.TEAM_SIZE,
-                          # 2:2 는 4마리 (rules_public 의 rankMin 은 1:1 의 6마리다 - 화면이 그대로 적는다)
-                          rankMin={"count": pvp2.TEAM_SIZE, "level": season.RANK_MIN_LEVEL},
+                          sameSpeciesMax=pvp.SAME_SPECIES_MAX, teamSize=pvp2.team_size(),
+                          # 2:2 는 4마리 · 시즌 8 은 6마리 (rules_public 의 rankMin 은 1:1 의 것이다 - 화면이 그대로 적는다)
+                          rankMin={"count": pvp2.team_size(), "level": season.RANK_MIN_LEVEL},
                           practice={"after": pvp2.DAILY_BATTLES, "win": pvp.PRACTICE_REWARD["win"]},
-                          **({"sameHeldMax": pvp.SAME_HELD_MAX} if pvp.held_rule_on() else {})),
+                          **dict(pvp2.shape(), **({"sameHeldMax": pvp.SAME_HELD_MAX} if pvp.held_rule_on() else {}))),
             # 2:2 는 시즌 7 이 처음이라 지난 시즌 명예의 전당이 없다
             "hall": {"season": season.SEASON - 1, "rows": []}}
 

@@ -17,6 +17,9 @@
   8. 두 사람씩 (12/1): 한 판에 네 사람 (나 + 짝 대 상대 둘) · 셋이 안 되면 409 · 짝은 두 편의 RP 합이 가깝게 · 짝이었던
      사람도 30분 막이에 든다 · 점수는 건 사람만 (기대치는 편의 평균) · 넷 다 전적 · 다시 보기 (trainers · you · 짝의 도구는
      안 보인다) · 안 본 대전 · 봤다.
+  9. 시즌 8 (12/13, config.DOUBLE_SOLO_FROM): 한 사람 대 한 사람 · 편마다 자기 6마리. 팀은 꼭 6마리 (시즌 7 의 4마리 팀은
+     못 쓴다 - 랭크 팀의 앞 6마리 · staleTeam) · 상대는 한 명 (1:1 과 같은 막 - 운영자 · 막은 사람 · RP 띠 · 6마리 못
+     채운 사람 빼고, 없으면 409) · 점수는 건 사람만 · 다시 보기는 편마다 한 사람 (6 · 6) · 시즌 7 네 사람 판은 그대로.
 """
 import json
 import os
@@ -379,8 +382,161 @@ def main():
         and "partner" not in vo and vo["events"][0]["t"] == "teams" and len(vo["events"][0]["me"]) == 4
         and pvp.match_view(c, mid) is None and pvp.unseen_count(b) >= 1, vo and sorted(vo))
 
+    four_mid = db.q1("SELECT id FROM pvp_match WHERE a2_id IS NOT NULL ORDER BY id DESC LIMIT 1")["id"]
+    season8(a, b, c, low, maru, bada, d, d_ids, four_mid)
+
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
+
+
+def season8(a, b, c, low, maru, bada, d, d_ids, four_mid):
+    """시즌 8 (12/13): 2:2 는 한 사람 대 한 사람 · 편마다 자기 6마리 (pvp2.solo, config.DOUBLE_SOLO_FROM)."""
+    from common import double_ai as DA
+    print("=== 시즌 8: 한 사람 대 한 사람 (6마리) ===")
+    chk("여는 때 config.DOUBLE_SOLO_FROM = 8 · 시즌 7 은 네 사람 그대로", config.DOUBLE_SOLO_FROM == 8
+        and season.SEASON < 8 and not pvp2.solo() and pvp2.team_size() == 4, (config.DOUBLE_SOLO_FROM, season.SEASON))
+    v7 = pvp2_routes.get_team(ctx(c))
+    chk("  시즌 7 팀 응답: size 4 · solo 거짓 · lead 1 (앱이 네 사람 글을 고른다)",
+        (v7["size"], v7["solo"], v7["lead"], "staleTeam" in v7) == (4, False, 1, False), v7.get("size"))
+    s7 = season.SEASON
+    season.SEASON = 8
+    chk("  시즌 번호를 부를 때 읽는다 (시즌 8 이면 한 사람)", pvp2.solo() and pvp2.team_size() == 6)
+    season.SEASON = s7
+    config.DOUBLE_SOLO_FROM = season.SEASON          # 이 뒤로는 시즌 8 처럼
+
+    db.run("DELETE FROM battle_record")
+    db.run("DELETE FROM friend_block")
+    db.run("DELETE FROM expedition")
+    db.run("UPDATE pokemon SET on_desktop=1 WHERE id=?", (d_ids[1],))
+    db.run("UPDATE rank2_stat SET fought=0, rp=0, games=0, rating=?", (pvp.BASE_RATING,))
+    five, five_ids = mkuser("다섯", TEAMS[2][:5])          # 시즌 7 에는 4마리를 채우지만 6마리는 못 채운다
+    op, _ = mkuser("운영", TEAMS[1])
+    hidden0 = config.RANK_HIDDEN
+    config.RANK_HIDDEN = ("운영",)
+
+    print("=== 시즌 8: 팀 ===")
+    v = pvp2_routes.get_team(ctx(c))
+    chk("정하지 않았으면 랭크 팀(바탕화면 파티)의 앞 6마리 · size 6 · solo · lead 2",
+        (v["size"], v["maxParty"], v["rankMin"]["count"], v["solo"], v["lead"]) == (6, 6, 6, True, 2)
+        and v["registered"] is False and len(v["ids"]) == 6 and v["rankReady"] is True and "staleTeam" not in v,
+        (v["size"], v["ids"], v.get("solo"), v.get("lead")))
+    db.run("DELETE FROM rank2_team WHERE user_id=?", (d,))
+    for pos, pid in enumerate(d_ids[:4]):           # 시즌 7 에 정해 둔 4마리 팀 (시즌 8 이 열린 뒤에도 DB 에 남아 있다)
+        db.run("INSERT INTO rank2_team (user_id, pos, pokemon_id) VALUES (?,?,?)", (d, pos, pid))
+    v = pvp2_routes.get_team(ctx(d))
+    chk("시즌 7 의 4마리 팀은 못 쓴다 - 정하지 않은 것처럼 랭크 팀의 앞 6마리 · staleTeam 4",
+        v["registered"] is False and v["ids"] == d_ids[:6] and v.get("staleTeam") == 4 and v["rankReady"] is True
+        and pvp2.team_ids(d) == [] and [m["id"] for m in pvp2.team(d)] == d_ids[:6], (v["ids"], v.get("staleTeam")))
+    s = pvp2.summary(d)
+    chk("  장부(랭크 창)에도 staleTeam 4 · teamMax 6 · 걸 수 있다", s.get("staleTeam") == 4 and s["teamMax"] == 6
+        and s["teamRegistered"] is False and s["solo"] is True and pvp2.can_start(d, True) is None,
+        (s.get("staleTeam"), s["teamMax"], pvp2.can_start(d, True)))
+    db.run("UPDATE pokemon SET on_desktop=0 WHERE id=?", (d_ids[0],))
+    from app import expedition
+    try:
+        expedition.send(d, d_ids[0], expedition.X.PLACES[0]["id"], expedition.X.HOURS[0])
+        why = ""
+    except Exception as e:                                  # noqa: BLE001
+        why = str(getattr(e, "detail", e))
+    chk("  못 쓰는 옛 팀의 포켓몬은 탐험을 막지 않는다", "2:2" not in why, why)
+    db.run("DELETE FROM expedition")
+    db.run("UPDATE pokemon SET on_desktop=1 WHERE id=?", (d_ids[0],))
+    for ids, label in ((d_ids[:4], "4마리"), (d_ids[:5], "5마리")):
+        code, why = status(pvp2_routes.put_team, pvp2_routes.TeamIn(ids=ids), ctx(d))
+        chk("%s는 400 (꼭 6마리)" % label, code == 400 and "6마리" in str(why), (code, why))
+    order = [d_ids[5], d_ids[4], d_ids[3], d_ids[2], d_ids[1], d_ids[0]]
+    v = pvp2_routes.put_team(pvp2_routes.TeamIn(ids=order), ctx(d))
+    chk("6마리를 정하면 그 차례대로 · staleTeam 이 사라진다", v["registered"] and v["ids"] == order
+        and "staleTeam" not in v and [m["id"] for m in pvp2.team(d)] == order, (v["ids"], v.get("staleTeam")))
+    chk("Lv.50 6마리를 못 채우면 걸 수 없다 (5마리 · Lv.20)", "6마리" in (pvp2.can_start(five, True) or "")
+        and "6마리" in (pvp2.can_start(low, True) or ""), (pvp2.can_start(five, True), pvp2.can_start(low, True)))
+    r2 = pvp2_routes.ranking(50, ctx(a))
+    chk("순위표 규칙: teamSize 6 · rankMin 6 · solo · lead 2", (r2["rules"]["teamSize"], r2["rules"]["rankMin"]["count"],
+        r2["rules"]["solo"], r2["rules"]["lead"]) == (6, 6, True, 2), r2["rules"].get("teamSize"))
+
+    print("=== 시즌 8: 상대 고르기 ===")
+    eligible = {b, c, maru, bada, d}
+    picks = [pvp2.find_opponent(a, random.Random(s)) for s in range(40)]
+    chk("상대는 한 명 · 6마리 2:2 팀을 갖춘 사람만 (나 · 운영자 · 5마리 · Lv.20 은 안 뽑는다)",
+        all(isinstance(p, int) for p in picks) and set(picks) <= eligible and len(set(picks)) >= 2, set(picks))
+    chk("  운영자는 걸 수도 없다", pvp2.can_start(op, True) == pvp.HIDDEN_TEXT and pvp2.find_opponent(op) is None)
+    db.run("INSERT INTO friend_block (user_id, target_id, created_at) VALUES (?,?,?)", (b, a, pvp._iso()))
+    db.run("INSERT INTO friend_block (user_id, target_id, created_at) VALUES (?,?,?)", (a, c, pvp._iso()))
+    picks = set(pvp2.find_opponent(a, random.Random(s)) for s in range(40))
+    chk("  막은 사람 · 나를 막은 사람은 안 뽑는다", picks and not picks & {b, c}, picks)
+    db.run("DELETE FROM friend_block")
+    for u, rp in ((a, 300), (maru, 330), (b, 100), (c, 500), (bada, 900), (d, 0)):
+        pvp2.stat_row(u)
+        db.run("UPDATE rank2_stat SET rp=? WHERE user_id=?", (rp, u))
+    picks = set(pvp2.find_opponent(a, random.Random(s)) for s in range(20))
+    chk("  RP 가 가까운 띠부터 (±50 안의 마루만)", picks == {maru}, picks)
+    db.run("UPDATE rank2_stat SET rp=0")
+
+    print("=== 시즌 8: 한 판 ===")
+    others = (b, c, maru, bada, d)
+    money0 = dict((u, db.q1("SELECT money FROM users WHERE id=?", (u,))["money"]) for u in others)
+    st0 = dict((u, dict(pvp2.stat_row(u))) for u in others)
+    a0 = dict(pvp2.stat_row(a))
+    DA.SEARCH = True                                # 서버가 도는 그대로 (수읽기) 한 판
+    out = pvp2_routes.random_battle(pvp2_routes.RandomIn(practice=1), ctx(a))
+    DA.SEARCH = False
+    m = db.q1("SELECT * FROM pvp_match WHERE id=?", (out["matchId"],))
+    foe = m["b_id"]
+    chk("판은 두 사람 (a2 · b2 없음) · 상대는 고를 수 있는 사람 · 응답에 partner · b2 없음",
+        m["kind"] == "double" and m["a_id"] == a and foe in eligible and m["a2_id"] is None and m["b2_id"] is None
+        and "partner" not in out and "b2" not in out and out["b"]["userId"] == foe, (m["a2_id"], foe, sorted(out)))
+    recs = db.q("SELECT user_id, started, partner_id, foe2_id, foe_id FROM battle_record WHERE match_id=?",
+                (out["matchId"],))
+    chk("  전적은 두 줄 (건 쪽만 started · 짝 · 둘째 상대 없음)", sorted((r["user_id"], r["started"], r["foe_id"]) for r in recs)
+        == sorted([(a, 1, foe), (foe, 0, a)]) and all(r["partner_id"] is None and r["foe2_id"] is None for r in recs),
+        [tuple(r) for r in recs])
+    a1 = pvp2.stat_row(a)
+    chk("  점수 · 판수 · 하루 판수는 건 사람만 (상대 장부 · 돈은 그대로)", a1["games"] == a0["games"] + 1
+        and a1["fought"] == 1 and all(dict(pvp2.stat_row(u)) == st0[u] for u in others)
+        and all(db.q1("SELECT money FROM users WHERE id=?", (u,))["money"] == money0[u] for u in others),
+        (a1["games"], [(u, pvp2.stat_row(u)["games"]) for u in others]))
+    chk("  응답은 1:1 랜덤 배틀 꼴 (rp · rpDelta · tier · 상대 started 거짓)", all(k in out["a"] for k in
+        ("result", "rp", "rpDelta", "tier", "tierKr", "myLeft", "foeLeft")) and out["b"]["started"] is False
+        and out["b"]["rpDelta"] == 0)
+    va, vb = pvp.match_view(a, out["matchId"]), pvp.match_view(foe, out["matchId"])
+    ev = va["events"]
+    chk("다시 보기: teams 6 · 6 (편마다 한 사람 - trainers 없음) · 끝 사건 match", ev[0]["t"] == "teams"
+        and len(ev[0]["me"]) == 6 and len(ev[0]["foe"]) == 6 and "trainers" not in ev[0] and "trainers" not in va
+        and ev[-1]["t"] == "match", (len(ev[0]["me"]), len(ev[0]["foe"]), sorted(va)))
+    chk("  처음 나오는 둘은 팀의 1 · 2번 (편마다)", sorted((e["at"], e["slot"]) for e in
+        [x for x in ev if x.get("t") == "switch"][:4]) == [("foe0", 0), ("foe1", 1), ("me0", 0), ("me1", 1)],
+        [(x["at"], x["slot"]) for x in ev if x.get("t") == "switch"][:4])
+    chk("  상대도 볼 수 있다 - 내 시점 · started 거짓 · RP 0 · 상대 포켓몬의 도구는 안 보인다",
+        vb and vb["me"]["name"] == pvp._name(foe) and vb["foe"]["name"] == "가람" and vb["started"] is False
+        and vb["rpDelta"] == 0 and va["started"] is True
+        and not any("held" in (x.get("mon") or {}) for x in vb["events"] if x.get("t") == "switch" and x["who"] == "foe")
+        and pvp.match_view(low, out["matchId"]) is None, vb and (vb["me"], vb["started"]))
+    chk("  상대에게 안 본 대전으로 뜬다", any(x["id"] == out["matchId"] and not x["attacked"] for x in pvp.unseen(foe)))
+    rows = [r for r in pvp2_routes.records(30, ctx(foe))["records"] if r["matchId"] == out["matchId"]]
+    chk("  상대의 2:2 전적에 불려 간 판으로 (partner 없음)", len(rows) == 1 and rows[0]["started"] is False
+        and rows[0]["partner"] is None and rows[0]["foe"] == "가람", rows[:1])
+    chk("  전적 장부에 solo · teamMax 6", pvp2_routes.records(30, ctx(a))["summary"]["solo"] is True
+        and pvp2_routes.records(30, ctx(a))["summary"]["teamMax"] == 6)
+    db.run("UPDATE rank2_stat SET fought=0 WHERE user_id=?", (d,))
+    out = pvp2.run_solo(d, a, seed=3, practice=False)
+    md = db.q1("SELECT log FROM pvp_match WHERE id=?", (out["matchId"],))
+    head = pvp.unpack(md["log"])[0]
+    chk("  정해 둔 6마리가 그 차례대로 싸운다", [x["species"] for x in head["me"]]
+        == [db.q1("SELECT species FROM pokemon WHERE id=?", (i,))["species"] for i in order], head["me"][:2])
+
+    print("=== 시즌 8: 붙을 사람이 없으면 · 시즌 7 판 다시 보기 ===")
+    db.run("DELETE FROM battle_record")
+    for u in (b, c, maru, bada, d):
+        db.run("INSERT INTO friend_block (user_id, target_id, created_at) VALUES (?,?,?)", (a, u, pvp._iso()))
+    code, why = status(pvp2_routes.random_battle, pvp2_routes.RandomIn(practice=1), ctx(a))
+    chk("상대가 없으면 409 · 한 사람 글 (네 사람 글이 아니다)", code == 409 and "상대가 없습니다" in str(why)
+        and "6마리" in str(why) and "네 사람" not in str(why), (code, why))
+    db.run("DELETE FROM friend_block")
+    v4 = pvp.match_view(a, four_mid)
+    chk("시즌 7 의 네 사람 판은 시즌 8 에도 그대로 다시 본다 (trainers · 8 · 8)", v4 and len(v4["trainers"]["me"]) == 2
+        and len(v4["events"][0]["me"]) == 8 and v4["partner"]["name"], v4 and sorted(v4))
+    config.RANK_HIDDEN = hidden0
+    config.DOUBLE_SOLO_FROM = 8
 
 
 if __name__ == "__main__":
