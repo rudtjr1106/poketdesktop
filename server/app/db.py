@@ -751,6 +751,25 @@ CREATE TABLE IF NOT EXISTS season_result (
     PRIMARY KEY (season, user_id)
 );
 
+-- 끝난 시즌의 2:2 랭크 순위표 (시즌 7 부터). season_result 와 같은 칸 - rank2_stat 도 시즌이 바뀌면 비운다.
+-- 2:2 는 시즌 끝 보상이 없어서 title 은 비어 있다 (migrations._season8_open).
+CREATE TABLE IF NOT EXISTS season_result2 (
+    season   INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    rank     INTEGER NOT NULL,
+    name     TEXT NOT NULL,
+    rating   INTEGER NOT NULL DEFAULT 0,
+    rp       INTEGER NOT NULL DEFAULT 0,
+    tier     TEXT,
+    games    INTEGER NOT NULL DEFAULT 0,
+    wins     INTEGER NOT NULL DEFAULT 0,
+    losses   INTEGER NOT NULL DEFAULT 0,
+    draws    INTEGER NOT NULL DEFAULT 0,
+    title    TEXT,
+    at       TEXT NOT NULL,
+    PRIMARY KEY (season, user_id)
+);
+
 -- 서버에서 난 예상 못 한 오류.
 --
 -- 예전에는 print 로만 남겨서 Render 대시보드를 직접 열어 봐야 알 수 있었다.
