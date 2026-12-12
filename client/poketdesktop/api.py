@@ -834,11 +834,13 @@ class Api(object):
             raise
 
     def pvp2_team(self):
-        """2:2 팀 - /api/pvp/team 꼴 + size(4). 정하지 않았으면 서버가 랭크 팀 앞 네 마리를 골라 둔 채로 준다."""
+        """2:2 팀 - /api/pvp/team 꼴 + size (시즌 7 서버 4 · 시즌 8 서버 6 - 앱은 이 값을 쓴다). 정하지 않았으면 서버가 랭크 팀
+        앞 size 마리를 골라 둔 채로 준다. 시즌 8 서버는 solo · lead(먼저 나가는 마릿수 2) · staleTeam(못 쓰는 시즌 7 의
+        네 마리 팀) 도 싣는다."""
         return self._pvp2("GET", "/api/pvp2/team")
 
     def pvp2_set_team(self, ids):
-        """2:2 팀을 등록한다. 꼭 네 마리 (아니거나 규칙을 넘으면 서버가 400 과 까닭을 준다)."""
+        """2:2 팀을 등록한다. 꼭 size 마리 (아니거나 규칙을 넘으면 서버가 400 과 까닭을 준다)."""
         return self._pvp2("PUT", "/api/pvp2/team", {"ids": [int(i) for i in ids]})
 
     def pvp2_random(self, practice=True):

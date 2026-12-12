@@ -56,7 +56,8 @@ def title_text(row):
 # 팀 고르기 창의 아래 줄 (할 말이 없을 때, 두 마리 이상) - 게시판 #516
 MOVE_HINT = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (1번이 먼저 나갑니다)."
 # 마릿수를 박은 팀 (spec size) 에서 먼저 나가는 마리가 여럿(lead > 1)일 때의 안내. 2:2 랭크(네 마리)는 2.6.0 부터 편마다
-# 두 사람이 한 자리씩 맡아 사람마다 1번 한 마리가 먼저 나가므로(lead 1) 지금은 MOVE_HINT 를 쓴다
+# 두 사람이 한 자리씩 맡아 사람마다 1번 한 마리가 먼저 나가므로(lead 1) MOVE_HINT 를 쓰고, 시즌 8 (한 사람이 여섯 마리로 두
+# 자리 - 서버가 팀에 lead 2 를 싣는다) 은 이것을 쓴다
 MOVE_HINT_LEAD = "고른 자리를 끌어 다른 자리에 놓으면 순서가 바뀌고, 누르면 팀에서 빠집니다 (%s번이 먼저 나갑니다)."
 
 
@@ -194,10 +195,13 @@ class TeamWindow(object):
         save      (ids) -> {"registered", "ids"}
         saved     저장했을 때 띄울 말
         unreg     등록 풀기 단추를 둘 때 풀고 나서 띄울 말 (2.5.8 독도 팀 - 풀면 랭크 팀으로 싸운다). 없으면 단추가 없다
-        size      마릿수를 박은 팀 (시즌 7 2:2 랭크 = 4). 꼭 그만큼 골라야 저장한다. 서버가 팀에 size 를 실으면 그것을 쓴다.
-                  없으면 지금까지처럼 서버의 maxParty(6)까지 고르고, 한 마리 이상이면 저장한다
+        size      마릿수를 박은 팀 (시즌 7 2:2 랭크 = 4, 시즌 8 = 6). 꼭 그만큼 골라야 저장한다. 서버가 팀에 size 를 실으면
+                  그것을 쓴다. 없으면 지금까지처럼 서버의 maxParty(6)까지 고르고, 한 마리 이상이면 저장한다
         lead      먼저 나가는 마릿수. 순서 바꾸기 안내 · '먼저 나갑니다' 에 쓴다. 없으면 1 (2:2 도 1 - 같은 편 한 명과
-                  한 자리씩 맡아 사람마다 자기 1번이 먼저, 2.6.0)
+                  한 자리씩 맡아 사람마다 자기 1번이 먼저, 2.6.0). size 를 준 창은 서버가 팀에 lead 를 실으면 그것
+                  (시즌 8 2:2 = 2 - 한 사람이 두 자리)
+        stale     (창) -> 글. 서버가 팀에 staleTeam(못 쓰는 옛 팀의 마릿수 - 시즌 7 의 4마리 2:2 팀을 시즌 8 에)을 실으면
+                  열 때 띄울 말 (open_warnings). 서버는 그때 랭크 팀의 앞 마리들을 골라 둔 채로 준다
         unset     정하지 않았을 때 머리에 적을 말 (없으면 '아직 안 짬 · 랭크 팀으로 나감')
         note 는 글 대신 (창) -> 글 도 받는다 - 서버가 준 규칙 값(레벨 상한 · 전설 수)을 그 자리에서 적을 때
 
@@ -229,6 +233,9 @@ class TeamWindow(object):
         self.same_max = None           # 같은 종 상한 (10/22 서버만 준다)
         self.rank_min = None           # 랭크전 조건 {"count", "level"} (시즌 4 서버만 준다)
         self.held_max = None           # 같은 지닌 도구 상한 (시즌 5 서버만 준다, 랭크 팀만)
+        self.server_lead = None        # 서버가 준 먼저 나가는 마릿수 (spec size 인 창만 - 시즌 8 2:2 = 2)
+        self.stale = 0                 # 못 쓰는 옛 팀의 마릿수 (서버 staleTeam - 시즌 7 의 4마리 2:2 팀을 시즌 8 에)
+        self.solo = False              # 서버가 한 사람 대 한 사람이라고 했나 (시즌 8 2:2 의 solo - 설명 글이 고른다)
         # 찾기 (1.10.0). 포켓몬이 수백 마리가 되면 레벨 순 목록을 끝까지 굴려야 했다.
         # 포켓몬 관리의 '이름 찾기' 와 같은 규칙이다 - 별명·종 이름·도감 번호를 다 본다.
         self.q = tk.StringVar()
@@ -389,6 +396,10 @@ class TeamWindow(object):
         if self.spec.get("size"):
             self.max = int(team.get("size") or self.spec["size"])
             self.min_level = int((team.get("rankMin") or {}).get("level") or 0)
+            # 시즌 8 2:2 (한 사람이 여섯 마리로 두 자리): 먼저 나가는 마릿수 · 못 쓰는 옛 팀. 시즌 7 서버는 lead 1 · 칸 없음
+            self.server_lead = int(team["lead"]) if team.get("lead") else None
+            self.stale = int(team.get("staleTeam") or 0)
+            self.solo = bool(team.get("solo"))
         self.cap = int(team.get("levelCap") or 50)
         self.restricted = set(int(n) for n in team.get("restrictedNums") or [])
         self.restricted_max = int(team.get("restrictedMax") or 1)
@@ -435,6 +446,8 @@ class TeamWindow(object):
     def open_warnings(self):
         """열 때 알릴 것 (등록해 둔 팀이 규칙을 넘는다). 차례로 띄운다 - 뒤의 것이 남는다."""
         out = []
+        if self.stale and callable(self.spec.get("stale")):
+            out.append(self.spec["stale"](self))         # 시즌 8: 시즌 7 의 4마리 2:2 팀은 못 쓴다 - 다시 정하라고
         extra = self._restricted_count(self.picked) - self.restricted_max
         if extra > 0 and not self.spec:
             out.append("전설·환상이 %d마리 더 있어 랭크 배틀에는 앞의 %d마리만 나갑니다. "
@@ -488,8 +501,9 @@ class TeamWindow(object):
         return text, color
 
     def lead(self):
-        """먼저 나가는 마릿수 (spec lead). 지금까지의 팀과 2:2 팀(2.6.0 부터 사람마다 한 자리)은 하나."""
-        return max(1, int(self.spec.get("lead") or 1))
+        """먼저 나가는 마릿수 (서버가 준 lead, 없으면 spec lead). 지금까지의 팀과 2:2 팀(2.6.0 부터 사람마다 한 자리)은 하나,
+        시즌 8 의 2:2 팀(한 사람이 여섯 마리로 두 자리)은 둘."""
+        return max(1, int(getattr(self, "server_lead", None) or self.spec.get("lead") or 1))
 
     def low_level_text(self):
         """마릿수를 박은 팀(2:2)에서 조건 레벨(min_level) 아래인 고른 포켓몬 '이브이(Lv.30)'. 없거나 안 보면 빈 글."""

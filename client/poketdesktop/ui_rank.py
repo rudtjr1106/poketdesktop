@@ -23,6 +23,11 @@
 상대로 불려 간 셋은 그대로다 - 기록에는 '불려 간 판' 으로 남는다. 서버 길의 응답 꼴이 1:1 과 같아서 같은 그리기를 쓰고,
 글(제목 · 단추 · 빈 칸 · 규칙 몇 줄)만 고른 쪽에 맞춘다. 고른 쪽은 앱이 켜져 있는 동안 기억한다 (app.rank_fmt).
 시즌 7 전(서버 404)이나 그 길을 모르는 옛 서버면 2:2 탭을 끄고 옆에 까닭을 적는다 - 1:1 은 그대로다.
+
+**시즌 8 부터 한 사람 대 한 사람** (12/13, design-notes/2026-12-13-rank-double-solo.md): 상대 한 명과 각자 자기 2:2 팀
+여섯 마리로 (앞의 둘이 먼저). 앱이 먼저 나가고 서버가 뒤에 가므로 어느 꼴인지는 서버가 정한다 - 2:2 자료(순위표 규칙 ·
+전적 장부 · 팀)의 solo 가 참이면 한 사람 글, 없으면(시즌 7 서버) 네 사람 글 그대로 (_solo). 마릿수도 서버 것(teamSize ·
+size)이다. 시즌 7 에 정한 네 마리 팀은 못 쓴다 - 서버가 staleTeam 을 실으면 '6마리로 다시 정해 주세요' 를 띄운다.
 """
 import datetime
 import tkinter as tk
@@ -76,17 +81,35 @@ REC_CHIP2 = ("내가 건 판", "불려 감")
 REC_NOTE2 = ("내가 건 판은 내가 버튼을 누른 2:2, 불려 간 판은 다른 사람이 건 2:2 에 같은 편이나 상대로 뽑힌 판입니다. "
              "RP 와 상금은 버튼을 누른 사람에게만 붙습니다.")
 PULLED2 = "불려 간 판 · RP 변화 없음"
+# 시즌 8 (한 사람 대 한 사람 - 서버가 solo 를 실을 때). 위의 넷은 시즌 7 서버(네 사람) 글로 그대로 둔다
+DOUBLE_SOLO_NOTE = ("상대 한 명과 각자 자기 포켓몬 여섯 마리로 싸우는 더블배틀 · RP 는 버튼을 누른 사람만 바뀌고 "
+                    "전적과 함께 1:1 과 따로 셉니다")
+REC_EMPTY2_SOLO = dict(REC_EMPTY2, defend="아직 불려 간 2:2 대전이 없습니다.\n"
+                                          "다른 사람의 2:2 랜덤 배틀에 상대로 뽑히면 여기에 남습니다.")
+REC_NOTE2_SOLO = ("내가 건 판은 내가 버튼을 누른 2:2, 불려 간 판은 다른 사람이 건 2:2 에 뽑혀 싸운 판입니다. "
+                  "RP 와 상금은 버튼을 누른 사람에게만 붙습니다.")
+# 시즌 7 에 정한 네 마리 2:2 팀은 시즌 8 에 못 쓴다 (서버 staleTeam) - 랭크 창 · 팀 창이 다시 정하라고 띄운다
+STALE2 = "2:2 팀을 %d마리로 다시 정해 주세요 - 지난 시즌에 정한 %d마리 팀은 이번 시즌에 못 씁니다 ('2:2 팀 정하기')."
+STALE2_TEAM = ("지난 시즌에 정한 2:2 팀(%d마리)은 이번 시즌에 못 씁니다 - %d마리로 다시 정해 주세요. "
+               "랭크 팀의 앞 %d마리를 골라 두었습니다.")
 
 
 def team2_note(tw):
-    """2:2 팀 창(ui_season.TeamWindow, spec note)의 설명. 서버가 팀과 같이 보낸 규칙 값을 그 자리에서 적는다."""
+    """2:2 팀 창(ui_season.TeamWindow, spec note)의 설명. 서버가 팀과 같이 보낸 규칙 값을 그 자리에서 적는다.
+    시즌 8 서버(팀의 solo)면 한 사람 대 한 사람 글 - 마릿수 · 먼저 나가는 마릿수도 서버 것 (size · lead)."""
     lead = tw.lead()
     front = "·".join(str(i + 1) for i in range(lead))
     back = "·".join(str(i + 1) for i in range(lead, tw.max))
-    note = ("2:2 랜덤 배틀에서 내가 걸 때도, 같은 편이나 상대로 불려 갈 때도 이 팀으로 싸웁니다. "
-            "같은 편 한 명과 한 자리씩 맡아 각자 자기 팀으로 싸우고, 쓰러지면 내 팀에서만 다음 포켓몬이 나옵니다. "
-            "꼭 %d마리를 골라야 하고, %s번이 먼저 나가고 %s번은 뒤에서 기다립니다.\n"
-            "규칙은 1:1 랭크 팀과 같습니다." % (tw.max, front, back or "나머지"))
+    if getattr(tw, "solo", False):
+        note = ("2:2 랜덤 배틀에서 내가 걸 때도, 상대로 불려 갈 때도 이 팀으로 싸웁니다. "
+                "상대 한 명과 각자 자기 팀으로 두 자리씩 맡아 싸우고, 쓰러지면 뒤에서 기다리던 포켓몬이 나옵니다. "
+                "꼭 %d마리를 골라야 하고, %s번이 먼저 나가고 %s번은 뒤에서 기다립니다.\n"
+                "규칙은 1:1 랭크 팀과 같습니다." % (tw.max, front, back or "나머지"))
+    else:
+        note = ("2:2 랜덤 배틀에서 내가 걸 때도, 같은 편이나 상대로 불려 갈 때도 이 팀으로 싸웁니다. "
+                "같은 편 한 명과 한 자리씩 맡아 각자 자기 팀으로 싸우고, 쓰러지면 내 팀에서만 다음 포켓몬이 나옵니다. "
+                "꼭 %d마리를 골라야 하고, %s번이 먼저 나가고 %s번은 뒤에서 기다립니다.\n"
+                "규칙은 1:1 랭크 팀과 같습니다." % (tw.max, front, back or "나머지"))
     if getattr(tw, "min_level", 0):
         note += " Lv.%d 이상 포켓몬으로만 걸 수 있고," % tw.min_level
     note += (" Lv.%d 넘는 포켓몬은 Lv.%d(으)로 싸웁니다. 전설·환상 포켓몬은 %d마리까지 넣을 수 있습니다."
@@ -94,6 +117,11 @@ def team2_note(tw):
     if tw.same_max:
         note += " 같은 포켓몬은 %d마리까지 넣을 수 있습니다." % tw.same_max
     return note
+
+
+def team2_stale(tw):
+    """2:2 팀 창이 열 때 띄울 말 - 서버가 staleTeam (못 쓰는 시즌 7 의 네 마리 팀) 을 실었을 때 (spec stale)."""
+    return STALE2_TEAM % (tw.stale, tw.max, len(tw.picked))
 
 
 def _date_kr(s):
@@ -173,6 +201,9 @@ class RankWindow(object):
         self.open2 = None           # 2:2 길이 열린 것을 봤다 (True) · 닫혔다 (False) · 아직 모른다 (None)
         self.closed2 = None         # 닫혔으면 그 까닭 (서버의 404 글 - 시즌 7 전 · 옛 서버)
         self._probing = False       # 2:2 가 열렸는지 조용히 묻는 중 (_probe2)
+        # 2:2 가 한 사람 대 한 사람(시즌 8)인가 - 서버가 2:2 자료에 solo 를 실어 준다 (_take_shape). 앱이 켜져 있는 동안
+        # 기억한다 (app.rank2_solo) - 2:2 로 열 때 네 사람 글이 잠깐 비치지 않게. 모르면 None (= 네 사람 글)
+        self.solo2 = getattr(app, "rank2_solo", None)
 
         self.win = U.panel(parent, self.root, "포스크탑 — 랭킹",
                            W, H, 700, 520, self.close)
@@ -244,8 +275,24 @@ class RankWindow(object):
         if self.closed2:
             return self.closed2, U.FG_FAINT
         if self.fmt == "double":
-            return DOUBLE_NOTE, U.FG_DIM
+            return (DOUBLE_SOLO_NOTE if self._solo() else DOUBLE_NOTE), U.FG_DIM
         return "", U.FG_FAINT
+
+    def _solo(self):
+        """2:2 가 한 사람 대 한 사람(시즌 8 서버)인가. 모르거나 시즌 7 서버면 거짓 (네 사람 글)."""
+        return bool(getattr(self, "solo2", None))
+
+    def _take_shape(self, d):
+        """2:2 자료(순위표 rules · 전적 summary)의 solo 를 받아 둔다. 바뀌면 [1:1 | 2:2] 옆 글을 다시 칠한다."""
+        solo = bool((d or {}).get("solo"))
+        if solo == self.solo2:
+            return
+        self.solo2 = solo
+        try:
+            self.app.rank2_solo = solo
+        except Exception:                                   # noqa: BLE001
+            pass
+        self._paint_fmt()
 
     def _paint_fmt(self):
         """[1:1 | 2:2] 를 지금 고른 쪽 · 2:2 가 닫혔는지에 맞춰 칠한다. 닫힌 2:2 칸은 흐리게 (눌러도 안 넘어간다)."""
@@ -336,6 +383,8 @@ class RankWindow(object):
                     return self._close2(getattr(err, "message", "") or PVP2_CLOSED)
                 return self.say(getattr(err, "message", str(err)), U.DANGER)
             try:
+                if fmt == "double":
+                    self._take_shape(r.get("summary") if mode == "records" else r.get("rules"))
                 if mode == "records":
                     self.records = r.get("records") or []
                     self.rec_summary = r.get("summary") or {}
@@ -385,6 +434,11 @@ class RankWindow(object):
                 return
             if err is None:
                 self.open2, self.closed2 = True, None
+                self.solo2 = bool(((_r or {}).get("rules") or {}).get("solo"))     # (_paint_fmt 는 아래에서)
+                try:
+                    self.app.rank2_solo = self.solo2
+                except Exception:                           # noqa: BLE001
+                    pass
             elif getattr(err, "status", 0) == 404:
                 self.open2, self.closed2 = False, getattr(err, "message", "") or PVP2_CLOSED
             else:
@@ -501,6 +555,17 @@ class RankWindow(object):
             team = ("랭크 팀 %d마리" % me.get("teamSize", 0) if me.get("teamRegistered")
                     else "랭크 팀 없음 · 바탕화면 파티 %d마리로 싸움" % me.get("teamSize", 0))
             lines.append(team)
+        elif "teamRegistered" in me and self._solo():
+            # 시즌 8 (한 사람 대 한 사람): 내 여섯 마리 · 앞의 둘이 먼저. 시즌 7 에 정한 네 마리 팀은 못 쓴다 (staleTeam)
+            size = int(me.get("teamMax") or self.rules.get("teamSize") or 6)
+            lead = int(me.get("lead") or self.rules.get("lead") or 2)
+            if me.get("teamRegistered"):
+                lines.append("2:2 팀 %d마리 (%s번이 먼저)" % (me.get("teamSize", 0),
+                                                         "·".join(str(i + 1) for i in range(lead))))
+            elif me.get("staleTeam"):
+                lines.append("지난 시즌 2:2 팀(%d마리)은 못 씀 · 지금은 랭크 팀 앞 %d마리로 싸움" % (me["staleTeam"], size))
+            else:
+                lines.append("2:2 팀 없음 · 랭크 팀 앞 %d마리로 싸움 · '2:2 팀 정하기' 에서 고르세요" % size)
         elif "teamRegistered" in me:
             # 2:2: 서버가 팀 칸을 실었을 때만 (안 실으면 모르는 것을 '없음' 으로 적지 않는다)
             lines.append("2:2 팀 %d마리 (1번이 먼저 · 같은 편과 한 자리씩)" % me.get("teamSize", 0) if me.get("teamRegistered")
@@ -522,7 +587,9 @@ class RankWindow(object):
         """랜덤 배틀을 못 거는 까닭 한 줄 (조건 · 도구 겹침). 2:2 는 고칠 곳이 '2:2 팀 정하기' 다."""
         if self.fmt == "double":
             return (rank_short_text(me, self.rules, "2:2 랭크전", "2:2 팀 정하기")
-                    or held_short_text(me, "2:2 팀 정하기"))
+                    or held_short_text(me, "2:2 팀 정하기")
+                    # 시즌 8: 시즌 7 에 정한 네 마리 팀은 못 쓴다 - 걸 수는 있지만(랭크 팀 앞 여섯) 다시 정하라고
+                    or (STALE2 % (int(me.get("teamMax") or 6), int(me["staleTeam"])) if me.get("staleTeam") else None))
         return rank_short_text(me, self.rules) or held_short_text(me)
 
     RULES_NOTE = ("점수는 내가 건 랜덤 배틀만 오르내립니다. "
@@ -540,7 +607,14 @@ class RankWindow(object):
         rp = r.get("rp") or {}
         text = []
         double = self.fmt == "double"
-        if double:
+        solo = double and self._solo()
+        if solo:
+            # 2:2 (시즌 8 서버): 한 사람 대 한 사람 - 마릿수는 서버 것
+            n = int(r.get("teamSize") or (r.get("rankMin") or {}).get("count") or 6)
+            text.append("2:2 랭크: 상대 한 명과 각자 2:2 팀 %d마리로 싸우는 더블배틀 "
+                        "(본가 더블 규칙 · 앞의 두 마리가 먼저 나가고, 쓰러지면 뒤에서 기다리던 포켓몬이 나옴) · "
+                        "RP · 티어 · 하루 판수 · 순위표 · 전적은 1:1 과 따로 셉니다" % n)
+        elif double:
             # 2:2 (시즌 7): 무엇이 다른지를 맨 위에. 아래 줄들은 서버가 보낸 2:2 규칙 값 그대로다
             text.append("2:2 랭크: 같은 편 한 명과 함께, 각자 2:2 팀 네 마리로 한 자리씩 맡아 싸우는 더블배틀 "
                         "(본가 더블 규칙 · 쓰러지면 자기 팀에서만 다음 포켓몬이 나오고, 한 사람이 다 쓰러지면 같은 편 혼자 싸움) · "
@@ -583,7 +657,8 @@ class RankWindow(object):
             # 하루 20판 뒤의 랜덤 배틀 (새 서버만 싣는다)
             text.append("하루 %d판 뒤의 랜덤 배틀은 연습판 - 점수 변화 없음, 이기면 %s원"
                         % (pr["after"], format(int(pr.get("win") or 0), ",")))
-        text.append("RP 는 버튼을 누른 사람만 바뀝니다 (같은 편이나 상대로 불려 간 판은 점수에 안 들어감)" if double
+        text.append("RP 는 버튼을 누른 사람만 바뀝니다 (상대로 불려 간 판은 점수에 안 들어감)" if solo
+                    else "RP 는 버튼을 누른 사람만 바뀝니다 (같은 편이나 상대로 불려 간 판은 점수에 안 들어감)" if double
                     else "내가 건 랜덤 배틀만 점수에 들어갑니다")
         if double and not r.get("rewards"):
             text.append("2:2 랭크는 이번 시즌 끝 보상이 없습니다 - 순위와 티어가 남습니다")
@@ -655,7 +730,7 @@ class RankWindow(object):
 
     def _rec_empty(self):
         """대전 기록이 비었을 때의 글 (지금 거름에 맞춰)."""
-        table = REC_EMPTY2 if self.fmt == "double" else REC_EMPTY
+        table = (REC_EMPTY2_SOLO if self._solo() else REC_EMPTY2) if self.fmt == "double" else REC_EMPTY
         return table.get(self.rec_filter, table["all"])
 
     REC_NOTE = ("공격한 판은 내가 건 대전, 공격받은 판은 나를 상대로 걸려온 대전입니다. "
@@ -663,7 +738,9 @@ class RankWindow(object):
 
     def _rec_note(self):
         """대전 기록 위의 설명 (2:2 는 내가 건 판 · 불려 간 판). 테마도 이것을 그린다."""
-        return REC_NOTE2 if self.fmt == "double" else self.REC_NOTE
+        if self.fmt == "double":
+            return REC_NOTE2_SOLO if self._solo() else REC_NOTE2
+        return self.REC_NOTE
 
     def _rec_filters(self):
         """대전 기록의 거름 [(열쇠, 글)] - 열쇠는 1:1 · 2:2 가 같다 (started 로 거른다), 글만 2:2 것."""
@@ -1030,12 +1107,13 @@ class RankWindow(object):
 
     def _team2(self):
         """2:2 팀 (네 마리, 1번이 먼저 - 같은 편 한 명과 한 자리씩) - 랭크 팀 창을 그대로 쓴다 (독도 팀 · 길드전 팀과 같은 길, TeamWindow spec).
-        고르기 규칙(같은 종 · 같은 도구 · 전설 한 마리 · 레벨 상한)은 서버가 팀과 같이 보낸 값 그대로다."""
+        고르기 규칙(같은 종 · 같은 도구 · 전설 한 마리 · 레벨 상한)은 서버가 팀과 같이 보낸 값 그대로다.
+        시즌 8 서버는 여섯 마리 · 1·2번이 먼저 (팀의 size · lead) - 아래 DOUBLE_TEAM · DOUBLE_LEAD 는 그 칸이 없을 때만."""
         api = self.app.api
         return S.TeamWindow(self.app, on_saved=self.reload, spec={
             "title": "2:2 랭크 팀", "size": DOUBLE_TEAM, "lead": DOUBLE_LEAD, "unset": "아직 안 정함",
             "load": lambda: (api.pvp2_team(), api.pokemon()), "save": api.pvp2_set_team,
-            "saved": "2:2 팀을 등록했습니다.", "note": team2_note})
+            "saved": "2:2 팀을 등록했습니다.", "note": team2_note, "stale": team2_stale})
 
     # ---------------- 끝 ----------------
     def focus(self):
