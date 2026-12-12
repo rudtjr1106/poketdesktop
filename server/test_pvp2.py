@@ -97,6 +97,9 @@ def recs_of(mid):
 
 def main():
     db.init()
+    # 앞쪽은 시즌 7 (네 사람 · 4마리) 의 검사다 - 서버가 시즌 8 로 올라가도(0400) 그대로 돌게 시즌 번호를 7 로 둔다.
+    # 시즌 8 (한 사람 · 6마리) 은 맨 뒤 season8() 이 config.DOUBLE_SOLO_FROM 을 내려 본다.
+    season.SEASON = 7
     a, a_ids = mkuser("가람", TEAMS[0])
     b, b_ids = mkuser("나래", TEAMS[1])
     c, c_ids = mkuser("다솜", TEAMS[2])
