@@ -16,7 +16,7 @@ from ..dp import kit as K
 from ..dp import tms as DPT
 from ..dp.scene import T
 from . import BROWN, DIM, HOV, INK, INK2
-from ._gbc import GSBag, arrow, as_gs, chips, entry, paper_list
+from ._gbc import GSBag, arrow, as_gs, chips, chips_width, entry, paper_list
 
 CAT_COLOR = {"physical": "#c0501c", "special": "#2860c0", "status": "#6a5a44"}
 
@@ -84,9 +84,10 @@ class TmWindow(GSBag, DPT.TmWindow):
         got = chips(cv, lx1, y, ch, flt, "have" if self.only_have else "all", "flt",
                     lambda k: (k == "have") != self.only_have and self._toggle_filter(), hand=self._hand)
         x = got[-1][1][2] + U.h(14)
-        menus = [("type", self.type_btn.text + " ▾"), ("cat", self.cat_btn.text + " ▾")]
-        right = chips(cv, x, y, ch, menus, None, "tmf",
-                      lambda k: self._open_type_menu() if k == "type" else self._open_cat_menu(), hand=self._hand)
+        menus = [(k, b.text + " ▾") for k, b in (("type", self.type_btn), ("cat", self.cat_btn), ("sort", self.sort_btn))]
+        if x + chips_width(cv, menus) > lx2:      # 한 줄에 안 들면 타입 · 분류 · 정렬은 다음 줄 (#1179)
+            x, y = lx1, y + ch + U.h(6)
+        right = chips(cv, x, y, ch, menus, None, "tmf", self._open_filter_menu, hand=self._hand)
         self._tab_boxes = dict(right)
         cnt = "기술머신 %s" % self._lcd_text()
         end = right[-1][1][2] + U.h(10)

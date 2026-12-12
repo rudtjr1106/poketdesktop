@@ -43,7 +43,7 @@ class TmWindow(SwScene, DPT.TmWindow):
         y1 += fh + s(6)
         th = s(28)
         f10 = K.tkfont_of(cv, font(10))
-        drops = [(key, text + " ▾") for key, text in (("type", self.type_btn.text), ("cat", self.cat_btn.text))]
+        drops = [(key, b.text + " ▾") for key, b in (("type", self.type_btn), ("cat", self.cat_btn), ("sort", self.sort_btn))]
         dws = [f10.measure(lb) + s(26) for _k, lb in drops]
         seg_w = sum(f10.measure(lb) + s(30) for lb in ("가진 것만", "전부"))
         one = seg_w + s(10) + sum(dws) + s(6) <= x2 - x1
@@ -62,8 +62,7 @@ class TmWindow(SwScene, DPT.TmWindow):
             tg = T + ("tmf", "tmf_" + key)
             K.rrect(cv, x, y, x + w, y + th, th // 2, fill=PAPER2, tags=tg)
             cv.create_text(x + w // 2, y + th // 2, text=lb, fill=NAVY, font=font(10), anchor="center", tags=tg)
-            cv.tag_bind("tmf_" + key, "<Button-1>",
-                        lambda _e, k=key: self._open_type_menu() if k == "type" else self._open_cat_menu())
+            cv.tag_bind("tmf_" + key, "<Button-1>", lambda _e, k=key: self._open_filter_menu(k))
             boxes[key] = (x, y, x + w, y + th)
             x += w + s(6)
         self._hand("tmf")

@@ -135,6 +135,52 @@ def layout(root, tm, ref_h, label):
     chk("  칸 안의 글이 도구 칸 찾기 칸만큼 높다 (%d / %d · 글 %d)" % (e.winfo_height(), ref_h, e.winfo_reqheight()),
         e.winfo_height() >= min(ref_h, e.winfo_reqheight()) and e.winfo_height() >= e.winfo_reqheight() - 4,
         (e.winfo_height(), ref_h, e.winfo_reqheight()))
+    sort_tabs(root, tm)
+
+
+def sort_tabs(root, tm):
+    """정렬 탭 (게시판 #1179) - 가장 긴 글(타입: 에스퍼 · 분류: 물리 · 정렬: 위력순)로 타입 · 분류 탭과 안 겹치고
+    목록 칸 폭 안. 기본 창은 머리줄에 '정렬' 단추 (눌린 위젯 없음은 위에서 본다)."""
+    flip = tm.only_have                     # 전부에서 (가진 것만 + 에스퍼 · 물리는 비어서 목록 칸이 숨는다)
+    if flip:
+        tm._toggle_filter()
+    tm._set_type("PSYCHIC")
+    tm._set_cat("physical")
+    tm._set_sort("power")
+    settle(root, 0.25)
+    if SKIN == "default":
+        b = tm.sort_btn
+        chk("  머리줄에 '정렬: 위력순' 단추", b.holder.winfo_ismapped() and b.label.cget("text") == "정렬: 위력순",
+            b.label.cget("text"))
+        chk("    눌린 위젯이 없다 (긴 글로)", not squeezed(tm.win), squeezed(tm.win)[:3])
+    else:
+        cv = tm.cv
+        boxes = tm._tab_boxes
+        lst = win_box(tm, "tms")
+        txt = [cv.itemcget(i, "text") for i in cv.find_withtag("tmf") if cv.type(i) == "text"]
+        chk("  정렬 탭이 있다 ('정렬: 위력순')", "sort" in boxes and any("정렬: 위력순" in t for t in txt), (boxes, txt))
+        ks = [k for k in ("type", "cat", "sort") if k in boxes]
+        over = [(a, b) for i, a in enumerate(ks) for b in ks[i + 1:]
+                if boxes[a][0] < boxes[b][2] - 1 and boxes[b][0] < boxes[a][2] - 1
+                and boxes[a][1] < boxes[b][3] - 1 and boxes[b][1] < boxes[a][3] - 1]
+        chk("    타입 · 분류 · 정렬 탭이 안 겹친다", len(ks) == 3 and not over, (over, boxes))
+        out = [k for k in ks if lst is None or boxes[k][0] < lst[0] - U.h(12) or boxes[k][2] > lst[2] + U.h(12)]
+        chk("    목록 칸 폭 안", not out, (out, boxes, lst))
+        flt = cv.bbox("flt")
+        chk("    '가진 것만' 줄과 안 겹친다", flt is not None and not any(
+            boxes[k][0] < flt[2] - 1 and flt[0] < boxes[k][2] - 1 and boxes[k][1] < flt[3] - 1
+            and flt[1] < boxes[k][3] - 1 for k in ks), (flt, boxes))
+        widths = [cv.bbox(i) for i in cv.find_withtag("tmf") if cv.type(i) == "text"]
+        spill = [w for w in widths if lst is not None and (w[0] < lst[0] - U.h(14) or w[2] > lst[2] + U.h(14))]
+        chk("    탭 글이 목록 칸 밖으로 안 나간다", not spill, spill)
+        chk("    목록은 탭 아래에서 시작", lst is not None and lst[1] >= max(b[3] for b in boxes.values()) - 1,
+            (lst, boxes))
+    tm._set_type(None)
+    tm._set_cat(None)
+    tm._set_sort("no")
+    if flip:
+        tm._toggle_filter()
+    settle(root, 0.15)
 
 
 def behave(root, tm):
@@ -172,6 +218,21 @@ def behave(root, tm):
     chk("번호 'TM149'", put(root, tm, "TM149") == [QUAKE], rows(tm))
     chk("지우면 돌아온다 (전부 %d줄)" % len(every), put(root, tm, "") == every, len(rows(tm)))
     chk("  고른 기술머신 그대로", tm.no == picked, tm.no)
+    # 정렬 (게시판 #1179) - 차례 자체는 smoke_tms 가 자세히 본다. 테마 목록도 그 차례를 따르는지만
+    by = dict((t["no"], t) for t in tm.tms)
+    tm._set_sort("name")
+    settle(root, 0.15)
+    chk("이름순: 목록이 이름 차례", rows(tm) == sorted(every, key=lambda n: (by[n]["kr"], n)), rows(tm)[:5])
+    tm._set_sort("cat")
+    settle(root, 0.15)
+    order = ["physical", "special", "status"]
+    chk("분류순: 물리 · 특수 · 변화", rows(tm) == sorted(every, key=lambda n: (order.index(by[n]["cat"]), n)),
+        rows(tm)[:5])
+    chk("  찾는 말과 같이 걸린다 ('지진')", put(root, tm, "지진") == [QUAKE], rows(tm))
+    put(root, tm, "")
+    tm._set_sort("no")
+    settle(root, 0.15)
+    chk("번호순으로 돌아온다", rows(tm) == every, rows(tm)[:5])
     tm._toggle_filter()
     settle(root, 0.1)
 

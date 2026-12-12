@@ -47,6 +47,7 @@ class TmWindow(Scene, PocketDial, Plates, Band, TM.TmWindow):
         self.filter_btn = Slot("가진 것만", self._soon)
         self.type_btn = Slot("타입: 전체", self._soon)
         self.cat_btn = Slot("분류: 전체", self._soon)
+        self.sort_btn = Slot(TM.sort_label(self.sort_by), self._soon)       # 줄 세우기 (#1179)
         self.use_btn = K.CButton(self.cv, "가르치기", self.teach, "blue", font(13))
         self.fresh_btn = K.CButton(self.cv, "", self.next_fresh, "red", font(10))
         self._tab_boxes = {}
@@ -124,8 +125,8 @@ class TmWindow(Scene, PocketDial, Plates, Band, TM.TmWindow):
         self.mons_vl.refresh()
 
     def _menu(self, btn, rows):
-        """타입 · 분류 드롭다운 - 그 탭 바로 아래에."""
-        key = "type" if btn is self.type_btn else "cat"
+        """타입 · 분류 · 정렬 드롭다운 - 그 탭 바로 아래에."""
+        key = "type" if btn is self.type_btn else ("sort" if btn is self.sort_btn else "cat")
         box = self._tab_boxes.get(key)
         try:
             if box:
@@ -281,8 +282,14 @@ class TmWindow(Scene, PocketDial, Plates, Band, TM.TmWindow):
                    "have" if self.only_have else "all", "flt",
                    lambda k: (k == "have") != self.only_have and self._toggle_filter())
         iy1b = iy1 + th + U.h(4)
-        right = self._tabs(cv, ix1, iy1b, th, [("type", self.type_btn.text), ("cat", self.cat_btn.text)],
-                           None, "tmf", lambda k: self._open_type_menu() if k == "type" else self._open_cat_menu())
+        items = [("type", self.type_btn.text), ("cat", self.cat_btn.text), ("sort", self.sort_btn.text)]
+        f = K.tkfont_of(cv, font(10))
+        if ix1 + sum(f.measure(lb) + U.h(18) for _k, lb in items) + U.h(4) * 2 <= ix2:
+            right = self._tabs(cv, ix1, iy1b, th, items, None, "tmf", self._open_filter_menu)
+        else:                       # 한 줄에 안 들면 정렬은 다음 줄 (글자를 아주 크게)
+            right = self._tabs(cv, ix1, iy1b, th, items[:2], None, "tmf", self._open_filter_menu)
+            iy1b += th + U.h(4)
+            right += self._tabs(cv, ix1, iy1b, th, items[2:], None, "tmf", self._open_filter_menu)
         self._tab_boxes = dict(right)
         ly1 = iy1b + th + U.h(6)
         if self._tm_rows:

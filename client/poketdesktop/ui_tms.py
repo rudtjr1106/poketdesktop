@@ -74,6 +74,16 @@ TYPE_KR = {
 # 한쪽만 고쳐지는 날이 온다.
 CAT_KR = MT.CAT_KR
 
+# 줄 세우기 (게시판 #1179) - 번호순만 있어서 같은 타입 · 같은 분류끼리 모아 보기 힘들었다. (열쇠, 메뉴 글)
+SORTS = (("no", "번호순"), ("name", "이름순"), ("type", "타입순"), ("cat", "분류순"), ("power", "위력순"))
+SORT_KR = dict(SORTS)
+CAT_ORDER = {"physical": 0, "special": 1, "status": 2}
+
+
+def sort_label(key):
+    """정렬 단추 글 - '정렬: 번호순'."""
+    return "정렬: %s" % SORT_KR.get(key, SORT_KR["no"])
+
 # 찾는 말 앞에 붙여도 번호로 읽는 머리 ('기술머신24' · 'TM24', 빈칸 · 대소문자는 _norm 이 지운다)
 NO_PREFIX = ("기술머신", "tm")
 
@@ -118,6 +128,7 @@ class TmWindow(object):
         self.only_have = True    # 가진 것만 보기
         self.f_type = None       # 타입으로 거르기 (None = 전체)
         self.f_cat = None        # 분류로 거르기 (물리·특수·변화)
+        self.sort_by = "no"      # 줄 세우기 (SORTS, 게시판 #1179)
         self._msg = None
         self._wait = None        # 불러오는 중 표시
         self._list_job = None    # 왼쪽 줄을 나눠 만드는 일
@@ -189,6 +200,10 @@ class TmWindow(object):
         self.filter_btn = U.ghost_button(bar, "가진 것만", self._toggle_filter,
                                          height=28)
         self.filter_btn.pack(side="right", padx=(0, last_pad))
+        # 줄 세우기 (게시판 #1179) - 번호 · 이름 · 타입 · 분류 · 위력
+        self.sort_btn = U.ghost_button(bar, sort_label(self.sort_by), self._open_sort_menu,
+                                       height=28)
+        self.sort_btn.pack(side="right", padx=(0, 8))
         # 타입·분류로 나눠 보기. 358줄이라 '가진 것만' 하나로는 찾기 힘들다.
         self.cat_btn = U.ghost_button(bar, "분류: 전체", self._open_cat_menu,
                                       height=28)
@@ -352,8 +367,65 @@ class TmWindow(object):
         self._show_rows()
 
     def _visible(self):
+        """지금 보일 기술머신 - 거르기 · 찾는 말을 통과한 것을 고른 차례(sort_by)로."""
         q = self.tm_q.get()
-        return [t for t in self.tms if self._passes(t, q, self.only_have)]
+        return self._sorted([t for t in self.tms if self._passes(t, q, self.only_have)])
+
+    # ---------------- 줄 세우기 (게시판 #1179) ----------------
+    def _sorted(self, rows):
+        """rows 를 sort_by 차례로. 번호순은 서버가 준 차례 그대로 (예전과 같다). 같으면 번호 차례."""
+        k = self.sort_by
+        if k == "name":
+            return sorted(rows, key=lambda t: (t.get("kr") or "", t["no"]))
+        if k == "type":
+            # 타입은 도감 차례(노말 · 불꽃 · 물 ...) - 타입 거르기 메뉴와 같은 차례
+            order = dict((ty, i) for i, ty in enumerate(self._type_order()))
+            return sorted(rows, key=lambda t: (order.get(t.get("type"), len(order)), t.get("type") or "", t["no"]))
+        if k == "cat":
+            return sorted(rows, key=lambda t: (CAT_ORDER.get(t.get("cat"), 9), t["no"]))
+        if k == "power":
+            return sorted(rows, key=lambda t: (-self._power(t), t["no"]))
+        return list(rows)
+
+    def _type_order(self):
+        return list(getattr(self.app.dex, "types", {}) or {}) if getattr(self.app, "dex", None) else []
+
+    def _power(self, t):
+        """위력 (도감). 변화 기술 · 위력이 정해지지 않은 기술은 0 - 위력순에서 맨 아래."""
+        try:
+            return int(self._move(t).get("power") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _open_sort_menu(self):
+        rows = [{"text": lb, "checked": self.sort_by == k, "command": (lambda x=k: self._set_sort(x))}
+                for k, lb in SORTS]
+        return self._menu(self.sort_btn, rows)
+
+    def _set_sort(self, k):
+        if k not in SORT_KR or k == self.sort_by:
+            return
+        self.sort_by = k
+        self.sort_btn.configure(text=sort_label(k))
+        self._resort()
+        self._list_top()
+
+    def _resort(self):
+        """차례가 통째로 바뀌었다. _show_rows 는 보이던 줄을 제자리에 두고 새 줄만 끼우므로, 담긴 줄을 다 빼고
+        새 차례로 다시 담는다 (줄은 다시 만들지 않는다). 테마는 _show_rows 가 목록을 통째로 다시 넣는다."""
+        if self._list_job is not None and self._list_job.pending:
+            self._list_job.flush()
+        if self._show_job is not None:
+            self._show_job.cancel()
+            self._show_job = None
+        for n in list(self._packed):
+            self.rows[n][0].pack_forget()
+        self._packed = set()
+        self._show_rows()
+
+    def _open_filter_menu(self, key):
+        """테마의 타입 · 분류 · 정렬 탭을 눌렀다."""
+        return {"type": self._open_type_menu, "cat": self._open_cat_menu, "sort": self._open_sort_menu}[key]()
 
     def _passes(self, t, q, only_have):
         """t 가 지금의 거르기(가진 것만 · 타입 · 분류)와 찾는 말 q 를 다 통과하나."""
@@ -425,7 +497,7 @@ class TmWindow(object):
         """목록에 실제로 있는 타입만. 도감 순서를 따른다."""
         have = set(t.get("type") for t in self.tms
                    if t.get("have") or not self.only_have)
-        order = list(getattr(self.app.dex, "types", {}) or {}) if self.app.dex else []
+        order = self._type_order()
         seen = [t for t in order if t in have]
         return seen + sorted(x for x in have if x not in seen and x)
 
@@ -545,7 +617,7 @@ class TmWindow(object):
         나오는 줄은 창을 새로 붙이느라 한 줄에 몇 ms 씩 든다. '전부' 로
         바꾸면 239줄이라 한 번에 담으면 0.7~1.6초 멈췄다. 첫 화면만큼 먼저
         담고 나머지는 이어서 담는다. 도중에 또 바꾸면 남은 것은 버린다 -
-        담긴 줄은 늘 번호 순서라 거기서부터 다시 맞추면 된다.
+        담긴 줄은 늘 고른 차례(정렬)라 거기서부터 다시 맞추면 된다. 정렬을 바꾸면 _resort.
         """
         if self._list_job is not None and self._list_job.pending:
             # 아직 안 만든 줄이 있다. 끼울 자리를 찾으려면 다 있어야 한다.

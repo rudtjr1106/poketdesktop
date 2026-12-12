@@ -90,9 +90,15 @@ class TmWindow(GBABag, DPT.TmWindow):
                    "have" if self.only_have else "all", "flt",
                    lambda k: (k == "have") != self.only_have and self._toggle_filter(), span=ix2)
         iy1b = iy1 + th + s(6)
-        right = self._tabs(cv, ix1, iy1b, th, [("type", self.type_btn.text + " ▾"), ("cat", self.cat_btn.text + " ▾")],
-                           None, "tmf", lambda k: self._open_type_menu() if k == "type" else self._open_cat_menu(),
-                           span=ix2)
+        items = [(k, b.text + " ▾") for k, b in (("type", self.type_btn), ("cat", self.cat_btn), ("sort", self.sort_btn))]
+        f = K.tkfont_of(cv, font(10))
+        each = (ix2 - ix1 - s(4) * 2) / 3.0
+        if max(f.measure(lb) + s(14) for _k, lb in items) <= each:
+            right = self._tabs(cv, ix1, iy1b, th, items, None, "tmf", self._open_filter_menu, span=ix2)
+        else:                       # 셋이 한 줄에 안 들면 정렬은 다음 줄 (#1179)
+            right = self._tabs(cv, ix1, iy1b, th, items[:2], None, "tmf", self._open_filter_menu, span=ix2)
+            iy1b += th + s(6)
+            right += self._tabs(cv, ix1, iy1b, th, items[2:], None, "tmf", self._open_filter_menu, span=ix2)
         self._tab_boxes = dict(right)
         ly1 = iy1b + th + s(6)
         if self._tm_rows:

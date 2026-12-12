@@ -204,6 +204,84 @@ def on_screen(win):
     return out
 
 
+def sort_expect(win, rows, key):
+    """rows(기술머신 dict)를 key 차례로 - 화면 코드(_sorted)와 따로 세운다."""
+    dex = win.app.dex
+    if key == "name":
+        return [t["no"] for t in sorted(rows, key=lambda t: (t["kr"], t["no"]))]
+    if key == "type":
+        order = list(dex.types)
+        return [t["no"] for t in sorted(rows, key=lambda t: (order.index(t["type"]), t["no"]))]
+    if key == "cat":
+        return [t["no"] for t in sorted(rows, key=lambda t: (["physical", "special", "status"].index(t["cat"]),
+                                                             t["no"]))]
+    if key == "power":
+        return [t["no"] for t in sorted(rows, key=lambda t: (-int(dex.move(t["move"]).get("power") or 0), t["no"]))]
+    return [t["no"] for t in rows]
+
+
+def sort_section(root, win, tms, have, ty):
+    """번호 · 이름 · 타입 · 분류 · 위력순. 거르기 · 찾는 말과 같이 걸리고, 줄은 다시 만들지 않고 차례만 바꾼다."""
+    from common import pokelogic as P
+    with open(os.path.join(HERE, "..", "server", "data", "pokedex.json"), encoding="utf-8") as f:
+        win.app.dex = P.Pokedex(json.load(f))
+    mine = [t for t in tms if t["have"]]
+    keep = dict((n, win.rows[n][0]) for n in have)
+    win.pick(have[3])
+    settle(root)
+    picked = win.no
+    chk("처음은 번호순 · 단추 '정렬: 번호순'", win.sort_by == "no"
+        and win.sort_btn.label.cget("text") == "정렬: 번호순", win.sort_btn.label.cget("text"))
+    chk("메뉴: 번호 · 이름 · 타입 · 분류 · 위력순",
+        [lb for _k, lb in ui_tms.SORTS] == ["번호순", "이름순", "타입순", "분류순", "위력순"])
+    for key, lb in ui_tms.SORTS[1:] + ui_tms.SORTS[:1]:
+        win._set_sort(key)
+        settle_list(root, win)
+        want = sort_expect(win, mine, key)
+        chk("%s: 가진 것 %d줄이 그 차례로" % (lb, len(want)), packed_rows(win) == want,
+            (packed_rows(win)[:6], want[:6]))
+        chk("  단추 글 '정렬: %s'" % lb, win.sort_btn.label.cget("text") == "정렬: " + lb,
+            win.sort_btn.label.cget("text"))
+    chk("번호순으로 돌아오면 예전 차례 그대로", packed_rows(win) == have, packed_rows(win)[:6])
+    chk("줄은 다시 만들지 않는다 (같은 위젯)", all(win.rows[n][0] is keep[n] for n in have))
+    chk("고른 기술머신은 그대로", win.no == picked, win.no)
+    pw = dict((t["no"], int(win.app.dex.move(t["move"]).get("power") or 0)) for t in tms)
+    win._set_sort("power")
+    settle_list(root, win)
+    got = packed_rows(win)
+    chk("위력순: 위에서부터 위력이 줄어든다 · 변화 기술(0)은 아래", got and all(
+        pw[a] >= pw[b] for a, b in zip(got, got[1:])) and pw[got[0]] > 0, [pw[n] for n in got[:5]])
+    win._set_type(ty)
+    settle_list(root, win)
+    chk("위력순 + 타입 거르기", packed_rows(win) == sort_expect(win, [t for t in mine if t["type"] == ty], "power"),
+        packed_rows(win)[:6])
+    win._set_type(None)
+    win._toggle_filter()                     # 전부 - 새로 보일 줄도 그 차례 자리에 끼운다
+    settle_list(root, win)
+    chk("위력순 + 전부: %d줄이 위력순" % len(tms), packed_rows(win) == sort_expect(win, tms, "power"),
+        packed_rows(win)[:6])
+    win._toggle_filter()
+    settle_list(root, win)
+    chk("위력순 + 다시 가진 것만", packed_rows(win) == sort_expect(win, mine, "power"), packed_rows(win)[:6])
+    win._set_sort("name")
+    win.tm_q.set("파")
+    settle_list(root, win)
+    hit = [t for t in mine if ui_tms.matches(t, "파")]
+    chk("이름순 + 기술 찾기 '파' (%d줄)" % len(hit), packed_rows(win) == sort_expect(win, hit, "name"),
+        packed_rows(win))
+    win.tm_q.set("")
+    win._set_sort("no")
+    settle_list(root, win)
+    chk("다 풀면 가진 것만 · 번호순", packed_rows(win) == have, len(packed_rows(win)))
+    win.app.dex = None
+    sorts_without_dex = []
+    for key, _lb in ui_tms.SORTS:
+        win.sort_by = key
+        sorts_without_dex.append(len(win._visible()))
+    win.sort_by = "no"
+    chk("도감이 없어도 (아직 못 받았다) 정렬이 깨지지 않는다", set(sorts_without_dex) == {len(have)}, sorts_without_dex)
+
+
 def main():
     PLAT.before_tk()
     root = tk.Tk()
@@ -327,6 +405,9 @@ def run(root, app, api, tms, have, learners, sprite_gate):
     win._set_cat(None)
     settle_list(root, win)
     chk("되돌리면 가진 것만", packed_rows(win) == have, len(packed_rows(win)))
+
+    print("\n=== 줄 세우기 (게시판 #1179)")
+    sort_section(root, win, tms, have, ty)
 
     # 아래로 굴린 채 거르면, 목록은 짧아졌는데 보던 자리가 그대로 남아 빈 칸만 보였다. 그 뒤로 거르기를 바꿔도
     # 계속 빈 화면 (11/09 게시판 #500). 테마(K.VList)는 원래 괜찮았고 기본 창(ScrollFit)만 그랬다.

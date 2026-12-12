@@ -62,9 +62,10 @@ class TmWindow(PtBag, DPT.TmWindow):
         iy1 += th + s(6)
         flt = [("have", "가진 것만"), ("all", "전부")]
         f10 = K.tkfont_of(cv, font(10))
-        need = max(f10.measure(self.type_btn.text), f10.measure(self.cat_btn.text)) + s(44)
+        drops = (("type", self.type_btn.text), ("cat", self.cat_btn.text), ("sort", self.sort_btn.text))   # 정렬 #1179
+        need = max(f10.measure(text) for _k, text in drops) + s(44)
         sw = P.seg_width(cv, flt, font(10), pad=s(16))
-        one = sw + 2 * (need + s(8)) <= ix2 - ix1          # 한 줄에 다 든다 (목록 줄을 아낀다)
+        one = sw + len(drops) * (need + s(8)) <= ix2 - ix1          # 한 줄에 다 든다 (목록 줄을 아낀다)
         P.seg(cv, ix1, iy1, sw if one else ix2 - ix1, th, flt, "have" if self.only_have else "all", "flt",
               lambda k: (k == "have") != self.only_have and self._toggle_filter(), spec=font(10))
         self._hand("flt")
@@ -74,16 +75,15 @@ class TmWindow(PtBag, DPT.TmWindow):
             y, bx = iy1, ix1 + sw + gap
         else:
             y, bx = iy1 + th + s(6), ix1
-        w = (ix2 - bx - gap) // 2
+        w = (ix2 - bx - gap * (len(drops) - 1)) // len(drops)
         self._tab_boxes = {}
-        for i, (key, text) in enumerate((("type", self.type_btn.text), ("cat", self.cat_btn.text))):
+        for i, (key, text) in enumerate(drops):
             x1 = bx + i * (w + gap)
             tg = T + ("tmf", "tmf_" + key)
             P.capsule(cv, x1, y, x1 + w, y + th, "white", rim_w=2, tags=tg)
             cv.create_text(x1 + s(14), y + th // 2, text=text, fill=INK, font=font(10), anchor="w", tags=tg)
             cv.create_text(x1 + w - s(12), y + th // 2, text="▾", fill=DIM, font=font(10), anchor="e", tags=tg)
-            cv.tag_bind("tmf_" + key, "<Button-1>",
-                        lambda _e, k=key: self._open_type_menu() if k == "type" else self._open_cat_menu())
+            cv.tag_bind("tmf_" + key, "<Button-1>", lambda _e, k=key: self._open_filter_menu(k))
             self._tab_boxes[key] = (x1, y, x1 + w, y + th)
         self._hand("tmf")
         ly1 = y + th + s(6)
