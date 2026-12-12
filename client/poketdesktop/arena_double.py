@@ -38,6 +38,11 @@ _pace 와 같은 틀로 줄이고, (3) 기술 연출은 시계를 빨리 돌려(
     결과        같은 편 이름까지 적는다. RP 는 버튼을 누른 사람만 바뀐다 - 불려 간 사람은 'RP 변화 없음'
 
 trainers 가 없는 옛 더블 판(편마다 한 사람, 네 마리)은 예전 그대로 재생한다.
+
+**시즌 8 부터 다시 편마다 한 사람** (12/13): 나 대 상대 한 명, 편마다 자기 여섯 마리 (앞의 둘이 먼저). 서버 로그는 위의
+'옛 판' 꼴 그대로라 (trainers 없음) 소집 · 입장 · 자리는 예전 길로 간다 - 반원에 여섯이 선다 (Arena 의 자리). 다른 것은
+둘뿐: 열두 마리 판이라 재생 목표를 TARGET_SECONDS_MULTI 로 (_pace), 상대로 불려 간 사람이 보면 서버의 started 로
+'불려 간 판 · RP 변화 없음' (pulled_in). 시즌 7 의 네 사람 판은 그대로 네 사람 판으로 재생한다.
 """
 import math
 import time
@@ -61,7 +66,10 @@ STEP_GAP = 110                        # 교체 · 물러나기 · 자리 바꾸�
 TARGET_SECONDS = 38
 # 편마다 두 사람(열여섯 마리)인 판. 쓰러뜨릴 것이 두 배라 일도 두 배 가까이 된다 - 38초에 맞추면 MIN_SCALE 에
 # 걸려 빨리 감기만 보인다. 조금 늘려 잡는다 (소집 · 입장 · 결과 · 해산 8초쯤을 더해도 1분 안쪽).
+# 시즌 8 의 여섯 대 여섯(열두 마리, 한 사람씩)도 이것 - 잰 어림(검사 팀 30판, 줄이기 전) 4:4 중앙값 49초 · 6:6 77초 ·
+# 8:8 98초. 38초면 6:6 이 8:8 을 50초에 맞춘 만큼(0.5배) 줄어든다
 TARGET_SECONDS_MULTI = 50
+BIG_SIDE = 5                          # 한 편 명단이 이만큼 넘으면(시즌 8 의 여섯 마리) 큰 판 - TARGET_SECONDS_MULTI
 MIN_SCALE = 0.3                       # 아무리 길어도 이 아래로는 안 줄인다
 MIN_GAP = 60                          # 아무리 줄여도 이만큼은 쉰다
 # 일 하나가 (줄이기 전에) 걸리는 시간의 어림 (ms) - 실제로 재 본 값 (11턴 판: 기술 평균 1.28초, 맞음 0.47초 ...)
@@ -647,10 +655,12 @@ class ArenaDouble(A.Arena):
         Arena 는 간격(EV_GAP)만 세고 연출은 뺀다. 더블은 기술이 많아서 그렇게 세면 11턴짜리가 75초가 걸렸다
         (기술 연출이 절반). 그래서 일마다 걸리는 시간을 어림해(EST_MS) 합이 TARGET_SECONDS 를 넘으면 그만큼
         간격 · 흔들림 · 걸음을 줄이고, 기술 연출은 같은 몫만큼 시계를 빨리 돌린다 (fx_speed = 1 / scale).
-        편마다 두 사람인 판(열여섯 마리)은 목표가 TARGET_SECONDS_MULTI 다.
+        편마다 두 사람인 판(열여섯 마리) · 시즌 8 의 여섯 대 여섯(열두 마리)은 목표가 TARGET_SECONDS_MULTI 다.
         """
         self.est_ms = est = self.estimate_ms()
-        want = (TARGET_SECONDS_MULTI if self.trainers else TARGET_SECONDS) * 1000.0
+        roster = getattr(self, "roster", None) or {}
+        big = self.trainers or any(len(roster.get(side) or []) > BIG_SIDE for side in ("me", "foe"))
+        want = (TARGET_SECONDS_MULTI if big else TARGET_SECONDS) * 1000.0
         self.scale = max(MIN_SCALE, min(1.0, want / est)) if est > want else 1.0
         self.gap = max(MIN_GAP, int(A.EV_GAP * self.scale))
         self.fx_speed = FX_SPEED or max(1.0, min(FX_SPEED_MAX, 1.0 / self.scale))
@@ -1259,19 +1269,21 @@ class ArenaDouble(A.Arena):
         self.after(A.RESULT_MS, self._leave)
 
     def pulled_in(self):
-        """보는 사람이 불려 간 사람인가 (두 사람 판에서 버튼을 안 누른 셋 - RP 가 안 바뀐다).
-        서버가 started 를 실으면 그것, 없으면 'RP 가 안 움직였고 연습판도 아니다' 로 본다 (건 사람은 늘 움직인다)."""
-        if not self.trainers:
-            return False
+        """보는 사람이 불려 간 사람인가 (두 사람 판에서 버튼을 안 누른 셋 · 시즌 8 의 상대 - RP 가 안 바뀐다).
+        서버가 started 를 실으면 그것 (편마다 한 사람인 판도 - 시즌 8). 없으면 두 사람 판만 'RP 가 안 움직였고 연습판도
+        아니다' 로 본다 (건 사람은 늘 움직인다). started 가 없는 옛 한 사람 판은 예전 글 그대로."""
         started = self.view.get("started")
         if started is not None:
             return not started
+        if not self.trainers:
+            return False
         return not self.view.get("rpDelta") and not self.view.get("practice")
 
     def result_text(self):
         """결과 알림 한 줄. (검사도 본다)
 
             옛 판      B 와(과)의 더블배틀 — 이겼습니다!  (RP +12 · Lv.50 상한)
+            상대로 불려 간 판 (시즌 8 · started 거짓)  A 와(과)의 더블배틀 — 졌습니다...  (불려 간 판 · RP 변화 없음 · Lv.50 상한)
             두 사람 판  P 님과 한 편, B1 · B2 와(과)의 더블배틀 — 이겼습니다!  (불려 간 판 · RP 변화 없음 · Lv.50 상한)
         """
         v = self.view

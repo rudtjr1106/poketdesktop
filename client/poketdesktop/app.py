@@ -2144,7 +2144,8 @@ class App(object):
                 self.overlay.walks.update(walks or {})
             self.wild.stop()
             if view.get("kind") == "double":
-                # 2:2 랭크 (시즌 7): 편마다 둘이 링에 서는 투기장 (2.6.0 부터 편마다 두 사람 - 사람마다 네 마리로 한 자리씩).
+                # 2:2 랭크 (시즌 7): 편마다 둘이 링에 서는 투기장 (2.6.0 부터 편마다 두 사람 - 사람마다 네 마리로 한 자리씩,
+                # 시즌 8 은 다시 편마다 한 사람 - 여섯 마리).
                 # 겉 약속(start · cleanup · on_done)은 Arena 와 같다
                 from .arena_double import ArenaDouble
                 self.arena = ArenaDouble(self, view, on_done=self.close_arena)
