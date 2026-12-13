@@ -226,6 +226,7 @@ class RiftPane(object):
         self._busy = False
         self._poll_job = None
         self._shape = None
+        self.poll_ms = None
         self._got_at = time.monotonic()
         self.selected = None          # 고른 전설 번호
         self.star = 1
@@ -275,6 +276,7 @@ class RiftPane(object):
         return j
 
     def _poll_later(self, ms):
+        self.poll_ms = ms                     # 다음 묻기까지 (검사가 본다)
         if self._poll_job is not None:
             try:
                 self.root.after_cancel(self._poll_job)
@@ -316,7 +318,7 @@ class RiftPane(object):
                 return self._poll_later(10000)
             self.err = None
             self.take(r)
-            if not quiet or self.status.cget("text") == "불러오는 중...":
+            if not quiet or self.status._label.cget("text") == "불러오는 중...":
                 self.say("")
         run_async(self.root, lambda: self.app.api.rift(), done)
 
@@ -707,9 +709,6 @@ class RiftPane(object):
         self.star_cells = {}
         self.queue_btn = self.code_btn = None
         if c is not None:
-            nxt = c.get("next")
-            if self.star > (int(nxt) if nxt else 5):
-                self.star = int(nxt) if nxt else 5
             row = tk.Frame(inner, bg=U.BG2)
             row.pack(fill="x", pady=(8, 0))
             tk.Label(row, text="★ 고르기", bg=U.BG2, fg=U.FG_DIM, font=U.FONT_XS).pack(side="left")
