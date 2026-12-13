@@ -24,6 +24,10 @@ RAID_TIMEOUT = 20
 PVP2_CLOSED = "2:2 랭크는 시즌 7 부터 열립니다."
 # ★ 즐겨찾기 (게시판 #1147)를 모르는 옛 서버 - 앱을 먼저 내고 서버를 나중에 올리는 사이 (Api.favorite)
 FAV_OLD_SERVER = "★ 즐겨찾기는 서버 업데이트 뒤에 쓸 수 있습니다."
+# 시간의 균열 (시즌 8)이 닫혀 있을 때 (시즌 8 전 · 그 길을 모르는 옛 서버) - Api._rift
+RIFT_CLOSED = "시간의 균열은 시즌 8 부터 열립니다."
+# 시간의 균열 판 창은 소켓이 없으면 1초마다 방을 묻는다. 답이 늦으면 끊고 다음 물음으로 넘어간다 (요청이 쌓이지 않게)
+RIFT_TIMEOUT = 8
 
 
 class ApiError(Exception):
@@ -1050,6 +1054,72 @@ class Api(object):
     def raid_past(self, limit=10):
         """지난 회차 — 내가 안 간 판도 본다."""
         return self._call("GET", "/api/raid/past?limit=%d" % int(limit))
+
+    # ---------------- 시간의 균열 (시즌 8, 실시간 게이지 레이드) ----------------
+    # 판정 · 게이지 · 보스의 박자는 전부 서버(server/app/rift.py)가 한다. 판이 도는 동안 서버가 놀러 가기 소켓으로
+    # {"t": "rift", ...} 를 밀고, 소켓이 없으면 판 창이 rift_room 을 1초마다 묻는다 (ui_rift_battle).
+    # 시즌 8 전 · 이 길을 모르는 옛 서버는 404 - 본문에 말이 없으면 RIFT_CLOSED 로 바꿔 올린다 (_pvp2 와 같다).
+    def _rift(self, method, path, body=None, timeout=TIMEOUT):
+        try:
+            return self._call(method, path, body, timeout=timeout)
+        except ApiError as e:
+            if e.status == 404 and (not e.message or e.message == "요청이 거부되었습니다. (404)"):
+                raise ApiError(RIFT_CLOSED, 404)
+            raise
+
+    def rift(self):
+        """이벤트 탭 한 장: 켜짐 · 준비 · 전설 6 · 오늘의 기운 · 집결 창 · 내 팀 · 내 대기/방 · 첫 클리어 표."""
+        return self._rift("GET", "/api/rift")
+
+    def rift_set_team(self, ids):
+        """레이드 팀 (1~3마리). 규칙을 넘으면 서버가 400 과 까닭을 준다."""
+        return self._rift("PUT", "/api/rift/team", {"ids": [int(i) for i in ids]})
+
+    def rift_queue(self, legend, star):
+        """(전설, ★) 대기열에 선다."""
+        return self._rift("POST", "/api/rift/queue", {"legend": legend, "star": int(star)})
+
+    def rift_queue_leave(self):
+        return self._rift("POST", "/api/rift/queue/leave", {})
+
+    def rift_code(self, legend, star):
+        """(전설, ★) 코드 방을 만든다. 코드가 나온다."""
+        return self._rift("POST", "/api/rift/code", {"legend": legend, "star": int(star)})
+
+    def rift_code_join(self, code):
+        return self._rift("POST", "/api/rift/code/join", {"code": (code or "").strip().upper()})
+
+    def rift_code_start(self):
+        """방장이 코드 방을 시작한다."""
+        return self._rift("POST", "/api/rift/code/start", {})
+
+    def rift_room(self):
+        """지금 방 (판 그림 view + 방 정보). 소켓이 없을 때 판 창이 1초마다 묻는다 - 짧게 끊는다 (쌓이지 않게)."""
+        return self._rift("GET", "/api/rift/room", timeout=RIFT_TIMEOUT)
+
+    def rift_act(self, kind, move="", slot=-1, mega=False, z=False, tera=False):
+        """기술 / 교체. 준비가 안 됐으면 409."""
+        return self._rift("POST", "/api/rift/act",
+                          _tera({"kind": kind, "move": move, "slot": int(slot), "mega": bool(mega),
+                                 "z": bool(z)}, tera),
+                          timeout=RIFT_TIMEOUT)
+
+    def rift_leave(self):
+        """판(또는 시작 전 코드 방)에서 나간다."""
+        return self._rift("POST", "/api/rift/leave", {})
+
+    def rift_claim(self, legend, star):
+        """클리어한 ★ 로 잡기 권리. 그 전설을 이미 잡았거나 권리가 있으면 409."""
+        return self._rift("POST", "/api/rift/claim", {"legend": legend, "star": int(star)})
+
+    def rift_throw(self, legend, ball):
+        """잡기 권리가 있는 전설에게 볼을 던진다 -> {caught, mon?, shakes}. 낮/밤을 보는 볼을 위해 시각도 싣는다."""
+        return self._rift("POST", "/api/rift/throw", {"legend": legend, "ball": ball or "POKEBALL",
+                                                       "hour": _hour()})
+
+    def rift_hall(self):
+        """첫 클리어 기록 (전설 · ★ 마다 서버 첫 클리어 방의 사람 · 포켓몬 · 기술 · 걸린 시간)."""
+        return self._rift("GET", "/api/rift/hall")
 
     # ---------------- 실시간 배틀 ----------------
     # 친구끼리 둘 다 켜 있을 때만. 판정은 전부 서버가 하고, 여기서는
