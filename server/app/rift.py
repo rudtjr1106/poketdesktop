@@ -988,9 +988,20 @@ def _lobby_leave(room, uid, now):
 
 # ---------------------------------------------------------------- 판
 def begin(room, now=None):
-    """판을 연다 (state 는 이미 starting). 팀이 빈 사람은 빠진다 - 모자라면 접는다."""
-    from . import gimmick, mega
+    """판을 연다 (state 는 이미 starting). 팀이 빈 사람은 빠진다 - 모자라면 접는다.
+    **무엇이 터져도 방을 starting 에 남기지 않는다** (남으면 그 사람들이 대기열 · 방에 영영 못 들어간다)."""
     now = _now(now)
+    try:
+        return _begin(room, now)
+    except Exception as e:                                      # noqa: BLE001
+        print("[rift] 판 열기 실패 방 %s: %r" % (room.id, e))
+        if room.state == "fighting":
+            return room
+        return _cancel(room, now, "판을 열지 못했습니다. 다시 시도해 주세요.", [m["uid"] for m in room.members])
+
+
+def _begin(room, now):
+    from . import gimmick, mega
     players, dropped, teams = [], [], []
     for m in list(room.members):
         try:

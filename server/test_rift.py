@@ -888,6 +888,47 @@ def t_routes():
         config.RIFT_START = old
 
 
+def t_begin_fail():
+    print("[판 열기가 터져도]")
+    fresh()
+    now = K(16, 10)
+    a, b = mkuser(), mkuser()
+    out = rift.code_create(a, name(a), 486, 1, now=now)
+    rift.code_join(b, name(b), out["code"], now=now)
+    old = FakeRift.__init__
+
+    def boom(self, *a_, **k):
+        raise RuntimeError("엔진이 터졌다 (검사)")
+    FakeRift.__init__ = boom
+    try:
+        st = rift.code_start(a, now=now)
+    finally:
+        FakeRift.__init__ = old
+    chk("엔진이 터지면 방을 접고 사람을 풀어 준다", st["state"] == "done" and st["result"] == "cancelled"
+        and rift.where(a) is None and rift.where(b) is None
+        and any(u == b and p["kind"] == "over" and p["result"] == "cancelled" for u, p in PUSHED), st["state"])
+    chk("  바로 다시 대기열에 선다", rift.queue_join(a, name(a), 486, 1, now=later(now, 1))["queue"]["count"] == 1)
+
+
+def t_clock_thread():
+    print("[시계 스레드]")
+    fresh()
+    config.RIFT_CLOCK = True
+    try:
+        rift.start_clock()
+        th = rift._clock["thread"]
+        chk("start_clock: 이름 rift-clock · 배경 스레드", th is not None and th.is_alive() and th.daemon
+            and th.name == "rift-clock")
+        rift.start_clock()
+        chk("  두 번 불러도 하나", rift._clock["thread"] is th)
+        rift.stop_clock()
+        th.join(2)
+        chk("stop_clock: 멈춘다", not th.is_alive())
+    finally:
+        config.RIFT_CLOCK = False
+        rift.stop_clock()
+
+
 def main():
     db.init()
     season.SEASON = 8
@@ -911,6 +952,8 @@ def main():
     t_posts()
     t_me_card()
     t_routes()
+    t_begin_fail()
+    t_clock_thread()
     print("\n합계  OK %d   FAIL %d" % (OK, FAIL))
     return 1 if FAIL else 0
 
