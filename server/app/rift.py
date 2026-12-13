@@ -1592,7 +1592,18 @@ def me_card(uid, now=None):
     now = _now(now)
     s, e = event_window()
     if not (s <= now < e):
-        return None
+        # 끝난 뒤 하루(잡기 유예)는 **아직 안 쓴 잡기 권리가 있는 사람에게만** 카드를 준다 - 앱이 이것으로 이벤트 탭 ·
+        # 트레이 줄을 띄우므로, 없으면 권리가 남았는데 볼을 던질 곳(탭)이 사라진다. 집결 · 대기 · 방은 없다.
+        until = e + datetime.timedelta(days=config.RIFT_CATCH_GRACE_DAYS)
+        if not (e <= now < until):
+            return None
+        r = db.q1("SELECT COUNT(*) c FROM rift_catch WHERE user_id=? AND state='right'", (uid,))
+        left = (r["c"] if r else 0) or 0
+        if not left:
+            return None
+        return {"on": True, "grace": True, "ready": ready(), "endsIn": int((until - now).total_seconds()),
+                "latest": LEGENDS[-1], "latestAt": _iso(opens_at(LEGENDS[-1])), "rally": None, "room": None,
+                "queue": False, "result": None, "rights": left}
     ensure_posts(now)
     opened = [n for n in LEGENDS if opens_at(n) <= now]
     with _lock:

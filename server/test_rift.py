@@ -861,6 +861,13 @@ def t_me_card():
     rift.claim(u, 486, 1, now=K(18, 12))
     c = rift.me_card(u, now=K(18, 12, 1))
     chk("  대기열 · 집결 중 · 잡기 권리 수", c["queue"] and c["rally"]["open"] and c["rights"] == 1, c)
+    # 끝난 뒤 하루(잡기 유예): 안 쓴 권리가 있는 사람만 카드 (탭 · 트레이 줄이 남아 볼을 던질 수 있게)
+    rift.queue_leave(u, now=K(18, 12, 2))
+    c = rift.me_card(u, now=K(31, 9))
+    chk("  유예 날: 권리 있으면 카드 (grace · 집결 없음)", c and c.get("grace") and c["rights"] == 1
+        and c["rally"] is None and c["room"] is None and not c["queue"], c)
+    chk("  유예 날: 권리 없는 사람은 None", rift.me_card(mkuser(), now=K(31, 9)) is None)
+    chk("  유예가 끝나면 None", rift.me_card(u, now=K(32, 0)) is None)
 
 
 def t_routes():
