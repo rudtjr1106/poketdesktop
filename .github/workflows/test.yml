@@ -115,6 +115,9 @@ jobs:
         run: python client/test_catch_pick.py
       - name: 지닌 도구 (엔진)
         run: python common/test_held.py
+      # 시간의 균열 엔진 (시즌 8): 게이지 · 예고 · 패턴 종류마다 · 오늘의 기운 · 검사 (validate_legend · validate_mods)
+      - name: 균열 엔진
+        run: python common/test_rift_battle.py
       # 1.13: 그동안 없던 지닌 도구 110종 + 폼체인지 (지니면·써서·배틀 중·원시회귀)
       - name: 새 지닌 도구·폼
         run: python common/test_held_113.py
@@ -375,6 +378,10 @@ jobs:
       - name: 2:2 랭크 화면 (진짜 Tk)
         if: matrix.shard == 1
         run: python client/test_rank_double_ui.py
+      # 시간의 균열 (시즌 8): 이벤트 탭 · 싸움 창 · 밀기 · 잡기 (기본 테마. POKET_SKIN=dp · pt 로도 돈다)
+      - name: 시간의 균열 화면 (진짜 Tk)
+        if: matrix.shard == 1
+        run: python client/test_rift_ui.py
       # 게시판 #664 뒤 (11/19): 붙잡히면 교체 단추를 잠그고 까닭 · 이름표 꼬리표를 띄운다 (관장 · 실시간, 기본 + DP 계열 테마)
       - name: 붙잡힘 표시 · 교체 잠금 (진짜 Tk)
         if: matrix.shard == 3
@@ -991,6 +998,7 @@ jobs:
           python test_season5.py         # 시즌 4 -> 5 손질 0350
           python test_season6.py         # 시즌 5 -> 6 손질 0370 (2.5.0, 11/16 - 시즌 5 보상)
           python test_season7.py         # 시즌 6 -> 7 손질 0390 (12/1 - 시즌 6 보상 · 시즌 7 규칙표 · 2:2 장부는 그대로)
+          python test_season8.py         # 시즌 7 -> 8 손질 0400 (12/16 - 시즌 7 보상 · 2:2 시즌 7 명예의 전당 · 두 장부 새로)
           python test_boss.py
           python test_fishing.py         # 낚시 (시즌 7): 야생 끝내기 한 곳(풀숲 시계) · 던지기 · 입질 · 챔질 · 풀숲 보류 · 떨굼 없음 · 순위 · 주간 정산
           python test_garden.py          # 열매 텃밭 (시즌 7): 심기 · 단계마다 물 · 거두기(하루 20개 · 다시 심기) · 뽑기 · 친구 물(받는 쪽 하루 한 번) · 먹이(+10 · 진화)
@@ -1070,6 +1078,8 @@ jobs:
           # 2:2 랭크 (시즌 7, pvp2): 두 사람 대 두 사람 (RP 가까운 셋 · 편 합 맞추기 · 셋 모자라면 409) · 팀 꼭 4마리 · 장부 따로 ·
           # RP 는 누른 사람만 · 넷 다 전적 · 다시 보기 · 같은 편 도구 감추기 · 판은 kind 'double' · 연습판
           python test_pvp2.py
+          # 시간의 균열 (시즌 8): 일정 · 비공개 자료 · 팀 · 대기열 · 코드 방 · 시계 · 결과 · 잡기 · 유예 날 · 칭호 · 관측소 글
+          python test_rift.py
           python test_rank_hidden.py    # 12/01 운영자는 랭크에 안 나온다: 1:1 · 2:2 상대 · 짝으로 안 뽑고, 운영자는 못 건다 (친구 배틀은 그대로)
           python test_held_v5.py        # 시즌 5 랭크 팀 같은 지닌 도구 한 마리 (시즌 4 는 그대로인지도)
           python test_held_all.py       # 2.0.2: 같은 지닌 도구 한 마리를 모든 팀 배틀에 (막기 · 판에서만 빼기 · 시즌 4 그대로)
