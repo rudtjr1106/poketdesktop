@@ -101,27 +101,32 @@ def cv_texts(cv):
 
 
 _BUTTONS = []
-_real_pb_init = U.PushButton.__init__
 
 
-def _pb_init(self, *a, **kw):
-    _real_pb_init(self, *a, **kw)
-    _BUTTONS.append(self)
+def track_buttons():
+    """만든 단추를 모아 둔다 (단추는 위젯이 아니라 위젯 묶음이다). 테마가 단추 꼴을 바꿔 끼운 뒤에 부른다."""
+    cls = U.PushButton
+    real = cls.__init__
+    if getattr(real, "_tracked", False):
+        return
 
-
-U.PushButton.__init__ = _pb_init          # 만든 단추를 모아 둔다 (단추는 위젯이 아니라 위젯 묶음이다)
+    def init(self, *a, **kw):
+        real(self, *a, **kw)
+        _BUTTONS.append(self)
+    init._tracked = True
+    cls.__init__ = init
 
 
 def buttons(win):
-    """창 안에 살아 있는 단추(PushButton · ghost_button) 글 -> 켜짐."""
+    """창 안에 살아 있는 단추(PushButton · ghost_button) 글 -> 켜짐. 기본 · DP 단추 모두 holder · label.cget · enabled."""
     out = {}
     path = str(win)
     for pb in list(_BUTTONS):
         try:
-            if not pb.label.winfo_exists():
+            if not pb.holder.winfo_exists():
                 _BUTTONS.remove(pb)
                 continue
-            if str(pb.label).startswith(path + ".") or path == ".":
+            if str(pb.holder).startswith(path + ".") or path == ".":
                 out[pb.label.cget("text")] = bool(pb.enabled)
         except tk.TclError:
             pass
@@ -194,7 +199,7 @@ MOVES = [
 
 
 def view(t=10.0, me=0, gauges=(0.5, 0.3), ready=(False, False), frozen=(), out=(), tele=None, over=None,
-         boss_hp=3000, shield=None, stance=None, rate=0.0, n=2):
+         boss_hp=3000, shield=None, stance=None, rate=0.0, n=2, blocked=False, **eff):
     players = []
     for k in range(n):
         g = gauges[k] if k < len(gauges) else 0.0
@@ -208,14 +213,23 @@ def view(t=10.0, me=0, gauges=(0.5, 0.3), ready=(False, False), frozen=(), out=(
     b = side("레지기가스", 486, boss_hp, 5000)
     b.update({"shield": shield, "gauge": {"v": 0.4, "rate": 0.05}, "stance": stance, "absorb": None, "form": None,
               "raged": False})
+    effects = {"room": 0, "trickroom": False, "inverted": False, "haste": 1.0, "bossMult": 1.0,
+               "weather": None, "terrain": None, "channel": None, "gap": None, "wake": None, "center": None,
+               "pulseIn": 3.0, "typeBonus": 1.0}
+    effects.update(eff)
     return {"t": t, "timeLeft": 230.0, "limit": 240, "star": 2, "legend": {"num": 486, "name": "레지기가스"},
             "boss": b, "players": players, "me": me, "tele": tele,
             "mods": [{"kind": "boss_gauge", "name": "성급한 날", "params": {}}],
-            "effects": {"room": 0, "trickroom": False, "inverted": False, "haste": 1.0, "bossMult": 1.0,
-                        "weather": None, "terrain": None, "channel": None, "gap": None, "wake": None, "center": None,
-                        "pulseIn": 3.0, "typeBonus": 1.0},
-            "over": over, "moves": copy.deepcopy(MOVES), "switches": [1], "canAct": True, "canMega": False,
+            "effects": effects,
+            "over": over, "moves": moves_of(blocked), "switches": [1], "canAct": True, "canMega": False,
             "megaUsed": False, "gimmick": None}
+
+
+def moves_of(blocked):
+    out = copy.deepcopy(MOVES)
+    if blocked:
+        out[1]["blocked"] = True             # no_priority: 전광석화는 막히고 방어(자기에게)는 된다
+    return out
 
 
 def room(state="fighting", v=None, rid=7, **kw):
@@ -366,6 +380,17 @@ class FakeApp(object):
 
     def open_rift(self):
         return ui_rift.open_tab(self)
+
+
+class HubFakeApp(FakeApp):
+    """진짜 앱의 _tab 처럼: 허브를 만들고 그 탭으로 간다."""
+
+    def _tab(self, key):
+        self.tabs.append(key)
+        if not self.hub:
+            self.hub = ui_hub.make(self)
+        self.hub.show(key)
+        return self.hub.panes.get(key)
 
 
 def live_socket(app, on):
@@ -729,6 +754,88 @@ def test_battle(root, dex):
         and abs((w.cv.coords(w.shield_bar)[2] - sx0) / float(sw_) - 0.5) < 0.03
         and "12초 안에" in w.cv.itemcget(w.shield_text, "text"), w.cv.itemcget(w.shield_text, "text"))
 
+    print("=== 판 창: 엔진의 새 일 ===")
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 40, "events": [
+        {"t": "tele", "id": "m2", "kind": "mark", "name": "조준!", "secs": 3.0, "target": 0, "targets": [0],
+         "at": 15.1}]})
+    rest(root, 0.15)
+    chk("표식이 나를 찍었다", item_state(w.cv, w.slots[0]["ring"]) == "normal"
+        and item_state(w.cv, w.slots[1]["ring"]) == "hidden")
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 41, "events": [
+        {"t": "msg", "who": "me", "p": 1, "text": "이브이 은(는) 주목의 대상이 되었다! 표식이 옮겨 왔다!", "at": 15.6},
+        {"t": "tele", "id": "m2", "kind": "mark", "name": "조준!", "secs": 2.5, "target": 1, "targets": [1],
+         "redirect": True, "at": 15.6}]})
+    rest(root, 0.15)
+    chk("날따름(redirect): 같은 id 로 다시 오면 테가 옮겨 간다", item_state(w.cv, w.slots[1]["ring"]) == "normal"
+        and item_state(w.cv, w.slots[0]["ring"]) == "hidden" and "참가자2" in w.cv.itemcget(w.tele_kind, "text"))
+    chk("  예고 막대는 처음 길이 그대로 (3초 중 남은 만큼)", w._tele and abs(w._tele["total"] - 3.0) < 1e-6,
+        w._tele and w._tele.get("total"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 42, "events": [
+        {"t": "teleEnd", "id": "m2", "at": 18.1},
+        {"t": "tele", "id": "fz", "kind": "freeze", "name": "얼음 표식", "secs": 3.0, "target": None,
+         "targets": [0, 1], "at": 18.2}]})
+    rest(root, 0.15)
+    chk("얼음 표식 둘 (target 없이 targets)", item_state(w.cv, w.slots[0]["ring"]) == "normal"
+        and item_state(w.cv, w.slots[1]["ring"]) == "normal")
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 43, "events": [
+        {"t": "teleEnd", "id": "fz", "at": 21.2},
+        {"t": "channel", "need": 4, "got": 0, "secs": 10, "at": 21.3, "pat": "c1",
+         "text": "레지기가스 이(가) 기를 모으기 시작했다!"}]})
+    rest(root, 0.15)
+    chk("기 모으기 0/4 타입 (상태 줄)", "기 모으기 0/4 타입" in w.cv.itemcget(w.status_text, "text"),
+        w.cv.itemcget(w.status_text, "text"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 44, "events": [
+        {"t": "channel", "need": 4, "got": 2, "secs": 8, "type": "ELECTRIC", "typeKr": "전기", "at": 22.0}]})
+    rest(root, 0.15)
+    chk("  새 타입이 맞으면 2/4", "기 모으기 2/4 타입" in w.cv.itemcget(w.status_text, "text"),
+        w.cv.itemcget(w.status_text, "text"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 45, "events": [{"t": "channelCut", "at": 22.5}]})
+    rest(root, 0.15)
+    chk("  끊으면 지운다", "기 모으기" not in w.cv.itemcget(w.status_text, "text"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 46, "events": [
+        {"t": "shieldUp", "hp": 800, "maxhp": 800, "secs": 15, "at": 22.6, "pat": "sh", "text": "보호막이 섰다!"}]})
+    pump(root, lambda: not w._playing, 3)
+    rest(root, 0.1)
+    sx0, _sy, sw_, _sh = w.shield_geom
+    chk("보호막이 선다 (shieldUp: 가득 · 남은 초)", item_state(w.cv, w.shield_bar) == "normal"
+        and abs((w.cv.coords(w.shield_bar)[2] - sx0) / float(sw_) - 1.0) < 0.03
+        and "초 안에 깨야" in w.cv.itemcget(w.shield_text, "text"), w.cv.itemcget(w.shield_text, "text"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 47, "events": [
+        {"t": "shieldHeld", "at": 37.6, "text": "보호막을 깨지 못했다!"},
+        {"t": "roar", "who": "foe", "pat": "sh", "at": 37.6, "text": "레지기가스의 포효!"},
+        {"t": "leave", "p": 1, "who": "me", "text": "참가자2 님이 균열에서 물러났다.", "at": 37.7}]})
+    pump(root, lambda: not w._playing, 4)
+    rest(root, 0.15)
+    chk("못 깨면(shieldHeld) 막을 걷는다", item_state(w.cv, w.shield_bar) == "hidden")
+    chk("나간 사람(leave) 자리는 '나감'", w.cv.itemcget(w.slots[1]["mark"], "text") == "나감"
+        and w._player(1).get("left"), w.cv.itemcget(w.slots[1]["mark"], "text"))
+    w.on_push({"t": "rift", "kind": "events", "room": 7, "seq": 48, "events": [
+        {"t": "mods", "mods": [{"kind": "no_priority", "name": "느긋한 날"}], "at": 37.8},
+        {"t": "over", "result": "won", "text": "다른 판의 끝", "at": 37.8, "pat": "zz"}]})
+    pump(root, lambda: not w._playing, 3)
+    chk("기운(mods) 일은 머리줄에", "느긋한 날" in " ".join(cv_texts(w.cv)) + " ".join(texts(w.win)),
+        [x for x in cv_texts(w.cv) if "날" in x])
+    chk("over 일만으로는 결과 칸을 안 연다 (over 밀기 · 판 그림이 연다)", not w._result_shown)
+    v = view(t=38.0, gauges=(0.2, 0.2), trickroom=True, inverted=True)
+    v["players"][1]["left"] = True
+    w.on_push({"t": "rift", "kind": "sync", "room": 7, "seq": 48, "view": v})
+    rest(root, 0.15)
+    chk("트릭룸으로 뒤집힌 게이지 (effects.inverted)", "트릭룸 (느린 쪽이 빨리)" in w.cv.itemcget(w.status_text, "text"),
+        w.cv.itemcget(w.status_text, "text"))
+    v = view(t=38.5, gauges=(0.2, 0.2), trickroom=True, inverted=False, room=8.0)
+    v["players"][1]["left"] = True
+    w.on_push({"t": "rift", "kind": "sync", "room": 7, "seq": 48, "view": v})
+    rest(root, 0.15)
+    chk("  반전 + 트릭룸이면 그대로", "반전 + 트릭룸" in w.cv.itemcget(w.status_text, "text"),
+        w.cv.itemcget(w.status_text, "text"))
+    v = view(t=39.0, gauges=(0.2, 0.2), channel={"need": 3, "got": 1, "types": ["FIRE"], "left": 6.0})
+    v["players"][1]["left"] = True
+    w.on_push({"t": "rift", "kind": "sync", "room": 7, "seq": 48, "view": v})
+    rest(root, 0.15)
+    t_ = w.cv.itemcget(w.status_text, "text")
+    chk("판 그림의 기 모으기 {need, got, types, left} · 반전이 풀리면 지운다", "기 모으기 1/3 타입" in t_
+        and "트릭룸" not in t_ and "반전" not in t_, t_)
+
     print("=== 판 창: 짧게 · 안 터짐 ===")
     fast = {"n": 0}
     real_fast = w._apply_fast
@@ -756,19 +863,19 @@ def test_battle(root, dex):
     n0 = sum(1 for c in api.calls if isinstance(c, tuple) and c[0] == "room")
     end = time.time() + 1.6
     while time.time() < end:
-        w.on_push({"t": "rift", "kind": "sync", "room": 7, "seq": 14, "view": view(t=16.0)})
+        w.on_push({"t": "rift", "kind": "sync", "room": 7, "seq": 48, "view": view(t=39.5)})
         rest(root, 0.4)
     n1 = sum(1 for c in api.calls if isinstance(c, tuple) and c[0] == "room")
     chk("밀기가 오는 동안은 방을 안 묻는다", n1 == n0, (n0, n1))
 
     print("=== 판 창: 소켓이 없으면 1초마다 묻는다 ===")
     live_socket(app, False)
-    api.room_resp = {"room": room("fighting", view(t=17.0, gauges=(0.9, 0.1)), seq=15), "queue": None, "seq": 15,
-                     "events": [{"t": "msg", "text": "보스가 으르렁거린다!", "at": 16.9}]}
+    api.room_resp = {"room": room("fighting", view(t=40.0, gauges=(0.9, 0.1)), seq=49), "queue": None, "seq": 49,
+                     "events": [{"t": "msg", "text": "보스가 으르렁거린다!", "at": 39.9}]}
     pump(root, lambda: sum(1 for c in api.calls if isinstance(c, tuple) and c[0] == "room") >= n1 + 2, 4)
     asked = [c for c in api.calls if isinstance(c, tuple) and c[0] == "room"]
     chk("소켓이 없으면 1초마다 GET /api/rift/room", len(asked) >= n1 + 2, len(asked))
-    chk("  받은 가장 큰 묶음 번호를 since 로 (다른 방의 14 는 안 셌다)", asked[n1][1] == 13, asked[n1:])
+    chk("  받은 가장 큰 묶음 번호를 since 로 (다른 방의 묶음은 안 셌다)", asked[n1][1] == 48, asked[n1:])
     pump(root, lambda: abs(w._gauge(0) - 0.9) < 0.05, 2)
     chk("  묻기 답으로 판을 맞춘다", abs(w._gauge(0) - 0.9) < 0.05, w._gauge(0))
     api.room_resp = None
@@ -840,6 +947,17 @@ def test_over(root, dex):
     app = FakeApp(root, api, dex)
     live_socket(app, True)
     w = open_window(root, app, rid=9)
+    w.on_push({"t": "rift", "kind": "sync", "room": 9, "seq": 1,
+               "view": view(gauges=(1.0, 0.3), ready=(True, False), blocked=True)})
+    rest(root, 0.2)
+    chk("막힌 우선도 기술(no_priority, blocked: true)은 게이지가 차도 못 누른다", not w.move_ready("QUICKATTACK")
+        and w.move_ready("THUNDERBOLT") and w.move_ready("PROTECT"))
+    chk("  '오늘은 못 씀'", "오늘은 못 씀" in w._cells["QUICKATTACK"]["el"].cget("text"),
+        w._cells["QUICKATTACK"]["el"].cget("text"))
+    w.use_move("QUICKATTACK")
+    rest(root, 0.1)
+    chk("  누르면 까닭 (서버로 안 간다 · True 를 글로 안 적는다)", "우선도 기술은 못 쓴다" in w.msg.cget("text")
+        and not any(isinstance(c, tuple) and c[0] == "act" for c in api.calls), w.msg.cget("text"))
     w.on_push({"t": "rift", "kind": "over", "room": 9, "result": "won", "secs": 99, "seq": 3,
                "view": view(over="won", boss_hp=0), "clear": True, "first": False, "canClaim": False, "nextStar": 3})
     pump(root, lambda: w.claim_state == "has_right", 4)
@@ -852,6 +970,14 @@ def test_over(root, dex):
     app = FakeApp(root, api, dex)
     live_socket(app, True)
     w = open_window(root, app, rid=10)
+    w.on_push({"t": "rift", "kind": "events", "room": 10, "seq": 2, "events": [
+        {"t": "faint", "who": "me", "p": 0, "text": "피카츄는 쓰러졌다!", "at": 10.1},
+        {"t": "out", "p": 0, "at": 10.2, "text": "참가자1 님의 포켓몬이 모두 쓰러졌다..."}]})
+    pump(root, lambda: not w._playing, 4)
+    rest(root, 0.15)
+    chk("내가 전멸(out)하면 구경으로: 기술 칸이 걷히고 까닭", not w._cells
+        and "모두 쓰러졌습니다" in " ".join(texts(w.win)) and w.cv.itemcget(w.slots[0]["mark"], "text") == "전멸",
+        (list(w._cells), w.cv.itemcget(w.slots[0]["mark"], "text")))
     w.on_push({"t": "rift", "kind": "over", "room": 10, "result": "lost", "secs": 80, "seq": 3,
                "view": view(over="lost", out=(0, 1)), "clear": False, "first": False, "canClaim": False})
     pump(root, lambda: w._result_shown, 4)
@@ -902,6 +1028,29 @@ def test_wiring(root, dex):
     ui_hub.gate_tabs(app)
     chk("  두 번 넣지 않는다", ui_hub.GROUP_TABS["event"].count("rift") == 1
         and sum(1 for t in ui_hub.TABS if t[0] == "rift") == 1)
+    print("=== 잇기: 진짜 허브 ===")
+    happ = HubFakeApp(root, api, dex)
+    happ.rift.note(None)
+    happ._tab("fishing")
+    pump(root, lambda: happ.hub is not None)
+    chk("꺼져 있을 때 지은 허브에는 균열 탭이 없다", "rift" not in happ.hub.frames)
+    chk("  꺼져 있으면 open_tab 은 아무것도 안 한다", ui_rift.open_tab(happ) is None and "rift" not in happ.hub.frames)
+    happ.rift.note({"on": True, "ready": True, "rally": {}, "room": None, "queue": False, "rights": 0})
+    pane = ui_rift.open_tab(happ)
+    pump(root, lambda: pane is not None and pane.data is not None)
+    rest(root, 0.3)
+    chk("켜진 뒤 open_tab 은 허브를 다시 지어 균열 탭으로", pane is not None and isinstance(pane, ui_rift.RiftPane)
+        and happ.hub.current == "rift" and "rift" in happ.hub.frames and "fishing" in happ.hub.frames,
+        getattr(happ.hub, "current", None))
+    chk("  허브 안에 끼워진다 (따로 창이 아니다)", pane is not None and U.is_embedded(pane.win))
+    if hasattr(happ.hub, "cells"):                  # 기본 테마의 하위 탭 줄 (DP 는 제 꼴)
+        chk("  이벤트 묶음에 하위 탭 줄 (균열 · 낚시)", "rift" in happ.hub.cells and "fishing" in happ.hub.cells,
+            list(happ.hub.cells))
+    chk("  앱이 밀기를 이 탭으로 넘긴다", happ.rift.pane() is pane)
+    happ.hub.close()
+    rest(root, 0.1)
+    chk("허브를 닫으면 탭도 닫힌다", pane is not None and not pane.alive and happ.rift.pane() is None)
+
     app.rift.note(None)
     ui_hub.gate_tabs(app)
     chk("이벤트가 끝나면 다음 허브에서 빠진다 (처음 모양)", ui_hub.GROUP_TABS["event"] == ["fishing"]
@@ -967,6 +1116,7 @@ def main():
     root.withdraw()
     U.init_fonts(root)
     U.apply_theme(root)
+    track_buttons()
     errors = []
 
     def on_err(exc, val, tb):

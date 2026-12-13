@@ -49,6 +49,7 @@ from .ui_gym_battle import CAT_COLOR, CAT_KR, FX_SCALE, _FxStage
 
 U = Z.U
 BOSS = RB.BOSS
+STEP_MS = RB.STEP_MS
 
 W = 960
 SCENE_H = 400
@@ -73,8 +74,10 @@ JOBS_KEEP = 400             # 예약 목록은 최근 것만 들고 있는다 (5
 
 # 예고 · 상태처럼 '지금' 을 바꾸는 일 - 줄을 안 서고 받은 자리에서 바로 칠한다
 STATE_EVENTS = ("tele", "teleEnd", "stance", "absorb", "room", "haste", "channel", "channelCut", "freeze", "thaw",
-                "rewind", "wake", "gap", "form", "ready", "auto", "pulse")
+                "rewind", "wake", "gap", "form", "ready", "auto", "pulse", "mods")
 TARGETED = ("mark", "freeze")
+# 줄을 서서 재생하되 늦었을 때도 상태는 꼭 맞춰야 하는 균열의 일 (전멸 · 나감 · 보호막 · 끝)
+SEAT_EVENTS = ("out", "leave", "shieldUp", "shieldHeld", "shield", "shieldBreak", "over")
 
 TELE_KR = {"nuke": "대기술", "mark": "표식", "stance": "반사 자세", "absorb": "흡수", "weather": "날씨",
            "room": "반전", "haste": "가속", "shield": "보호막", "channel": "끊기", "freeze": "얼음 표식",
@@ -101,7 +104,7 @@ WEATHER_KR = {"sun": "쾌청", "harshsun": "아주 강한 햇살", "rain": "비"
               "hail": "싸라기눈", "snow": "눈", "wind": "난기류"}
 CAT_WORD = {"physical": "물리", "special": "특수", "status": "변화"}
 STAGE_KR = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방", "spe": "스피드"}
-IND_ORDER = ("stance", "absorb", "form", "gap", "wake", "room", "haste", "weather")
+IND_ORDER = ("channel", "stance", "absorb", "form", "gap", "wake", "room", "haste", "weather")
 TYPE_KR = {"NORMAL": "노말", "FIRE": "불꽃", "WATER": "물", "ELECTRIC": "전기", "GRASS": "풀", "ICE": "얼음",
            "FIGHTING": "격투", "POISON": "독", "GROUND": "땅", "FLYING": "비행", "PSYCHIC": "에스퍼", "BUG": "벌레",
            "ROCK": "바위", "GHOST": "고스트", "DRAGON": "드래곤", "DARK": "악", "STEEL": "강철", "FAIRY": "페어리"}
@@ -289,6 +292,35 @@ def ind_label(kind, val, dex=None, now=None):
         text = "잠든 거인 (깨어나면 빨라진다)"
     else:
         return None
+    return (text, until)
+
+
+BLOCKED_TEXT = "오늘의 기운 때문에 상대를 노리는 우선도 기술은 못 쓴다 (방어 · 날따름처럼 자기에게 거는 것은 된다)."
+
+
+def blocked_note(m):
+    """그 기술이 막힌 까닭 (엔진은 true, 옛 꼴은 글) - 안 막혔으면 None."""
+    b = m.get("blocked") if isinstance(m, dict) else None
+    if not b:
+        return None
+    return b if isinstance(b, str) else BLOCKED_TEXT
+
+
+def channel_label(ch, now=None):
+    """기 모으기 {need, got(수 | 목록), left | until} -> ('기 모으기 2/4 타입', 끝나는 때 | None). 없으면 None."""
+    if not isinstance(ch, dict) or not ch.get("need"):
+        return None
+    got = ch.get("got")
+    got = len(got) if isinstance(got, (list, tuple)) else got
+    try:
+        text = "기 모으기 %d/%d 타입" % (int(got or 0), int(ch["need"]))
+    except (TypeError, ValueError):
+        return None
+    until = ch.get("until")
+    if until is None:
+        left = _left_of(ch.get("left") if ch.get("left") is not None else ch.get("secs"))
+        if left is not None:
+            until = (time.monotonic() if now is None else now) + left
     return (text, until)
 
 
@@ -1135,7 +1167,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         self._tele_total[tid] = total
         self._tele = {"id": tid, "kind": t.get("kind"), "name": t.get("name"), "total": total,
                       "until": time.monotonic() + left, "target": t.get("target"),
-                      "need": t.get("need"), "got": t.get("got")}
+                      "targets": list(t.get("targets") or []), "need": t.get("need"), "got": t.get("got")}
 
     def _ind_from_view(self, view):
         """판 그림이 실어 준 보스 상태 (자세 · 흡수 · 폼) · 판 효과 (반전 · 가속 · 날씨 · 빈틈). 칸이 있으면 그것이 맞다."""
@@ -1153,9 +1185,25 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             else:
                 self._ind[kind] = got
         if isinstance(eff.get("channel"), dict):
-            self._channel = eff["channel"]
+            self._channel = dict(eff["channel"])
+            got = channel_label(self._channel, now)
+            if got is not None:
+                self._ind["channel"] = got
         elif "channel" in eff:
             self._channel = None
+            self._ind.pop("channel", None)
+        if "inverted" in eff:
+            # 게이지 반전은 균열의 반전(room) 과 사람의 트릭룸이 겹치면 풀린다 - 엔진의 inverted 가 맞다
+            if eff.get("inverted"):
+                room = _left_of(eff.get("room")) or 0.0
+                text = "반전 (느린 쪽이 빨리)" if room > 0 else "트릭룸 (느린 쪽이 빨리)"
+                self._ind["room"] = (text, (now + room) if room > 0 else None)
+            elif eff.get("trickroom") and (_left_of(eff.get("room")) or 0) > 0:
+                self._ind["room"] = ("반전 + 트릭룸 (그대로)", None)
+            else:
+                self._ind.pop("room", None)
+        if isinstance(view.get("mods"), list):
+            self.view["mods"] = view["mods"]
 
     def _set_player(self, p, **kw):
         players = self.view.get("players") or []
@@ -1172,8 +1220,16 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         text = ev.get("text")
         flash = None
         if t == "tele":
+            old = self._tele
+            moved = bool(ev.get("redirect")) or bool(
+                old and ev.get("id") is not None and old.get("id") == ev.get("id")
+                and tele_targets(old) != tele_targets(ev))
             self._take_tele(dict(ev, left=ev.get("secs")), lag)
-            if not quiet:
+            if moved:
+                who = [self._player(i).get("name") or "%d번" % (i + 1) for i in tele_targets(ev)
+                       if isinstance(i, int)]
+                flash = ("표식이 %s 에게 옮겨 갔다!" % ", ".join(who)) if who else "표식이 옮겨 갔다!"
+            elif not quiet:
                 self._shake(BOSS, 4)
         elif t == "teleEnd":
             if self._tele and (ev.get("id") is None or ev.get("id") == self._tele.get("id")):
@@ -1200,9 +1256,17 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                     mon["formKr"] = ev["name"]
                 self.set_mon(BOSS, mon, boss=True)
         elif t == "channel":
-            self._channel = {"need": ev.get("need"), "got": ev.get("got")}
+            left = _left_of(ev.get("secs"))
+            self._channel = {"need": ev.get("need"), "got": ev.get("got"), "type": ev.get("typeKr"),
+                             "until": (time.monotonic() + max(0.0, left - lag)) if left else None}
+            got = channel_label(self._channel)
+            if got is not None:
+                self._ind["channel"] = got
+            if ev.get("typeKr") and not quiet:
+                flash = "%s 타입 적중! (%s)" % (ev["typeKr"], got[0] if got else "")
         elif t == "channelCut":
             self._channel = None
+            self._ind.pop("channel", None)
             if self._tele and self._tele.get("kind") == "channel":
                 self._tele = None
             flash = "기를 끊었다!"
@@ -1233,6 +1297,10 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 if not quiet and not self._result_shown:
                     self.say("준비! 기술을 고르세요.")
                 text = None
+        elif t == "mods":
+            if isinstance(ev.get("mods"), list):
+                self.view["mods"] = ev["mods"]
+                self._paint_round()
         elif t == "auto":
             self._set_player(p, ready=False)
             if p == self.me:
@@ -1279,11 +1347,62 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             return                                  # 연출이 끝나면 스스로 _next 를 부른다
         self.later(max(1, int(wait)), self._next)
 
+    def _seat_event(self, ev, quiet=False):
+        """전멸(out) · 나감(leave) · 보호막(shieldUp · shield · shieldHeld · shieldBreak) · 끝(over). 기다릴 ms."""
+        t = ev.get("t")
+        p = ev.get("p")
+        text = ev.get("text")
+        if t in ("out", "leave"):
+            if isinstance(p, int):
+                if t == "out":
+                    self._set_player(p, out=True, ready=False, frozen=False)
+                else:
+                    self._set_player(p, left=True, ready=False, frozen=False)
+                    self.hiding.forget(p)
+                if p == self.me and not self._result_shown:
+                    self.show_commands()             # 내 자리는 구경으로
+                self._paint_round()
+            if not quiet and t == "out":
+                self._flash("전멸!" if p != self.me else "모두 쓰러졌다... 구경으로", U.DANGER)
+            wait = STEP_MS
+        elif t == "shieldUp":
+            left = _left_of(ev.get("secs"))
+            if left is not None:
+                left = max(0.0, left - self._lag(ev))
+            self._shield({"hp": ev.get("hp", 0), "maxhp": ev.get("maxhp") or ev.get("hp") or 1, "left": left})
+            if not quiet:
+                self._flash(text or "보호막!", "#6fb3ff")
+            wait = STEP_MS + 250
+        elif t == "shield":
+            sh = dict(self._shield_now or (self.view.get("boss") or {}).get("shield") or {})
+            if ev.get("hp") is not None:
+                sh["hp"] = ev["hp"]
+            if ev.get("maxhp"):
+                sh["maxhp"] = ev["maxhp"]
+            self._shield(sh)
+            if not quiet:
+                self._shake(BOSS, 4)
+            wait = 320
+        elif t in ("shieldHeld", "shieldBreak"):
+            self._shield(None)
+            if not quiet:
+                self._flash(text or ("보호막을 깼다!" if t == "shieldBreak" else "보호막을 못 깼다!"),
+                            "#6fb3ff" if t == "shieldBreak" else U.DANGER)
+            wait = STEP_MS + 250
+        else:                                       # over - 결과 칸은 over 밀기 · 판 그림이 연다
+            self.hiding.forget_all()
+            wait = STEP_MS
+        if text and not quiet:
+            self.say(text)
+        return wait
+
     def _apply(self, ev):
         t = ev.get("t")
         if t in STATE_EVENTS:
             self._state_event(ev)
             return 40
+        if t in SEAT_EVENTS:
+            return min(STEP_CAP, int(self._seat_event(ev) * SPEED) + 120)
         w = RB.RaidBattleWindow._apply(self, ev)
         if w is None:
             return None
@@ -1295,6 +1414,8 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         key = RB._key(ev)
         if t in STATE_EVENTS:
             self._state_event(ev, quiet=True)
+        elif t in SEAT_EVENTS:
+            self._seat_event(ev, quiet=True)
         elif t == "switch" and key is not None:
             self.hiding.forget(key)
             self.set_mon(key, ev.get("mon"), boss=(key == BOSS))
@@ -1451,7 +1572,9 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                       font=(U.FAMILY, U.pt(9), "bold"))
         cl.pack(side="left")
         extra = []
-        if need < READY:
+        if blocked_note(m):
+            extra.append("오늘은 못 씀")
+        elif need < READY:
             extra.append("빠름 %.1f" % need)
         if m.get("power"):
             extra.append("위력 %d" % m["power"])
@@ -1462,10 +1585,10 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                       fg=U.DANGER if dead else U.FG_FAINT, font=(U.FAMILY, U.pt(9), "bold"))
         pp.pack(side="right")
         key = m.get("key")
-        c = {"key": key, "col": col, "need": need, "dead": dead, "state": None, "cell": cell,
+        c = {"key": key, "col": col, "need": need, "dead": dead, "state": None, "cell": cell, "note": blocked_note(m),
              "bgs": (cell, body, top, name, bottom, cl, el, pp), "name": name, "el": el, "pp": pp}
         for w in (cell, body, top, name, tchip, bottom, cl, el, pp):
-            w.bind("<Enter>", lambda _e, mm=m: self.hint.configure(text=mm.get("blocked") or mm.get("desc") or ""))
+            w.bind("<Enter>", lambda _e, mm=m: self.hint.configure(text=blocked_note(mm) or mm.get("desc") or ""))
             w.bind("<Button-1>", lambda _e, k=key: self.use_move(k))
         self._cells[key] = c
         self._paint_cell(c, "dead" if dead else "charging")
@@ -1529,6 +1652,9 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         if self.move_ready(key):
             return self._send("move", move=key)
         c = self._cells.get(key)
+        if c is not None and c.get("note") and not self._result_shown:
+            self.say(c["note"])
+            return None
         if c is None or c["dead"] or self._result_shown or self._acting:
             return None
         if self._mine().get("frozen"):
