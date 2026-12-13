@@ -437,3 +437,6 @@ CHAMPION_REASK_SEC = _int("POKET_CHAMPION_REASK_SEC", 600)       # 취소 · 무
 CHAMPION_DECLINED_SEC = _int("POKET_CHAMPION_DECLINED_SEC", 1800)  # 거절한 상대에게 다시 도전하기까지
 CHAMPION_ASK_MAX = _int("POKET_CHAMPION_ASK_MAX", 5)              # 한 사람이 ASK_WINDOW 동안 걸 수 있는 도전 수
 CHAMPION_ASK_WINDOW = _int("POKET_CHAMPION_ASK_WINDOW", 600)
+# 매크로 막기 (12/13 - 위 계정은 밤새 36초마다 취소하고 같은 초에 다음 사람에게 걸었다). 받지 않은 도전을 24시간에
+CHAMPION_ASK_DAY_MAX = _int("POKET_CHAMPION_ASK_DAY_MAX", 20)     # 모두 합쳐 이만큼
+CHAMPION_PAIR_ASK_DAY_MAX = _int("POKET_CHAMPION_PAIR_ASK_DAY_MAX", 2)   # 같은 상대에게는 이만큼

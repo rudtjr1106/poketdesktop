@@ -145,7 +145,13 @@ def refused(who, foe, word, name):
         chk(name, word in str(e), str(e))
 
 
-def spam_part(a, b, c, d1):
+def forget_all():
+    """앞 검사의 판은 다 이틀 전 일로 (하루 상한에도 안 들게)."""
+    for m in db.q("SELECT id FROM live_match WHERE kind='champion'"):
+        age(m["id"], 2 * 86400)
+
+
+def spam_part(a, b, c, d1, d2):
     """도전 도배 막기 (12/13 게시판 - 한 사람이 접속 중인 참가자 모두에게 37초마다 돌아가며 도전했다)."""
     print("=== 도전 도배 막기 ===")
     champion.reset()
@@ -153,8 +159,9 @@ def spam_part(a, b, c, d1):
         m = live.my_match(u)
         if m:
             finish(m, u) if m["state"] == "fighting" else live.answer(m["b_id"], m["id"], False)
-    for m in db.q("SELECT id FROM live_match WHERE kind='champion'"):
-        age(m["id"], 3 * 3600)                             # 앞 검사의 판은 다 오래전 일로
+    forget_all()
+    pair = config.CHAMPION_PAIR_ASK_DAY_MAX
+    config.CHAMPION_PAIR_ASK_DAY_MAX = 99                  # 여기는 '같은 상대 잠시 기다리기' 만 본다 (하루 상한은 아래)
     row = champion.challenge(a, b)
     live.answer(b, row["id"], False)
     refused(a, b, "거절했습니다", "거절당한 상대에게는 바로 다시 못 건다")
@@ -178,6 +185,7 @@ def spam_part(a, b, c, d1):
     chk("싸운 판 뒤에는 바로 다시 붙자고 걸 수 있다", row["state"] == "invited")
     live.answer(b, row["id"], True)
     finish(live.get(row["id"]), a)
+    config.CHAMPION_PAIR_ASK_DAY_MAX = pair
 
     old = config.CHAMPION_ASK_MAX
     config.CHAMPION_ASK_MAX = 2
@@ -185,14 +193,69 @@ def spam_part(a, b, c, d1):
         for foe in (c, d1):
             row = champion.challenge(a, foe)
             live.answer(a, row["id"], False)
-        refused(a, b, "10분에 2번", "답 없이 끝난 도전이 10분에 %d번이면 더 못 건다 (다른 상대라도)" % 2)
+        refused(a, d2, "10분에 2번", "답 없이 끝난 도전이 10분에 %d번이면 더 못 건다 (처음 거는 상대라도)" % 2)
         row = champion.challenge(b, c)
         chk("  다른 사람은 그대로 건다", row["state"] == "invited")
         live.answer(b, row["id"], False)
     finally:
         config.CHAMPION_ASK_MAX = old
-    for m in db.q("SELECT id FROM live_match WHERE kind='champion'"):
-        age(m["id"], 3 * 3600)
+    forget_all()
+
+    print("=== 매크로 막기 - 하루 상한 ===")
+    chk("기본: 받지 않은 도전은 하루 20번 · 같은 상대에게는 2번",
+        (config.CHAMPION_ASK_DAY_MAX, config.CHAMPION_PAIR_ASK_DAY_MAX) == (20, 2))
+    row = champion.challenge(a, b)
+    live.answer(b, row["id"], False)
+    first = row["id"]
+    age(first, config.CHAMPION_DECLINED_SEC + 5)
+    row = champion.challenge(a, b)
+    live.answer(a, row["id"], False)
+    age(row["id"], config.CHAMPION_REASK_SEC + 5)
+    refused(a, b, "하루 2번", "같은 상대에게 받지 않은 도전이 하루 2번이면 그날은 더 못 건다")
+    refused(a, b, "시간 뒤", "  몇 시간 뒤인지 적는다")
+    row = champion.challenge(a, c)
+    chk("  다른 상대에게는 건다", row["state"] == "invited")
+    live.answer(c, row["id"], True)
+    finish(live.get(row["id"]), a)
+    age(first, 86400 + 60)
+    row = champion.challenge(a, b)
+    chk("  첫 도전에서 하루가 지나면 다시 건다", row["state"] == "invited")
+    live.answer(a, row["id"], False)
+    forget_all()
+
+    old = config.CHAMPION_ASK_DAY_MAX
+    config.CHAMPION_ASK_DAY_MAX = 3
+    try:
+        for foe in (b, c, d1):
+            row = champion.challenge(a, foe)
+            live.answer(a, row["id"], False)
+            age(row["id"], config.CHAMPION_ASK_WINDOW + 5)  # 10분 상한은 안 걸리게
+        refused(a, d2, "하루 3번", "모두 합쳐 받지 않은 도전이 하루 %d번이면 더 못 건다 (처음 거는 상대라도)" % 3)
+        row = champion.challenge(b, a)
+        chk("  다른 사람은 그대로 건다", row["state"] == "invited")
+        live.answer(b, row["id"], False)
+    finally:
+        config.CHAMPION_ASK_DAY_MAX = old
+    forget_all()
+
+    # 12/13 그 계정처럼: 접속 중인 참가자에게 돌아가며 1분마다 걸고 36초 뒤에 취소하기를 하루 내내 (기본값 그대로)
+    champion.reset()
+    base = datetime.datetime.now(UTC).replace(microsecond=0) + datetime.timedelta(seconds=5)
+    foes = (b, c, d1, d2)
+    sent = dict((f, 0) for f in foes)
+    for step in range(24 * 60):
+        t = base + datetime.timedelta(seconds=60 * step)
+        foe = foes[step % len(foes)]
+        try:
+            row = champion.challenge(a, foe, now=t)
+        except ValueError:
+            continue
+        sent[foe] += 1
+        live.answer(a, row["id"], False, now=t + datetime.timedelta(seconds=36))
+    chk("매크로를 하루 내내 돌려도 한 사람에게 도전 창은 하루 2번까지 (예전에는 한 사람에게 하루 수십 번)",
+        all(n <= 2 for n in sent.values()) and sum(sent.values()) <= 8, sent)
+    print("       (하루 동안 상대별 도전 창: %s)" % sorted(sent.values()))
+    db.run("DELETE FROM live_match WHERE kind='champion' AND created_at > ?", (live._iso(),))   # 앞날 판은 치운다
 
     from app import champion as CH
     out = CH.put_ask(CH.AskIn(on=False), ctx(c))
@@ -516,7 +579,7 @@ def main():
     except Exception as e:                                  # noqa: BLE001
         chk("참가자가 아닌 사람 도전은 409", getattr(e, "status_code", None) == 409, e)
 
-    spam_part(a, b, c, d1)
+    spam_part(a, b, c, d1, d2)
 
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0
