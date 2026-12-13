@@ -388,6 +388,42 @@ RAID_FAIL_PRIZE = _int("POKET_RAID_FAIL_PRIZE", 500)  # 져도 준다
 RAID_TOP_PRIZE = (3000, 2000, 1000)                   # 기여 1~3위 덤
 
 
+# ---------------------------------------------------------------- 시간의 균열 (시즌 8)
+# 실시간 게이지 레이드 (rift.py · 엔진 common/rift_battle.py, 설계 design-notes/2026-12-13-rift-raid.md).
+# 시즌 문: season.SEASON >= RIFT_FROM 이고 날짜 창 안. 로컬 시험은 POKET_RIFT_FROM=7 · POKET_RIFT_START 를 오늘로.
+RIFT_FROM = _int("POKET_RIFT_FROM", 8)
+# 첫 균열이 열리는 날 (KST 00:00). 나머지 일정(열림 · 이벤트 끝)은 이 날에서 센다 - 이 값 하나로 통째로 민다.
+RIFT_START = os.environ.get("POKET_RIFT_START", "2026-12-16")
+RIFT_EVERY = _int("POKET_RIFT_EVERY", 2)                     # 균열이 이 날수마다 하나씩 열린다
+RIFT_DAYS = _int("POKET_RIFT_DAYS", 15)                      # 이벤트 길이 (12/16 00:00 ~ 12/31 00:00)
+# 집결 시각 (KST 시) · 길이 (분). ★4 · ★5 는 이 창에서만 열린다 (4명이 다 차야).
+RIFT_RALLY = tuple(int(x) for x in os.environ.get("POKET_RIFT_RALLY", "12,21").split(",") if x.strip())
+RIFT_RALLY_MIN = _int("POKET_RIFT_RALLY_MIN", 60)
+# 비공개 자료 (rift.json - 소금 · 전설마다 패턴 · 날마다 기운 · 관측소 글). **저장소 밖, 운영 볼륨에만.**
+# 없거나 깨졌으면 이벤트는 '준비 중' 으로만 보인다 (500 아님).
+RIFT_DIR = os.environ.get("POKET_RIFT_DIR", "/data/rift")
+RIFT_MIN_PLAYERS = _int("POKET_RIFT_MIN_PLAYERS", 2)
+RIFT_MAX_PLAYERS = _int("POKET_RIFT_MAX_PLAYERS", 4)
+RIFT_QUEUE_WAIT = _int("POKET_RIFT_QUEUE_WAIT", 60)          # 대기열에 2명이 모이면 이만큼(초) 더 기다렸다 연다
+# 대기열에서 이만큼(초) 아무 소식이 없으면 (소켓도 안 붙어 있고 요청도 없으면) 뺀다 - 꺼진 앱이 판에 끌려 들어가지 않게
+RIFT_QUEUE_STALE = _int("POKET_RIFT_QUEUE_STALE", 45)
+RIFT_LOBBY_TTL = _int("POKET_RIFT_LOBBY_TTL", 1800)          # 코드 방 대기실을 아무도 안 건드리면 접는다 (초)
+RIFT_KEEP = _int("POKET_RIFT_KEEP", 600)                     # 끝난 판을 결과 보기용으로 메모리에 들고 있는 시간 (초)
+RIFT_TEAM_LEVEL = _int("POKET_RIFT_TEAM_LEVEL", 50)          # 팀은 전원 이 레벨로 맞춘다 (raid_battle.leveled)
+RIFT_TEAM_MAX = 3
+# 보스 레벨 ★1~★5 (비공개 자료의 전설 level 이 있으면 그것). 노력치는 지금 레이드의 보스와 같은 값.
+RIFT_BOSS_LEVELS = tuple(int(x) for x in os.environ.get("POKET_RIFT_BOSS_LEVELS", "60,63,66,70,74").split(",")
+                         if x.strip())
+RIFT_BOSS_EV = _int("POKET_RIFT_BOSS_EV", 192)
+# 잡기: 쓰러뜨린 뒤 던지는 볼이라 체력은 이 비율로 친다 (몬스터볼 약 24% · 하이퍼볼 약 41% - 바닥 포획률 45).
+RIFT_CATCH_HP = _float("POKET_RIFT_CATCH_HP", 0.2)
+RIFT_CATCH_GRACE_DAYS = _int("POKET_RIFT_CATCH_GRACE_DAYS", 1)   # 이벤트가 끝나도 이만큼 잡기 권리를 쓸 수 있다
+RIFT_POST_FROM_STAR = _int("POKET_RIFT_POST_FROM_STAR", 1)      # 이 ★ 부터 첫 클리어를 게시판에 알린다
+RIFT_CLOCK = _bool("POKET_RIFT_CLOCK", True)                    # 판을 미는 시계 스레드 (검사에서 끈다)
+RIFT_TICK = _float("POKET_RIFT_TICK", 0.1)                      # 시계 간격 (초) - 10Hz
+RIFT_SYNC_SEC = _float("POKET_RIFT_SYNC_SEC", 1.0)              # 이만큼마다 판 전체 모습(sync)을 민다
+
+
 # ---------------------------------------------------------------- 길드 (1.10.0)
 # 만드는 값. 가볍게 만들었다 버리지 않게 꽤 비싸게 둔다 (관장 Lv.50 을 스무 번 이긴 돈).
 GUILD_CREATE_COST = _int("POKET_GUILD_CREATE_COST", 50000)
