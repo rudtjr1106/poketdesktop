@@ -1093,9 +1093,11 @@ class Api(object):
         """방장이 코드 방을 시작한다."""
         return self._rift("POST", "/api/rift/code/start", {})
 
-    def rift_room(self):
-        """지금 방 (판 그림 view + 방 정보). 소켓이 없을 때 판 창이 1초마다 묻는다 - 짧게 끊는다 (쌓이지 않게)."""
-        return self._rift("GET", "/api/rift/room", timeout=RIFT_TIMEOUT)
+    def rift_room(self, since=None):
+        """지금 방 {room, queue, seq, events?} - 소켓이 없을 때 판 창이 1초마다 묻는다 (짧게 끊는다, 쌓이지 않게).
+        since 를 주면 그 묶음 번호 뒤의 일(events)도 싣는다. 방 · 대기열 · 못 본 결과가 없으면 404."""
+        path = "/api/rift/room" + ("?since=%d" % int(since) if since is not None else "")
+        return self._rift("GET", path, timeout=RIFT_TIMEOUT)
 
     def rift_act(self, kind, move="", slot=-1, mega=False, z=False, tera=False):
         """기술 / 교체. 준비가 안 됐으면 409."""
@@ -1105,8 +1107,12 @@ class Api(object):
                           timeout=RIFT_TIMEOUT)
 
     def rift_leave(self):
-        """판(또는 시작 전 코드 방)에서 나간다."""
+        """판 · 코드 방 대기실 · 대기열에서 나간다 {ok, left: queue|lobby|battle}."""
         return self._rift("POST", "/api/rift/leave", {})
+
+    def rift_seen(self):
+        """끝난 판의 결과를 봤다 (그 뒤로 /api/rift/room 이 그 판을 다시 내밀지 않는다)."""
+        return self._rift("POST", "/api/rift/seen", {})
 
     def rift_claim(self, legend, star):
         """클리어한 ★ 로 잡기 권리. 그 전설을 이미 잡았거나 권리가 있으면 409."""

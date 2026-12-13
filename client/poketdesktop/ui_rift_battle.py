@@ -29,8 +29,6 @@
   묻기   소켓이 없거나(guild_ws.available() 아님 · 끊김) QUIET_SEC 동안 밀기가 없으면 GET /api/rift/room 을 1초마다 (_watch).
          방이 두 번 잇달아 없으면 '판이 끊겼습니다' (서버가 다시 켜지면 판은 사라진다).
 """
-import collections
-import json
 import math
 import time
 import tkinter as tk
@@ -103,7 +101,7 @@ WEATHER_KR = {"sun": "쾌청", "harshsun": "아주 강한 햇살", "rain": "비"
               "hail": "싸라기눈", "snow": "눈", "wind": "난기류"}
 CAT_WORD = {"physical": "물리", "special": "특수", "status": "변화"}
 STAGE_KR = {"atk": "공", "def": "방", "spa": "특공", "spd": "특방", "spe": "스피드"}
-IND_ORDER = ("stance", "absorb", "form", "gap", "room", "haste", "weather")
+IND_ORDER = ("stance", "absorb", "form", "gap", "wake", "room", "haste", "weather")
 TYPE_KR = {"NORMAL": "노말", "FIRE": "불꽃", "WATER": "물", "ELECTRIC": "전기", "GRASS": "풀", "ICE": "얼음",
            "FIGHTING": "격투", "POISON": "독", "GROUND": "땅", "FLYING": "비행", "PSYCHIC": "에스퍼", "BUG": "벌레",
            "ROCK": "바위", "GHOST": "고스트", "DRAGON": "드래곤", "DARK": "악", "STEEL": "강철", "FAIRY": "페어리"}
@@ -129,15 +127,16 @@ def gauge_at(g, age):
 
 
 def move_need(m, dex=None):
-    """그 기술을 누를 수 있는 게이지 문턱. 서버가 need 를 실으면 그것, 아니면 우선도 +1 이상 0.8 · 그 밖 1.0.
-    우선도는 기술 칸의 pri(priority), 없으면 도감의 pri."""
+    """그 기술을 누를 수 있는 게이지 문턱. 엔진이 기술 칸에 gate(문턱)를 실으면 그것, 아니면 우선도 +1 이상 0.8 ·
+    그 밖 1.0. 우선도는 기술 칸의 pri(엔진이 특성까지 넣어 준다), 없으면 도감의 pri."""
     if not isinstance(m, dict):
         return READY
-    if m.get("need") is not None:
-        try:
-            return float(m["need"])
-        except (TypeError, ValueError):
-            pass
+    for k in ("gate", "need"):
+        if m.get(k) is not None:
+            try:
+                return float(m[k])
+            except (TypeError, ValueError):
+                pass
     pri = m.get("pri", m.get("priority"))
     if pri is None and dex is not None:
         md = (getattr(dex, "moves", None) or {}).get(m.get("key")) or {}
@@ -174,13 +173,17 @@ def room_of(data):
     return data
 
 
+RESULTS = ("won", "lost", "timeout", "abandoned", "cancelled")
+
+
 def result_of(view, data=None):
-    """끝났으면 won / lost / timeout, 아니면 None. over 가 참인데 결과 글이 없으면 보스 체력 · 남은 시간으로 가린다."""
+    """끝났으면 won / lost / timeout / abandoned(모두 나감) / cancelled(판이 안 열림), 아니면 None.
+    over 가 참인데 결과 글이 없으면 보스 체력 · 남은 시간으로 가린다."""
     data = data or {}
     view = view or {}
     for v in (view.get("over"), view.get("result"), data.get("result"),
               room_of(data).get("result") if room_of(data) is not data else None):
-        if v in ("won", "lost", "timeout"):
+        if v in RESULTS:
             return v
     if view.get("over") is True:
         boss = view.get("boss") or {}
@@ -196,19 +199,19 @@ def result_of(view, data=None):
 
 
 def tele_targets(tele):
-    """예고의 표적 자리 번호들 (하나 · 여럿 · {"p": ..} 다 받는다)."""
+    """예고의 표적 자리 번호들. 엔진은 target(표식 하나 · 없으면 None) 과 targets(얼음 표식은 여럿) 를 준다."""
     if not tele:
         return []
-    t = tele.get("target")
-    if isinstance(t, dict):
-        t = t.get("p", t.get("seats"))
-    if isinstance(t, bool) or t is None:
-        return []
-    if isinstance(t, int):
-        return [t]
-    if isinstance(t, (list, tuple)):
-        return [x for x in t if isinstance(x, int) and not isinstance(x, bool)]
-    return []
+    out = []
+    for t in (tele.get("targets"), tele.get("target")):
+        if isinstance(t, dict):
+            t = t.get("p", t.get("seats"))
+        if isinstance(t, bool) or t is None:
+            continue
+        for x in (t if isinstance(t, (list, tuple)) else [t]):
+            if isinstance(x, int) and not isinstance(x, bool) and x not in out:
+                out.append(x)
+    return out
 
 
 def _left_of(val):
@@ -235,20 +238,29 @@ def _type_kr(tid, dex=None):
 
 
 def ind_label(kind, val, dex=None, now=None):
-    """보스 상태 줄의 한 칸 (글, 끝나는 때 | None). 없으면 None. now 는 time.monotonic()."""
+    """보스 상태 줄의 한 칸 (글, 끝나는 때 | None). 없으면(끝났으면) None. now 는 time.monotonic().
+    엔진의 꼴: stance {cat, left} · absorb {type, typeKr, left} · form 이름 · room 남은 초 · haste 배율 ·
+    weather 날씨 열쇠 · gap {left, mult} · wake {awake, left}. 일(event)은 left 대신 secs, 끝나면 cat/type None · secs 0."""
     if val is None or val is False or val == "" or val == 0:
         return None
     now = time.monotonic() if now is None else now
-    left = _left_of(val) if kind not in ("haste",) else None
+    left = _left_of(val) if kind not in ("haste", "form", "weather") else None
     if kind in ("room", "gap") and isinstance(val, bool):
         left = None
+    elif left is not None and left <= 0 and kind in ("stance", "absorb", "room", "gap"):
+        return None                                  # 끝났다 (secs 0)
     until = (now + left) if left is not None else None
     if kind == "stance":
         cat = val.get("cat") if isinstance(val, dict) else val
+        if not cat:
+            return None
         text = "반사 자세 · %s" % CAT_WORD.get(cat, cat if isinstance(cat, str) else "?")
     elif kind == "absorb":
         tid = val.get("type") if isinstance(val, dict) else val
-        text = "흡수 · %s" % _type_kr(tid if isinstance(tid, str) else None, dex)
+        if not tid:
+            return None
+        kr = val.get("typeKr") if isinstance(val, dict) else None
+        text = "흡수 · %s" % (kr or _type_kr(tid if isinstance(tid, str) else None, dex))
     elif kind == "form":
         name = (val.get("name") or val.get("kr")) if isinstance(val, dict) else val
         text = "폼 · %s" % (name if isinstance(name, str) else "?")
@@ -271,6 +283,10 @@ def ind_label(kind, val, dex=None, now=None):
         if not isinstance(wid, str):
             return None
         text = WEATHER_KR.get(wid, wid)
+    elif kind == "wake":
+        if not isinstance(val, dict) or val.get("awake"):
+            return None
+        text = "잠든 거인 (깨어나면 빨라진다)"
     else:
         return None
     return (text, until)
@@ -343,6 +359,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         for k in ("view", "battle", "events"):
             self.room.pop(k, None)
         self.extra = {}
+        self.ball_opts = None
         self._take_extra(data)
         self.view = view_of(data) or {}
         me = self.view.get("me", data.get("me"))
@@ -383,16 +400,20 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         self._pending_view = False
         self._hurry = False
         self._over_pending = None
-        self._seen_sig = collections.OrderedDict()
         self._last_push = 0.0
         self._polling = False
         self._misses = 0
+        # 일 묶음 번호(seq): 서버는 같은 묶음을 행동 답과 밀기로 두 번 줄 수 있다 - 한 번만 재생한다.
+        # 방을 물을 때는 since=받은 가장 큰 번호 (처음에는 창을 연 방의 번호 - 지난 일을 통째로 받지 않게)
+        self._applied = set()
+        self._ev_hi = 0
+        self._base_seq = self.room.get("seq") if isinstance(self.room.get("seq"), int) else 0
         self.polls = 0                       # 방을 물은 수 (검사가 본다)
         self._acting = False
         self._reset_at = None                # 내가 누른 때 - 서버 그림이 따라올 때까지 내 게이지를 0 부터 그린다
         self._result = None
         self.claim_state = None
-        self.ball_opts = data.get("ballOptions")
+        self._claim_info = {}
         self._menu = None
         self._caught = None
         self._throwing = False
@@ -491,6 +512,8 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         return 0
 
     def _can_switch(self):
+        if isinstance(self.view.get("switches"), list):
+            return bool(self.view["switches"])      # 엔진이 준다 (갇힘 · 묶임까지 본 것)
         act = self._active_slot()
         return any(not m.get("fainted") for i, m in enumerate(self._team()) if i != act)
 
@@ -503,10 +526,14 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         return g if g is not None else self.view.get("gimmick")
 
     def _legend(self):
+        """전설 (도감 번호). 방 · 밀기는 숫자, 판 그림은 {num, name}."""
         for src in (self.extra, self.room, self.view):
-            if src.get("legend") is not None:
-                return src["legend"]
-        return (self.view.get("boss") or {}).get("legend")
+            v = src.get("legend")
+            if isinstance(v, dict):
+                v = v.get("num")
+            if v is not None:
+                return v
+        return None
 
     def _star(self):
         for src in (self.extra, self.room, self.view):
@@ -519,12 +546,16 @@ class RiftBattleWindow(RB.RaidBattleWindow):
 
     def _boss_kr(self):
         b = self.view.get("boss") or {}
-        return b.get("name") or self.room.get("legendKr") or "전설"
+        return b.get("name") or self.room.get("name") or "전설"
+
+    EXTRA = ("legend", "star", "secs", "first", "clear", "new", "canClaim", "nextStar", "note", "ballOptions",
+             "claim")
 
     def _take_extra(self, data):
+        """끝 · 잡기에 쓸 것 (방 정보 · over 밀기의 clear · first · canClaim · nextStar · secs · note)."""
         room = room_of(data)
         for src in (room, data):
-            for k in ("legend", "legendKr", "star", "claim", "secs", "first", "ballOptions", "reward"):
+            for k in self.EXTRA:
                 if k in src and src[k] is not None:
                     self.extra[k] = src[k]
         if self.extra.get("ballOptions") is not None:
@@ -811,16 +842,27 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         return "  ·  ".join(bits)
 
     def _shield(self, sh):
-        RB.RaidBattleWindow._shield(self, sh)
-        if sh:
-            note = "보호막 %s" % format(max(0, int(sh.get("hp", 0) or 0)), ",")
+        """보호막 {hp, maxhp(레이드는 max), left(초)}. 없으면 걷는다."""
+        sh = sh if isinstance(sh, dict) else None
+        self._shield_now = dict(sh) if sh else None
+        try:
+            if not sh:
+                self.cv.itemconfigure(self.shield_bg, state="hidden")
+                self.cv.itemconfigure(self.shield_bar, state="hidden")
+                self.cv.itemconfigure(self.shield_text, text="")
+                return
+            hp = max(0, int(sh.get("hp", 0) or 0))
+            top = sh.get("maxhp") or sh.get("max") or 1
+            self.cv.itemconfigure(self.shield_bg, state="normal")
+            self.cv.itemconfigure(self.shield_bar, state="normal")
+            self._bar(self.shield_bar, self.shield_geom, hp / float(top))
+            note = "보호막 %s" % format(hp, ",")
             left = _left_of(sh.get("left"))
             if left:
                 note += "  ·  %d초 안에 깨야 한다" % int(math.ceil(left))
-            try:
-                self.cv.itemconfigure(self.shield_text, text=note)
-            except tk.TclError:
-                pass
+            self.cv.itemconfigure(self.shield_text, text=note)
+        except tk.TclError:
+            pass
 
     def _gauge(self, i):
         """그 자리의 지금 게이지 (0~1) - 받은 {v, rate} 에 흐른 시간을 더한다."""
@@ -940,13 +982,17 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         kind = ev.get("kind")
         if kind not in ("room", "events", "sync", "over"):
             return
+        rid = ev.get("room")
+        rid = rid.get("id") if isinstance(rid, dict) else rid
+        if rid is not None and self.room.get("id") is not None and rid != self.room.get("id"):
+            return                                   # 다른 (앞의) 방의 것
         try:
             self.take(ev, over=(kind == "over"))
         except Exception:                                   # noqa: BLE001
             import traceback
             config.log("균열 밀기를 못 그렸습니다 (%s):\n%s" % (kind, traceback.format_exc()))
 
-    def take(self, data, over=False):
+    def take(self, data, over=False, since=None):
         """방 답 · 밀기 · 행동 답을 받는다: 지금의 일은 바로, 나머지 일은 줄에, 그림은 맞추고, 끝났으면 결과."""
         if not self.alive or not isinstance(data, dict):
             return
@@ -961,7 +1007,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         view = view_of(data)
         if view is not None:
             self._clock_from(view)
-        events = self._fresh([e for e in (data.get("events") or []) if isinstance(e, dict)])
+        events = self._fresh(data, [e for e in (data.get("events") or []) if isinstance(e, dict)], since)
         visual = []
         for ev in events:
             if ev.get("t") in STATE_EVENTS:
@@ -978,24 +1024,26 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         if res:
             self._over(res, data)
 
-    def _fresh(self, events):
-        """앞서 받은 일은 뺀다 (소켓으로 받은 것을 방 답이 또 실어 올 수 있다)."""
-        out, sigs = [], []
-        for e in events:
-            try:
-                sig = json.dumps(e, sort_keys=True, ensure_ascii=False, default=str)
-            except (TypeError, ValueError):
-                sig = None
-            if sig is not None and sig in self._seen_sig:
-                continue
-            out.append(e)
-            if sig is not None:
-                sigs.append(sig)
-        for sig in sigs:
-            self._seen_sig[sig] = True
-        while len(self._seen_sig) > 600:
-            self._seen_sig.popitem(last=False)
-        return out
+    def _fresh(self, data, events, since=None):
+        """앞서 받은 일 묶음(seq)은 뺀다 - 행동 답과 밀기, 밀기와 방 답이 같은 묶음을 실어 온다.
+        since 로 물은 답은 (since, seq] 의 묶음을 다 담는다."""
+        seq = data.get("seq")
+        if not events or not isinstance(seq, int) or isinstance(seq, bool):
+            return events
+        if since is not None:
+            got = range(int(since) + 1, seq + 1)
+            if seq in self._applied:
+                return []
+        else:
+            got = (seq,)
+            if seq in self._applied:
+                return []
+        self._applied.update(got)
+        self._ev_hi = max(self._ev_hi, seq)
+        if len(self._applied) > 2000:
+            keep = sorted(self._applied)[-1000:]
+            self._applied = set(keep)
+        return events
 
     def sync_view(self, view):
         """서버의 판 그림으로 맞춘다. 게이지 · 예고 · 남은 시간은 바로, 체력 · 도트는 재생이 끝나면."""
@@ -1096,7 +1144,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         dex = getattr(self.app, "dex", None)
         now = time.monotonic()
         for kind, src in (("stance", boss), ("absorb", boss), ("form", boss), ("room", eff), ("haste", eff),
-                          ("weather", eff), ("gap", eff)):
+                          ("weather", eff), ("gap", eff), ("wake", eff)):
             if not isinstance(src, dict) or kind not in src:
                 continue
             got = ind_label(kind, src.get(kind), dex, now)
@@ -1131,16 +1179,20 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             if self._tele and (ev.get("id") is None or ev.get("id") == self._tele.get("id")):
                 self._tele = None
         elif t in ("stance", "absorb", "room", "gap", "haste", "form"):
-            val = dict((k, v) for k, v in ev.items() if k not in ("t", "at", "p", "text", "who"))
+            val = dict((k, v) for k, v in ev.items() if k not in ("t", "at", "p", "text", "who", "pat"))
             if t in ("room", "gap") and "secs" not in val:
                 val = True
+            if t == "form":
+                val = ev.get("name") or True
             got = ind_label(t, val, dex)
             if got is not None:
                 text_i, until = got
                 self._ind[t] = (text_i, (until - lag) if until is not None else None)
-            flash = text or {"stance": "반사 자세!", "absorb": "흡수 자세!", "room": "시간이 뒤틀렸다!",
-                             "gap": "빈틈!", "haste": "보스가 빨라졌다!",
-                             "form": "폼 체인지!"}.get(t)
+                flash = {"stance": "반사 자세!", "absorb": "흡수 자세!", "room": "시간이 뒤틀렸다!",
+                         "gap": "빈틈! 받는 데미지 x1.5", "haste": "보스가 빨라졌다!",
+                         "form": "폼 체인지!"}.get(t)
+            else:
+                self._ind.pop(t, None)                # 끝났다 (cat · type None, secs 0)
             if t == "form" and (ev.get("num") or ev.get("look")):
                 mon = dict(self.shown.get(BOSS) or self.view.get("boss") or {})
                 mon["num"] = ev.get("num") or ev.get("look")
@@ -1153,13 +1205,13 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             self._channel = None
             if self._tele and self._tele.get("kind") == "channel":
                 self._tele = None
-            flash = text or "기를 끊었다!"
+            flash = "기를 끊었다!"
         elif t == "freeze":
             self._set_player(p, frozen=True, ready=False)
-            flash = text or "얼어붙었다!"
+            flash = "얼어붙었다!"
         elif t == "thaw":
             self._set_player(p, frozen=False)
-            flash = text or "얼음이 녹았다!"
+            flash = "얼음이 녹았다!"
         elif t == "rewind":
             mon = self.shown.get(BOSS)
             if mon is not None and ev.get("hp") is not None:
@@ -1167,9 +1219,10 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 if ev.get("maxhp"):
                     mon["maxhp"] = ev["maxhp"]
                 self._paint(BOSS)
-            flash = text or "시간이 되감겼다!"
+            flash = "시간이 되감겼다!"
         elif t == "wake":
-            flash = text or "보스가 깨어났다!"
+            self._ind.pop("wake", None)
+            flash = "보스가 깨어났다!"
         elif t == "ready":
             pl = self._player(p) if isinstance(p, int) else {}
             g = dict(pl.get("gauge") or {})
@@ -1441,7 +1494,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
     def _locked(self):
         mine = self._mine()
         return bool(self._acting or self._result_shown or mine.get("frozen") or mine.get("out")
-                    or mine.get("left") or self.me is None)
+                    or mine.get("left") or mine.get("waiting") or self.me is None)
 
     def _refresh_ready(self, force=False):
         """게이지에 따라 기술 칸 · 교체 단추를 켜고 끈다 (바뀐 것만)."""
@@ -1545,6 +1598,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             return
         self._polling = True
         self.polls += 1
+        since = self._ev_hi or self._base_seq or None
 
         def done(r, err):
             self._polling = False
@@ -1558,8 +1612,8 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 return self._missing()
             if room_of(r).get("state") in ("none", "gone"):
                 return self._missing()
-            self.take(r)
-        run_async(self.root, lambda: self.app.api.rift_room(), done)
+            self.take(r, since=since if r.get("events") is not None else None)
+        run_async(self.root, lambda: self.app.api.rift_room(since), done)
 
     def _missing(self):
         """방을 물었는데 없다. 잇달아 MISS_LIMIT 번이면 판이 끊긴 것이다 (서버가 다시 켜졌다)."""
@@ -1587,20 +1641,22 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         self.hiding.forget_all()
         if res != "cut":
             self._sync_bodies()
-        info = self.extra.get("claim") if isinstance(self.extra.get("claim"), dict) else {}
-        st = info.get("state")
+        # 잡기: 서버의 over 밀기 · 끝난 방은 clear(이번에 깼나) · canClaim(그 전설을 아직 안 잡았고 권리도 없나) ·
+        # nextStar 를 준다. canClaim 이 거짓이면 이미 권리가 있거나 잡은 것 - 이벤트 탭 자료로 어느 쪽인지 본다.
+        self._claim_info = {}
         if res != "won":
             self.claim_state = None
-        elif st == "caught":
-            self.claim_state = "done"
-        elif st == "right":
-            self.claim_state = "has_right"
-        elif info.get("can") is False:
+        elif self.extra.get("clear") is False:
             self.claim_state = "cannot"
+            self._claim_info = {"why": "판에서 나가 이번 클리어는 받지 못했다."}
+        elif self.extra.get("canClaim") is False:
+            self.claim_state = "checking"
+            self._recheck_claim(self._legend(), "")
         else:
             self.claim_state = "ask"
-        self._claim_info = info
         self.show_result()
+        if res not in ("cut", "cancelled"):
+            run_async(self.root, lambda: self.app.api.rift_seen(), lambda _r, _e: None)
         fn = getattr(getattr(self.app, "rift", None), "fight_over", None)
         if callable(fn):
             try:
@@ -1633,13 +1689,19 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 lines.append("걸린 시간 %d분 %d초" % (int(secs) // 60, int(secs) % 60))
             if self.extra.get("first"):
                 lines.append("이 ★ 의 서버 첫 클리어! 이벤트 탭의 첫 클리어 기록에 남는다.")
+            if self.extra.get("new") and self.extra.get("nextStar"):
+                lines.append("★%d 가 열렸다." % int(self.extra["nextStar"]))
             cs = self.claim_state
             if cs == "ask":
-                lines.append("전설은 한 번만 잡을 수 있다. 이 ★ 로 잡을까, 더 높은 ★ 에서 잡을까? (★ 가 높을수록 좋은 개체)")
-                buttons = [("이 ★로 잡기", self.claim, True, "claim_btn"),
-                           ("더 높은 ★에서 잡기", self.claim_later, False, "later_btn")]
-            elif cs == "asking":
-                lines.append("잡기 권리를 받는 중...")
+                if self.extra.get("nextStar"):
+                    lines.append("전설은 한 번만 잡을 수 있다. 이 ★ 로 잡을까, 더 높은 ★ 에서 잡을까? (★ 가 높을수록 좋은 개체)")
+                    later = ("더 높은 ★에서 잡기", self.claim_later, False, "later_btn")
+                else:
+                    lines.append("전설은 한 번만 잡을 수 있다. 지금 잡을까? (이벤트 탭에서 나중에 잡아도 된다)")
+                    later = ("나중에", self.claim_later, False, "later_btn")
+                buttons = [("이 ★로 잡기", self.claim, True, "claim_btn"), later]
+            elif cs in ("asking", "checking"):
+                lines.append("잡기 권리를 받는 중..." if cs == "asking" else "잡기 권리를 살펴보는 중...")
             elif cs in ("right", "has_right"):
                 rs = self._claim_info.get("star") or star
                 lines.append("★%d 잡기 권리가 있다! 볼을 던져 잡자 (도망치지 않는다). 나중에 이벤트 탭에서 던져도 된다." % rs
@@ -1647,13 +1709,14 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 buttons = [("볼 던지기", self.open_ball_menu, True, "throw_btn"),
                            ("나중에", self.close, False, "close_btn")]
             elif cs == "caught":
-                mon = (self._caught or {}).get("mon") or {}
-                lines.append(CAUGHT_TEXT % (mon.get("name") or boss))
-                where = WHERE_TEXT.get((self._caught or {}).get("where"))
-                if where:
+                got = self._caught or {}
+                mon = got.get("mon") or {}
+                lines.append(got.get("message") or (CAUGHT_TEXT % (mon.get("nickname") or mon.get("name") or boss)))
+                where = WHERE_TEXT.get(got.get("where"))
+                if where and not got.get("message"):
                     lines.append(where)
             elif cs == "later":
-                lines.append("더 높은 ★ 에서 클리어하면 그때 다시 고를 수 있다.")
+                lines.append("깬 ★ 는 남는다. 이벤트 탭의 전설 칸에서 언제든 그 ★ 로 잡기를 고를 수 있다.")
             elif cs == "done":
                 lines.append("이 전설은 이미 잡았다.")
             elif cs == "cannot":
@@ -1664,6 +1727,12 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         elif res == "cut":
             title = "판이 끊겼습니다"
             lines.append("서버가 다시 켜지면서 진행 중이던 판이 사라졌습니다. 다시 모여 도전해 주세요.")
+        elif res == "cancelled":
+            title = "판이 열리지 않았습니다"
+            lines.append(self.extra.get("note") or "판을 열지 못했습니다. 다시 모여 도전해 주세요.")
+        elif res == "abandoned":
+            title = "판이 끝났습니다"
+            lines.append("모두 판에서 나갔다.")
         else:
             title = "전멸..."
             lines.append("모두 쓰러졌다. 오늘의 기운과 예고를 살펴 다시 도전해 보자.")
@@ -1723,10 +1792,11 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             r = r or {}
             if r.get("ballOptions") is not None:
                 self.ball_opts = r["ballOptions"]
-            self._claim_info = dict(self._claim_info, state="right", star=r.get("star") or star)
+            got = (r.get("catch") or {}).get("star") or r.get("star") or star
+            self._claim_info = dict(self._claim_info, state="right", star=got)
             self.claim_state = "right"
             self._paint_result()
-            self.say("★%d 잡기 권리를 받았다! 볼을 던지자." % (r.get("star") or star))
+            self.say("★%d 잡기 권리를 받았다! 볼을 던지자." % got)
         run_async(self.root, lambda: self.app.api.rift_claim(legend, star), done)
 
     def _recheck_claim(self, legend, why):
@@ -1739,6 +1809,8 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             c = ui_rift.catch_of(card)
             if c.get("state") == "right":
                 self._claim_info = dict(c)
+                if c.get("ballOptions") is not None:
+                    self.ball_opts = c["ballOptions"]
                 self.claim_state = "has_right"
             elif c.get("state") == "caught":
                 self.claim_state = "done"
@@ -1801,7 +1873,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
             self.claim_state = "caught"
             self._paint_result()
             mon = r.get("mon") or {}
-            self.say(CAUGHT_TEXT % (mon.get("name") or self._boss_kr()))
+            self.say(r.get("message") or (CAUGHT_TEXT % (mon.get("nickname") or mon.get("name") or self._boss_kr())))
             sync = getattr(self.app, "request_sync", None)
             if callable(sync):
                 try:
