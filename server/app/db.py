@@ -1105,6 +1105,51 @@ CREATE TABLE IF NOT EXISTS arche_gift (
     at          TEXT NOT NULL,
     PRIMARY KEY (user_id, chapter)
 );
+-- 시간의 균열 (시즌 8, rift.py). 판은 메모리에만 있다 (서버가 다시 뜨면 진행 중인 판은 사라진다) - 여기는 팀 · 결과 · 보상.
+-- 레이드 팀: 포켓몬 id 1~3 (JSON, 자리 순). 줄이 없으면 바탕화면 파티 앞 3마리.
+CREATE TABLE IF NOT EXISTS rift_team (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    ids         TEXT NOT NULL DEFAULT '[]'
+);
+-- 깬 ★ (사람 · 전설 · ★ 마다 한 줄). ★n+1 은 내 ★n 이 있어야 열린다. best_secs = 가장 빨리 깬 시간.
+CREATE TABLE IF NOT EXISTS rift_clear (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    legend      INTEGER NOT NULL,
+    star        INTEGER NOT NULL,
+    best_secs   REAL NOT NULL,
+    first_at    TEXT NOT NULL,
+    PRIMARY KEY (user_id, legend, star)
+);
+-- 잡기 (전설마다 한 번). state: right = 그 ★ 로 잡기 권리 · caught = 잡았다 (pokemon_id).
+CREATE TABLE IF NOT EXISTS rift_catch (
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    legend      INTEGER NOT NULL,
+    star        INTEGER NOT NULL,
+    state       TEXT NOT NULL DEFAULT 'right',
+    pokemon_id  INTEGER,
+    at          TEXT NOT NULL,
+    PRIMARY KEY (user_id, legend)
+);
+-- 끝난 판 (이김 · 짐 · 시간 초과). members = [{uid, name, p, left, damage}], teams = 자리마다 [{species, num, moves, shiny}]
+-- - **지닌 도구는 적지 않는다** (첫 클리어 기록이 남의 도구를 내보이지 않게).
+CREATE TABLE IF NOT EXISTS rift_run (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    legend      INTEGER NOT NULL,
+    star        INTEGER NOT NULL,
+    members     TEXT NOT NULL,
+    teams       TEXT NOT NULL,
+    result      TEXT NOT NULL,
+    secs        REAL NOT NULL,
+    at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rift_run_ls ON rift_run(legend, star);
+-- 서버 첫 클리어 (전설 · ★ 마다 한 줄 - 먼저 넣은 판이 첫 클리어다).
+CREATE TABLE IF NOT EXISTS rift_first (
+    legend      INTEGER NOT NULL,
+    star        INTEGER NOT NULL,
+    run_id      INTEGER NOT NULL,
+    PRIMARY KEY (legend, star)
+);
 -- 놀러 가기 기록 (visit.start, 2.4.0 - 의식 조건 visitMutual '서로 놀러 가기'). 하루 지난 것은 넣을 때 지운다.
 CREATE TABLE IF NOT EXISTS visit_log (
     guest       INTEGER NOT NULL,
