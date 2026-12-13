@@ -138,15 +138,24 @@ def on(btn):
 
 
 # ---------------------------------------------------------------- 자료 (서버 꼴)
-LEGENDS = (486, 150, 382, 487, 646, 483)
-KR = {486: "레지기가스", 150: "뮤츠", 382: "가이오가", 487: "기라티나", 646: "큐레무", 483: "디아루가"}
+KR = {486: "레지기가스", 150: "뮤츠", 382: "가이오가"}
+SLOTS = 8                       # 12/16 · 18 · 20 · 22 · 24 · 26 · 28 · 30, 열릴 때 서버가 전설을 뽑는다
 
 
 def legend(num, i, opened=True, cleared=(), catch=None, nxt=None):
-    return {"num": num, "name": KR[num], "kr": KR[num], "opensAt": "2026-12-%02dT15:00:00+00:00" % (15 + i * 2),
+    return {"slot": i + 1, "num": num, "name": KR[num], "kr": KR[num],
+            "opensAt": "2026-12-%02dT15:00:00+00:00" % (15 + i * 2),
             "opened": opened, "open": opened, "locked": not opened, "ready": opened,
             "cleared": list(cleared), "best": dict((str(k), 150.0 + k) for k in cleared),
             "next": nxt if nxt is not None else (min(5, (max(cleared) + 1)) if cleared else 1), "catch": catch}
+
+
+def secret(i, catch=None):
+    """아직 안 열린 칸 - 서버는 어느 전설인지 안 준다 (num null · 이름 '???' · types 없음)."""
+    return {"slot": i + 1, "num": None, "name": "???", "kr": "???",
+            "opensAt": "2026-12-%02dT15:00:00+00:00" % (15 + i * 2),
+            "opened": False, "open": False, "locked": True, "ready": False,
+            "cleared": [], "best": None, "next": None, "catch": catch}
 
 
 def overview(on=True, ready=True, rally_open=False, queue=None, room=None, legs=None):
@@ -157,7 +166,7 @@ def overview(on=True, ready=True, rally_open=False, queue=None, room=None, legs=
                                                                           "count": 10, "mult": 1.0, "why": "",
                                                                           "best": False}]}),
                 legend(382, 2, cleared=(1,), catch={"state": "caught", "star": 1, "pokemonId": 77}),
-                legend(487, 3, opened=False), legend(646, 4, opened=False), legend(483, 5, opened=False)]
+                secret(3), secret(4, catch={"state": "none"})] + [secret(i) for i in range(5, SLOTS)]
     return {"on": on, "ready": ready, "now": "2026-12-18T03:00:00+00:00", "start": "2026-12-15T15:00:00+00:00",
             "end": "2026-12-30T15:00:00+00:00", "catchUntil": "2026-12-31T15:00:00+00:00",
             "message": None if (on and ready) else ("균열 관측소가 아직 준비 중입니다." if on else "시간의 균열은 12월 16일 0시에 열립니다."),
@@ -393,6 +402,36 @@ class HubFakeApp(FakeApp):
         return self.hub.panes.get(key)
 
 
+ARTS = []                                   # 탭이 도트를 물은 전설 번호
+
+
+def fits(p, where):
+    """균열 칸이 네 줄로 놓여도 눌리지 않는다 (칸의 바라는 폭 <= 받은 폭)."""
+    root = p.root
+    rest(root, 0.2)
+    cells = list(p.cards.values())
+    got = [(c.winfo_width(), c.winfo_reqwidth()) for c in cells]
+    grid = p.leg_grid
+    top = grid.winfo_toplevel()
+    right = grid.winfo_rootx() + grid.winfo_width()
+    edge = top.winfo_rootx() + top.winfo_width()
+    ok = bool(cells) and all(w >= r - 2 for w, r in got) and grid.winfo_reqwidth() <= grid.winfo_width() + 2 \
+        and right <= edge and top.winfo_width() > 200
+    chk("%s: 여덟 칸이 4 x 2 로 들어간다 (창 폭 %d, 칸 줄 %d, 바라는 %d)"
+        % (where, top.winfo_width(), grid.winfo_width(), grid.winfo_reqwidth()), ok,
+        (grid.winfo_width(), grid.winfo_reqwidth(), right, edge, got[:2]))
+
+
+def click(root, widget):
+    """누르기 - 창이 안 보여도 바인딩을 부른다."""
+    try:
+        widget.event_generate("<Button-1>", x=5, y=5)
+        rest(root, 0.1)
+        return True
+    except tk.TclError:
+        return False
+
+
 def live_socket(app, on):
     if on:
         guild_ws.available = lambda: True
@@ -493,6 +532,23 @@ def test_pane(root, dex):
     chk("전설 칸은 없다", "균열 여섯" not in t)
     p.close()
 
+    print("=== 탭: 첫 칸이 열리기 전 (모두 숨음) ===")
+    api = FakeApi()
+    api.data = overview(legs=[secret(i) for i in range(SLOTS)])
+    api.data["hall"] = []
+    app = FakeApp(root, api, dex)
+    p = ui_rift.RiftPane(app)
+    pump(root, lambda: p.data is not None)
+    rest(root, 0.2)
+    t = " ".join(texts(p.win))
+    chk("여덟 칸 모두 '???' · 고른 전설 없음 · 대기열 · 코드 방 단추 없음", len(p.cards) == 8 and t.count("???") == 8
+        and p.selected is None and p.queue_btn is None and p.code_btn is None and "0 / 8 열림" in t, t[:200])
+    chk("  도트를 하나도 안 묻는다", not ARTS, ARTS)
+    click(root, p.cards["slot1"])
+    chk("  눌러도 안 터지고 여는 날", "12/16(수) 0시에 열립니다" in p.status._label.cget("text"),
+        p.status._label.cget("text"))
+    p.close()
+
     print("=== 탭: 준비 중 ===")
     api = FakeApi()
     api.data = overview(ready=False)
@@ -514,8 +570,24 @@ def test_pane(root, dex):
     pump(root, lambda: p.data is not None)
     rest(root, 0.3)
     t = " ".join(texts(p.win))
-    chk("잠긴 전설은 여는 날 (KST)", "12/22(화) 0시 열림" in t, [x for x in texts(p.win) if "열림" in x][:4])
-    chk("잠긴 전설은 이름을 안 보인다", "기라티나" not in t and "???" in t)
+    chk("균열 여덟 칸 (4 x 2)", len(p.cards) == 8 and "여덟 균열" in t and "3 / 8 열림" in t
+        and [p.cards[k].grid_info().get("row") for k in ("slot4", "slot5")] == [0, 1]
+        and p.cards["slot8"].grid_info().get("column") == 3,
+        (len(p.cards), sorted(map(str, p.cards))))
+    chk("숨은 칸: '???' · 여는 날 (KST)", t.count("???") == 5 and "12/22(화) 0시에 열립니다" in t
+        and "12/30(수) 0시에 열립니다" in t, [x for x in texts(p.win) if "열립니다" in x][:6])
+    chk("도트는 열린 전설만 묻는다 (num null 은 안 묻는다)", None not in ARTS and set(ARTS) <= {486, 150, 382}
+        and len(ARTS) >= 1, ARTS)
+    chk("숨은 칸에는 잡기 · 볼 단추가 없다 (catch: none 이어도)", buttons(p.cards["slot5"]) == {}
+        and buttons(p.cards["slot4"]) == {} and "볼 던지기" in buttons(p.cards[150]), buttons(p.cards["slot5"]))
+    fits(p, "탭 창(900)")
+    sel0 = p.selected
+    clicked = click(root, p.cards["slot6"])
+    chk("숨은 칸을 누르면 고르지 않고 여는 날만 알려 준다", p.selected == sel0
+        and "12/26(토) 0시에 열립니다" in p.status._label.cget("text")
+        and "열려야 알 수 있습니다" in p.status._label.cget("text"), (clicked, p.status._label.cget("text")))
+    p.select(None)
+    chk("  번호 없는 고르기는 무시한다", p.selected == sel0)
     chk("열린 전설은 이름", "레지기가스" in t and "뮤츠" in t)
     chk("깬 ★ 와 최고 기록", "★2 최고 2분 32초" in t, [x for x in texts(p.win) if "최고" in x])
     chk("잡기 권리 ★2 · 볼 던지기", "잡기 권리 ★2" in t and "볼 던지기" in buttons(p.win), list(buttons(p.win))[:12])
@@ -1047,6 +1119,11 @@ def test_wiring(root, dex):
         chk("  이벤트 묶음에 하위 탭 줄 (균열 · 낚시)", "rift" in happ.hub.cells and "fishing" in happ.hub.cells,
             list(happ.hub.cells))
     chk("  앱이 밀기를 이 탭으로 넘긴다", happ.rift.pane() is pane)
+    top_ = pane.win.winfo_toplevel()
+    mw, mh = ui_hub.MIN_W, ui_hub.MIN_H
+    top_.geometry("%dx%d" % (mw, mh))
+    rest(root, 0.4)
+    fits(pane, "허브 가장 좁은 폭(%d)" % mw)
     happ.hub.close()
     rest(root, 0.1)
     chk("허브를 닫으면 탭도 닫힌다", pane is not None and not pane.alive and happ.rift.pane() is None)
@@ -1117,6 +1194,12 @@ def main():
     U.init_fonts(root)
     U.apply_theme(root)
     track_buttons()
+    real_ensure = ui_rift.sprite_cache.ensure
+
+    def ensure(api, num, shiny=False, *a, **kw):
+        ARTS.append(num)
+        return real_ensure(api, num, shiny, *a, **kw)
+    ui_rift.sprite_cache.ensure = ensure
     errors = []
 
     def on_err(exc, val, tb):
