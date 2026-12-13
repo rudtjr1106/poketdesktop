@@ -36,7 +36,7 @@ from common import tint as TINT            # noqa: E402
 from . import (achievements, airraid, arche, arche_routes, auth, avatar, battle_routes, board, board_routes, boosts, champion, mega, config, db, deco_routes, deps, eggs,  # noqa: E402
                expedition, fishing, fishing_routes, focus, garden, garden_routes, item_routes, olympics, walkpts,
                errors, friendly, halloween, housekeep, items, live, live_routes, migrations, mypage, party, pvp, pvp_routes, pvp2_routes,
-               raid, raid_routes, season,
+               raid, raid_routes, rift, rift_routes, season,
                guild, guild_routes, guild_war_routes, guild_ws, internal_routes,
                boss_routes, gym_routes, social, social_routes, stats, tm_routes, tms, troubles, visit, walk)
 
@@ -70,6 +70,7 @@ app.include_router(olympics.router)             # 포스크탑 올림픽 (평일
 app.include_router(airraid.router)              # 공습 (2.3.0 - 하루 한 번 낙하산 무리와 각개전투)
 app.include_router(champion.router)             # 챔피언리그 - 독도 (관장 256곳을 다 이긴 사람끼리 실시간 배틀)
 app.include_router(arche_routes.router)         # 아르케의 여섯 봉인 (2.4.0 - 시즌 6 이벤트)
+app.include_router(rift_routes.router)          # 시간의 균열 (시즌 8 - 실시간 게이지 레이드)
 app.include_router(troubles.router)             # 앱이 배틀을 접은 까닭 (1.13.3)
 app.include_router(stats.router)                # 밖에 보여 주는 숫자 셋 - 가입자 · 접속 중 · 최대 동시 접속 (인증 없음)
 
@@ -135,11 +136,18 @@ def _startup():
     housekeep.start()
     # 낚시 (시즌 7): 입질 시각이 지난 사람에게 '입질 준비' 를 소켓으로 한 번 (5초마다 본다, 열리기 전엔 묻지도 않는다)
     fishing.start_pusher()
+    # 시간의 균열 (시즌 8): 판을 미는 10Hz 시계 (방이 없으면 대기열 · 판을 안 본다, 시즌 전에는 아무것도 안 한다)
+    rift.start_clock()
     # 1분마다 접속자 수를 세어 최대 동시 접속을 적는다 (11/17). /api/stats 가 그 수를 읽는다.
     stats.start()
     d = dex()
     n = sum(1 for s in d.species if s.get("spawnable"))
     print("[poketdesktop] 도감 %d종 (야생 등장 %d종) 준비 완료" % (len(d.species), n))
+
+
+@app.on_event("shutdown")
+def _shutdown():
+    rift.stop_clock()
 
 
 def now():
@@ -1508,6 +1516,8 @@ def _me_data(ctx):
         "airraid": _airraid_card(uid),
         # 아르케의 여섯 봉인 (2.4.0): 이벤트 일주일 전 ~ 끝난 하루 뒤에만. 앱이 이걸 보고 60초 폴링(/api/arche)을 켠다
         "arche": _arche_card(uid),
+        # 시간의 균열 (시즌 8): 이벤트 창 안에서만 (밖이면 None). 앱이 집결 빛기둥 · 트레이 줄 · 끊긴 판 다시 잇기에 쓴다
+        "rift": _rift_card(uid),
         # 낚시 (시즌 7): 연못 카드. 열리기 전이면 None (앱은 연못을 안 띄운다). 입질 시각은 안 싣고 ready 만 -
         # 알림을 못 받은 앱이 여기서 알고 입질을 연다. 재시작한 앱은 hooked 카드의 wild 로 낚인 야생을 되살린다.
         # 카드가 터지면 칸째 뺀다 (_fish_card)
@@ -1558,6 +1568,15 @@ def _arche_card(uid):
         return arche.me_card(uid)
     except Exception as e:                                  # noqa: BLE001
         print("[arche] 카드 실패 %s: %r" % (uid, e))
+        return None
+
+
+def _rift_card(uid):
+    """균열 카드. 공습 카드와 같다 - 여기서 터지면 모든 사람의 동기화가 멈춘다, 실패하면 없는 것으로."""
+    try:
+        return rift.me_card(uid)
+    except Exception as e:                                  # noqa: BLE001
+        print("[rift] 카드 실패 %s: %r" % (uid, e))
         return None
 
 

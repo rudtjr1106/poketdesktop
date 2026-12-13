@@ -528,6 +528,10 @@ def titles(uid):
     for tid, group, how, is_open in arche.title_rows():
         out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
                     "how": how, "owned": tid in own, "open": is_open})
+    from . import rift                     # 시간의 균열 (시즌 8): 전설마다 ★5 첫 클리어 · 여섯 ★5
+    for tid, group, how, is_open in rift.title_rows():
+        out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
+                    "how": how, "owned": tid in own, "open": is_open})
     for tid, group, how, is_open in _season_titles():
         out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
                     "how": how, "owned": tid in own, "open": is_open})

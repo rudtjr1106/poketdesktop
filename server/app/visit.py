@@ -57,6 +57,7 @@ visitable). 놀러 가기는 POST /api/visit/start 로 하고, 그 뒤의 파티
                   {"t": "champion", "s": ...}       챔피언리그 - 독도 (champion.py)
                   {"t": "live", "s": ..., "id": 판}   실시간 배틀 초대가 왔다 · 받았다 · 거절했다 (live._poke)
                   {"t": "update", "v": "2.5.1"}     새 앱 판이 나왔다 (release_watch)
+                  {"t": "rift", "kind": ...}        시간의 균열 (시즌 8, rift.py) - room · events · sync · over · queue
 
 끊기면 GRACE 초를 기다렸다가 끝낸다 (프로그램을 다시 켜는 사이에 끝나지 않게). 서버를 다시 올리면
 놀러 간 것은 전부 끝난다 (적어 두지 않는다 - 옮긴 도구는 이미 옮겼다).
@@ -215,7 +216,7 @@ def push_all(payload):
 
 # 이 서버가 소켓으로 밀어 주는 것 (hello 에 싣는다). 앱은 여기 있는 것만 폴링을 멈춘다 - 옛 서버에 붙으면
 # 목록이 없으므로 예전처럼 묻는다.
-PUSHES = ("live",)
+PUSHES = ("live", "rift")
 
 
 def _hello(uid):
