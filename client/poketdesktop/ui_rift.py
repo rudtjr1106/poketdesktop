@@ -6,7 +6,9 @@
 전부 서버(GET /api/rift)가 준 값으로만 그린다 - 열림 · ★ · 잡기 권리 · 집결 · 오늘의 기운 · 팀 · 대기열 · 코드 방 ·
 첫 클리어. 시즌 8 전(404)은 '시즌 8 부터', ready 가 거짓이면 '준비 중', 기간 밖이면 서버의 message.
 
-  · 전설 여섯 칸: 잠김(여는 날) / 열림, 깬 ★, 잡기 (권리 ★n → 볼 던지기 / 잡음). 깬 ★ 가 있고 아직 안 잡았으면
+  · 균열 여덟 칸 (이틀마다 하나, 4 x 2): 열리기 전에는 어느 전설인지 아무도 모른다 - 서버가 그 칸이 열릴 때 뽑고,
+    그 전에는 num 이 null · 이름 '???'. 앱도 '?' 그림과 여는 날만 보이고 도트를 묻지 않는다 (판 순서가 새지 않게).
+    열린 칸: 깬 ★, 잡기 (권리 ★n → 볼 던지기 / 잡음). 깬 ★ 가 있고 아직 안 잡았으면
     '★n로 잡기' (전설마다 한 번, ★ 가 높을수록 좋은 개체).
   · 고른 전설: ★ 고르기 (깬 ★ 다음까지, ★4 · ★5 는 집결 창에서만) → 대기열 서기 / 코드 방 만들기, 코드로 들어가기.
   · 내 대기열 · 코드 방: 몇 명 · 시작까지 남은 초 · 방장 시작 · 나가기. 판이 열리면 판 창(ui_rift_battle)으로.
@@ -118,16 +120,46 @@ def hm(sec):
     return "%d초" % sec
 
 
+LEG_COLS = 4                 # 균열 칸 줄마다 (여덟 = 4 x 2)
+COUNT_KR = {6: "여섯", 7: "일곱", 8: "여덟", 9: "아홉", 10: "열"}
+
+
 def legend_id(card):
-    for k in ("num", "legend", "id", "key"):
-        v = (card or {}).get(k)
+    """그 칸의 전설 번호 (대기열 · 방 · 잡기에 쓰는 num). 아직 안 열린 칸(num null)은 None."""
+    if not isinstance(card, dict):
+        return None
+    if "num" in card:
+        return card.get("num")
+    for k in ("legend", "id", "key"):
+        v = card.get(k)
         if v is not None:
             return v
     return None
 
 
+def hidden(card):
+    """아직 안 열려 어느 전설인지 모르는 칸 (num null)."""
+    return isinstance(card, dict) and legend_id(card) is None
+
+
+def card_key(card, i=0):
+    """칸 열쇠 - 열린 칸은 전설 번호, 숨은 칸은 slot (숨은 칸끼리 겹치지 않게)."""
+    num = legend_id(card)
+    if num is not None:
+        return num
+    return "slot%s" % ((card or {}).get("slot") or (i + 1))
+
+
+def open_text(iso):
+    """'12/20(일) 0시에 열립니다'."""
+    d = day_text(iso)
+    return ("%s에 열립니다" % d) if d else "곧 열립니다"
+
+
 def find_legend(d, num):
-    """GET /api/rift 의 legends 에서 그 전설 칸."""
+    """GET /api/rift 의 legends 에서 그 전설 칸 (숨은 칸은 번호가 없어 못 찾는다)."""
+    if num is None:
+        return None
     for c in (d or {}).get("legends") or []:
         if isinstance(c, dict) and legend_id(c) == num:
             return c
@@ -578,44 +610,54 @@ class RiftPane(object):
         self.room_leave_btn = U.ghost_button(btns, "나가기", self.room_leave, height=U.h(36))
         self.room_leave_btn.pack(side="right")
 
-    # ---------------- 전설 여섯 ----------------
+    # ---------------- 균열 여덟 ----------------
     def _legends(self, d):
         legs = [c for c in d.get("legends") or [] if isinstance(c, dict)]
         if not legs:
             return
+        usable = [c for c in legs if c.get("opened") and not hidden(c)]
         if self.selected is None or find_legend(d, self.selected) is None or \
                 not find_legend(d, self.selected).get("opened", True):
-            pick = next((c for c in reversed(legs) if c.get("opened") and c.get("ready", True)), None) or \
-                next((c for c in legs if c.get("opened")), None)
+            pick = next((c for c in reversed(usable) if c.get("ready", True)), None) or \
+                next(iter(usable), None)
             self.selected = legend_id(pick) if pick else None
-        inner, top = self._box("균열 여섯", sub="눌러서 고른다")
+        n_open = len(usable)
+        title = "%s 균열" % COUNT_KR.get(len(legs), "%d곳의" % len(legs))
+        inner, top = self._box(title, sub=("이틀마다 하나씩 열린다 · %d / %d 열림" % (n_open, len(legs)))
+                               + (" · 눌러서 고른다" if n_open else ""))
         grid = tk.Frame(inner, bg=U.BG2)
         grid.pack(fill="x", pady=(8, 0))
+        self.leg_grid = grid
         self.cards = {}
+        cols = min(LEG_COLS, len(legs))
         for i, c in enumerate(legs):
-            cell = self._legend_card(grid, c, d)
-            cell.grid(row=i // 3, column=i % 3, sticky="nsew", padx=4, pady=4)
-        for col in range(3):
+            cell = self._legend_card(grid, c, d, i)
+            cell.grid(row=i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
+        for col in range(cols):
             grid.grid_columnconfigure(col, weight=1, uniform="leg")
 
-    def _legend_card(self, parent, c, d):
+    def _legend_card(self, parent, c, d, i=0):
         num = legend_id(c)
-        opened = bool(c.get("opened", c.get("open")))
-        sel = num == self.selected
+        secret = num is None
+        opened = bool(c.get("opened", c.get("open"))) and not secret
+        sel = (not secret) and num == self.selected
         bg = U.BG3 if opened else U.INK
         cell = tk.Frame(parent, bg=bg, highlightthickness=2,
                         highlightbackground=U.ACCENT if sel else U.LINE, cursor="hand2" if opened else "")
-        art = tk.Label(cell, bg=bg, width=U.h(84), height=U.h(70))
-        art.pack(pady=(8, 0))
+        box = tk.Frame(cell, bg=bg, width=U.h(84), height=U.h(70))   # 그림 자리 (픽셀) - 글자 '?' 도 같은 크기
+        box.pack_propagate(False)
+        box.pack(pady=(8, 0))
         if opened:
-            self._art(art, c.get("num") or num)
+            art = tk.Label(box, bg=bg)
+            art.pack(expand=True)
+            self._art(art, num)
         else:
-            art.configure(text="?", fg=U.FG_FAINT, font=(U.FAMILY_BLACK, U.pt(22)))
+            art = self._secret_art(box, bg)
         name = c.get("kr") or c.get("name") or "?"
         tk.Label(cell, text=name if opened else "???", bg=bg, fg=U.FG if opened else U.FG_FAINT,
                  font=U.FONT_B).pack()
         if not opened:
-            state, sfg = "%s 열림" % day_text(c.get("opensAt")), U.FG_FAINT
+            state, sfg = open_text(c.get("opensAt")), U.FG_FAINT
         elif c.get("ready") is False:
             state, sfg = "준비 중", U.FG_DIM
         else:
@@ -648,13 +690,27 @@ class RiftPane(object):
             top = max(cleared)
             U.ghost_button(foot, "★%d로 잡기" % top, lambda c=c, s=top: self.claim(c, s),
                            height=U.h(28)).pack(fill="x")
-        if opened:
-            for w in [cell] + list(cell.winfo_children()) + list(stars.winfo_children()):
-                if w in (foot,):
-                    continue
-                w.bind("<Button-1>", lambda _e, n=num: self.select(n))
-        self.cards[num] = cell
+        click = (lambda _e, n=num: self.select(n)) if opened else (lambda _e, cc=c: self._secret_note(cc))
+        for w in [cell, box, art] + list(cell.winfo_children()) + list(stars.winfo_children()):
+            if w in (foot,):
+                continue
+            w.bind("<Button-1>", click)
+        self.cards[card_key(c, i)] = cell
         return cell
+
+    @staticmethod
+    def _secret_art(box, bg):
+        """아직 모르는 전설 - 어두운 그림자 + '?' (도트는 묻지 않는다)."""
+        w, h = U.h(84), U.h(70)
+        cv = tk.Canvas(box, width=w, height=h, bg=bg, highlightthickness=0, bd=0)
+        cv.pack(expand=True)
+        cv.create_oval(w * 0.2, h * 0.12, w * 0.8, h * 0.94, fill="#1d2233", outline="#3a4160", width=2)
+        cv.create_text(w / 2, h * 0.53, text="?", fill="#7a83a6", font=(U.FAMILY_BLACK, U.pt(22)))
+        return cv
+
+    def _secret_note(self, c):
+        """숨은 칸을 누르면 - 고르지도, 대기열 · 코드 방을 열지도 않는다."""
+        self.say("%s. 어느 전설이 나올지는 열려야 알 수 있습니다." % open_text((c or {}).get("opensAt")))
 
     @staticmethod
     def _catch_open(d):
@@ -688,7 +744,7 @@ class RiftPane(object):
         run_async(self.root, work, done)
 
     def select(self, num):
-        if num == self.selected:
+        if num is None or num == self.selected or find_legend(self.data, num) is None:
             return
         self.selected = num
         c = find_legend(self.data, num) or {}
