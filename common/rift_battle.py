@@ -214,7 +214,9 @@ raid 의 일 그대로 (switch · move · hit · faint · shield ...) + 모든 �
     room {secs} (끝 0)    haste {mult}       gap {secs, mult} (끝 secs 0)
     channel {need, got, secs}   channelCut    freeze {p}    thaw {p, by}    rewind {hp, maxhp}
     wake                  form {name, types, typeIds, num}  mods {mods}     out {p} (셋 다 쓰러짐)
-    over {result}
+    shieldUp {hp, maxhp, secs}   shieldHeld (못 깸 - 뒤에 roar · chip)    leave {p}    over {result}
+    intro 에는 {boss, num, name, star}. channel 은 새 타입을 맞힐 때마다 다시 온다 (got 이 늘고 type · typeKr).
+    흡수는 hit 에 "absorbed": true + heal {absorb: true}, 반사는 hit 에 "reflected": true + chip {reflect: true}.
 패턴이 낸 보스의 기술 · 데미지 일에는 "pat": 패턴 id 가 붙는다.
 """
 import math
