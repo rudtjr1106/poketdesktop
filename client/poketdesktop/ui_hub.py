@@ -95,8 +95,49 @@ GROUP_OF = dict((k, g) for g, _label, keys in GROUPS for k in keys)     # 탭 �
 GROUP_TABS = dict((g, keys) for g, _label, keys in GROUPS)
 
 
+# 기간에만 있는 탭: (열쇠, 탭 이름, 모듈, 클래스, 켜짐을 묻는 그 모듈의 함수(app)). 허브를 **지을 때** 켜져 있으면
+# TABS · '이벤트' 묶음 맨 앞에 넣고, 꺼져 있으면 뺀다 (기본 · 화면 테마 허브가 다 GROUPS · TABS 를 지을 때 읽는다).
+# 떠 있는 허브는 건드리지 않는다 - 켜진 뒤 처음 여는 탭(ui_rift.open_tab)이 허브를 다시 짓는다.
+GATED = [
+    ("rift", "시간의 균열", "ui_rift", "RiftPane", "tab_on"),      # 시즌 8 이벤트 (12/16 ~ 12/30)
+]
+
+
+def gate_tabs(app):
+    """GATED 탭을 지금 켜짐에 맞춰 TABS · GROUPS('이벤트') 에 넣거나 뺀다. 바뀐 것이 있으면 True."""
+    import importlib
+    event = GROUP_TABS.get("event")
+    if event is None:
+        return False
+    changed = False
+    for key, label, mod, cls, on_fn in GATED:
+        try:
+            m = importlib.import_module("." + mod, __package__)
+            on = bool(getattr(m, on_fn)(app))
+        except Exception:                                   # noqa: BLE001
+            import traceback
+            from . import config
+            config.log("탭 '%s' 를 켤지 못 봤습니다:\n%s" % (key, traceback.format_exc()))
+            m, on = None, False
+        have = any(t[0] == key for t in TABS)
+        if on and not have:
+            at = next((i for i, t in enumerate(TABS) if t[0] in event), len(TABS) - 1)
+            TABS.insert(at, (key, label, getattr(m, cls), False))
+            event.insert(0, key)                 # 묶음 맨 앞 (새 이벤트) - GROUPS 와 같은 목록이다
+            GROUP_OF[key] = "event"
+            changed = True
+        elif not on and have:
+            TABS[:] = [t for t in TABS if t[0] != key]
+            if key in event:
+                event.remove(key)
+            GROUP_OF.pop(key, None)
+            changed = True
+    return changed
+
+
 def make(app):
-    """허브 창을 만든다 - 화면 테마(skins/)가 허브를 따로 그리면 그것으로."""
+    """허브 창을 만든다 - 화면 테마(skins/)가 허브를 따로 그리면 그것으로. 기간 탭(GATED)을 먼저 맞춘다."""
+    gate_tabs(app)
     return skins.override(HubWindow)(app)
 
 

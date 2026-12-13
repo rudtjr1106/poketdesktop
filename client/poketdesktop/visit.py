@@ -959,6 +959,11 @@ class Visit(object):
                 fn = getattr(self.app, "on_fish_push", None)
                 if fn is not None:
                     fn(ev)
+            elif t == "rift":
+                # 시간의 균열 (시즌 8): 대기열 · 방 · 판의 일 · 끝. 놀러 가 있든 아니든 (아래 '버린다' 보다 앞)
+                fn = getattr(self.app, "on_rift_push", None)
+                if fn is not None:
+                    fn(ev)
             elif t == "water":
                 # 열매 텃밭: 놀러 온 손님이 내 화분에 물을 줬다. 아래 '놀러 가 있지 않으면 버린다' 보다 앞에 둔다 -
                 # 물을 주고 바로 돌아가 '끝' 이 먼저 닿아도 실린 내 카드(친구 물 보너스)는 적용해야 한다

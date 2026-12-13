@@ -144,6 +144,7 @@ class App(object):
         self.olympics_window = None
         self.airraid = None        # 공습 (airraid.AirRaidController - 하루 한 번)
         self.arche = None          # 아르케의 여섯 봉인 (arche.ArcheController - 시즌 6 이벤트, 2.4.0)
+        self.rift = None           # 시간의 균열 (ui_rift.RiftController - 시즌 8 이벤트, 12/16 ~ 12/30)
         self.alarms = None         # 포켓몬 알림 타이머 (alarm.AlarmController)
         self._syncing = False
         self._bundle_ok = None     # 서버가 /api/sync(2.5.4) 를 아나 - None 모름 · True · False(옛 서버, 셋을 따로)
@@ -531,6 +532,9 @@ class App(object):
         if getattr(self, "arche", None) is None:
             from .arche import ArcheController
             self.arche = ArcheController(self)
+        if getattr(self, "rift", None) is None:
+            from .ui_rift import RiftController
+            self.rift = RiftController(self)
         if getattr(self, "alarms", None) is None:
             # 포켓몬 알림 타이머 (이 PC 에만). 켤 때 꺼져 있던 사이 지난 알림을 '놓친 알림' 으로 한 번
             from .alarm import AlarmController
@@ -869,6 +873,10 @@ class App(object):
                 # 아르케의 여섯 봉인 (2.4.0): 기간이면 일지 폴링을 켠다. 옛 서버는 칸이 없다
                 if "arche" in me and getattr(self, "arche", None) is not None:
                     self.arche.note(me.get("arche"))
+                # 시간의 균열 (시즌 8): 이벤트 창 안이면 카드 (탭 · 트레이 줄 · 집결 빛기둥 · 돌던 판 이어 열기), 밖이면 None.
+                # 옛 서버는 칸이 없다
+                if "rift" in me and getattr(self, "rift", None) is not None:
+                    self.rift.note(me.get("rift"))
                 # 낚시 (다음 시즌): 연못 · 입질 준비(ready) · 낚인 야생. 열리기 전엔 None, 옛 서버는 칸이 없다
                 if "fish" in me and getattr(self, "fishing", None) is not None:
                     self.fishing.note(me.get("fish"))
@@ -976,6 +984,9 @@ class App(object):
         a = getattr(self, "arche", None)          # 아르케 (2.4.0): 폴링 · 현상 · 일지 · 전설 창
         if a is not None:
             a.clear()
+        rf = getattr(self, "rift", None)           # 시간의 균열 (시즌 8): 빛기둥 · 판 창 · 대기열 지키기
+        if rf is not None:
+            rf.clear()
         w = getattr(self, "olympics_window", None)
         if w is not None:
             try:
@@ -2443,6 +2454,9 @@ class App(object):
                 pass
             self.raid_battle = None
         self._drop_pillar()
+        rf = getattr(self, "rift", None)
+        if rf is not None:
+            rf.close_battle()       # 균열 판도 서버에 남는다 (게이지가 차면 서버가 대신 친다)
         for name in ("box_window", "shop_window", "bag_window",
                      "friends_win", "dex_window", "settings_win",
                      "raid_window", "board_window", "mypage_window",
@@ -2552,6 +2566,8 @@ class App(object):
         oly = ui_olympics.menu_row(self, pet)              # 포스크탑 올림픽 '올림픽에 출전...' (기간 밖이면 없다)
         from . import ui_arche
         arche_row = ui_arche.menu_row(self, pet)           # 아르케의 일지 (2.4.0, 기간 밖이면 없다)
+        from . import ui_rift
+        rift_row = ui_rift.menu_row(self, pet)             # 시간의 균열 (시즌 8, 기간 밖이면 없다)
         from . import garden as garden_mod
         feed = garden_mod.menu_row(self, pet)              # 열매 먹이기 (텃밭이 열렸을 때 · 내 포켓몬만, 하루 한 번)
         if not PLAT.NATIVE_MENU:
@@ -2580,6 +2596,8 @@ class App(object):
                 rows.append(oly)
             if arche_row:
                 rows.append(arche_row)
+            if rift_row:
+                rows.append(rift_row)
             rows += [
                 None,
                 {"text": "포켓몬 관리...", "command": self.open_box},
@@ -2621,6 +2639,8 @@ class App(object):
             m.add_command(label=oly["text"], command=oly["command"])
         if arche_row:
             m.add_command(label=arche_row["text"], command=arche_row["command"])
+        if rift_row:
+            m.add_command(label=rift_row["text"], command=rift_row["command"])
         m.add_separator()
         m.add_command(label="포켓몬 관리...", command=self.open_box)
         m.add_separator()
@@ -3000,6 +3020,8 @@ class App(object):
         # 레이드 기둥은 영역 윗변에서 내려온다 - 영역이 바뀌면 따라간다.
         if self.raid_pillar is not None:
             self.raid_pillar.reposition()
+        if getattr(self, "rift", None) is not None:
+            self.rift.reposition()             # 균열 집결 빛기둥도
         # 낚시터는 영역 안 비율로 기억한다 - 같은 쪽에 다시 놓는다
         if getattr(self, "fishing", None) is not None:
             self.fishing.reposition()
@@ -3090,6 +3112,17 @@ class App(object):
             except Exception:                               # noqa: BLE001
                 pass
         return on
+
+    def on_rift_push(self, ev):
+        """알림 소켓의 {"t": "rift", "kind": room|events|sync|over|queue} (visit.Visit.on_event 가 넘긴다)."""
+        rf = getattr(self, "rift", None)
+        if rf is not None:
+            rf.on_push(ev)
+
+    def open_rift(self):
+        """시간의 균열 탭 (트레이 · 오른쪽 클릭). 이벤트가 꺼져 있으면 아무것도 안 한다."""
+        from . import ui_rift
+        return ui_rift.open_tab(self)
 
     def on_fish_push(self, ev):
         """알림 소켓의 {"t": "fish", "s": "ready"} (visit.Visit.on_event 가 넘긴다) - 입질 시각이 지났다."""

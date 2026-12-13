@@ -99,6 +99,16 @@ def arche_items(tray, app):
     return [Item(lambda: a.label(), lambda: tray.call(app.open_arche))]
 
 
+def rift_items(tray, app):
+    """시간의 균열 (시즌 8): 이벤트 창 안(/api/me 의 rift 카드가 있을 때)에만. 글은 메뉴를 열 때마다 다시 묻는다
+    (집결 중 · 잡기 권리 · 대기 중)."""
+    from . import ui_rift
+    r = getattr(app, "rift", None)
+    if not ui_rift.tab_on(app):
+        return []
+    return [Item(lambda: r.label(), lambda: tray.call(app.open_rift))]
+
+
 def pond_items(tray, app):
     """낚시 (시즌 7): 서버가 낚시를 열었고 이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈을 때만 '낚시터 보이기'
     (그 전엔 가방의 도구로만 꺼낸다 - config.pond_used)."""
@@ -330,7 +340,7 @@ class TrayBase(object):
             Item(lambda: stealth_label(a), lambda: self.call(a.toggle_stealth)),
             # 포켓몬과 집중하기: 시작 창 / 집중 중이면 집중 창 (남은 시간 · 끝내기)
             Item(lambda: focus_label(a), lambda: self.call(a.open_focus)),
-        ] + olympics_items(self, a) + arche_items(self, a) + [
+        ] + olympics_items(self, a) + arche_items(self, a) + rift_items(self, a) + [
             # '바로 가기' 하위 메뉴는 뺐다. 창이 하나로 합쳐진 뒤로는
             # '열기...' 로 들어가서 탭을 고르면 되는데, 메뉴에 같은 것이
             # 일곱 줄 더 있으면 길기만 하다.
