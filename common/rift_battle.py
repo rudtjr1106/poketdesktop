@@ -527,6 +527,8 @@ class RiftBattle(object):
         self.hp_log = []            # [(시각, 체력)] 되감기가 본다
         self.type_mult = 1.0
         self._room_id = None
+        self._mons = None           # 일 하나 전의 자리별 포켓몬 (heal_mult)
+        self._rested = False        # 보스가 스스로 잠잤다 (boss_no_status 가 둔다)
 
     # ---------------- 도우미 ----------------
     def _mod_params(self, m):
@@ -629,6 +631,7 @@ class RiftBattle(object):
         t = float(t)
         self.started = True
         self.origin = self.t = t
+        self._snap()
         ev = [{"t": "intro", "boss": self.boss.mon["species"], "name": self.boss.name,
                "num": (self.boss.species or {}).get("num"), "star": self.star,
                "text": "균열 너머에서 %s 이(가) 나타났다! (★%d)" % (self.boss.name, self.star)}]
@@ -687,6 +690,7 @@ class RiftBattle(object):
             when = max(when, self.t)
             self._rerate(when)
             self.t = when
+            self._snap()
             got = []
             self._handle(kind, arg, when, got)
             self._tag(got, None, when)
@@ -978,10 +982,12 @@ class RiftBattle(object):
             p.mega_req = p.tera_req = p.z_req = False
             raise ValueError(why or "아직 게이지가 차지 않았습니다.")
         self._rerate(now)
+        self._snap()
         got = []
         self._do(i, now, got)
         self._tag(got, None, now)
         self._settle(now, got)
+        self._run(now, got)             # 이 행동이 바로 부른 것 (예고 0 인 빈틈 · 녹음 ...)
         ev.extend(got)
         return ev
 
@@ -1032,7 +1038,7 @@ class RiftBattle(object):
         mon.flinched = False
         mon.hurt = None
         self.rb._tag(got, i)
-        self._after_hit(i, mon, before, got, n0, now)
+        self._after_hit(i, mon, key, before, got, n0, now)
         self._note_guard(now, i)
         if boss.flinched and self.bg.at(now) < FLINCH_GATE:
             boss.flinched = False            # 보스가 곧 움직일 참이 아니었다 - 본가의 '먼저 움직인 쪽' 이 아니다
@@ -1045,20 +1051,22 @@ class RiftBattle(object):
                 last = e
         return last
 
-    def _type_cat(self, i, mon, mv):
+    def _type_cat(self, i, mon, mv, key):
+        """나간 기술의 실제 타입 · 분류. 일의 moveType 은 도구 · 날씨까지 본 타입이고 특성(스킨 ...)은 뺀 것이라
+        특성만 더 본다."""
         if mv is None:
             return None, None
         mt, cat = mv.get("moveType"), mv.get("cat")
-        if not mv.get("z") and mon.ability_on and mt:
-            md = self.players[i].bt.dex.move(getattr(self.players[i].bt, "_now_key", None)) or {}
+        md = self.players[i].bt.move_of(mon.cond.get("lastMove") or key) or {}
+        if mt and md and not md.get("_z"):
             mt = A.move_type(mon, dict(md, type=mt)) or mt
         return mt, cat
 
-    def _after_hit(self, i, user, before, got, n0, now):
+    def _after_hit(self, i, user, key, before, got, n0, now):
         """사람의 기술이 보스에게 한 일을 패턴 · 기운대로 고친다 (흡수 · 반사 · 빈틈 · 타입 보너스 · 막 · 끊기 · 녹이기)."""
         boss, rb, p = self.boss, self.rb, self.players[i]
         dealt = max(0, before - boss.hp)
-        mt, cat = self._type_cat(i, user, self._used(got, n0))
+        mt, cat = self._type_cat(i, user, self._used(got, n0), key)
         credit = 0
         if dealt and mt and self.absorb and mt == self.absorb["type"]:
             heal = int(dealt * float(self.absorb["ratio"]))
@@ -1090,11 +1098,14 @@ class RiftBattle(object):
         else:
             mult = self.type_mult * (float(self.gap["mult"]) if self.gap else 1.0)
             if dealt and boss.alive() and abs(mult - 1.0) > EPS:
-                extra = int(round(dealt * (mult - 1.0)))
+                extra = int(round(dealt * mult)) - dealt
                 boss.hp = max(0, min(boss.maxhp, boss.hp - extra))
-                for e in got[n0:]:
-                    if e.get("t") == "hit" and e.get("target") == "foe":
-                        e["damage"] = int(round(e.get("damage", 0) * mult))
+                hits = [e for e in got[n0:] if e.get("t") == "hit" and e.get("target") == "foe"]
+                left = extra
+                for k, e in enumerate(hits):        # 보여주는 데미지도 같은 배율 (합이 체력 변화와 맞게)
+                    add = left if k == len(hits) - 1 else int(e.get("damage", 0) * (mult - 1.0))
+                    e["damage"] = e.get("damage", 0) + add
+                    left -= add
             credit = rb._guard(before, got, i)
             rb._fix_boss_hp(got)
             if dealt and mt and self.channel:
@@ -1113,6 +1124,7 @@ class RiftBattle(object):
         p, s = self.players[i], self.seats[i]
         if p.left or self.over:
             return ev
+        self._snap()
         got = []
         if s.frozen_until is not None:
             self._thaw(i, now, got, None)
@@ -1123,6 +1135,7 @@ class RiftBattle(object):
         got.append({"t": "leave", "p": i, "who": "me", "text": "%s 님이 균열에서 물러났다." % p.name})
         self._tag(got, i, now)
         self._settle(now, got)
+        self._run(now, got)
         ev.extend(got)
         return ev
 
@@ -1265,12 +1278,16 @@ class RiftBattle(object):
         self.rb._sync_weather()
 
     # ---------------- 기운이 고치는 것 ----------------
-    def _fighter_of(self, e):
+    def _snap(self):
+        """일 하나를 하기 전 자리마다 서 있던 포켓몬 (heal_mult 가 일을 그 포켓몬에 맞춘다)."""
+        self._mons = [p.mon for p in self.players]
+
+    def _fighter_of(self, e, cur):
         side = e.get("target") if e.get("t") == "hit" else e.get("who")
         if side == "foe":
             return self.boss
-        if side == "me" and e.get("p") is not None and 0 <= e["p"] < len(self.players):
-            return self.players[e["p"]].mon
+        if side == "me" and e.get("p") is not None and 0 <= e["p"] < len(cur):
+            return cur[e["p"]]
         return None
 
     def _heal_cut(self, ev):
@@ -1280,10 +1297,14 @@ class RiftBattle(object):
             return
         mult, who = float(hm["mult"]), hm.get("who") or "all"
         debt = {}
+        cur = list(self._mons or [p.mon for p in self.players])
         for e in ev:
+            if e.get("t") == "switch" and e.get("who") == "me" and e.get("p") is not None \
+                    and e.get("slot") is not None:
+                cur[e["p"]] = self.players[e["p"]].team[e["slot"]]
             if e.get("_cut") or "hp" not in e:
                 continue
-            f = self._fighter_of(e)
+            f = self._fighter_of(e, cur)
             if f is None:
                 continue
             d = debt.get(id(f), (f, 0))[1]
@@ -1307,10 +1328,16 @@ class RiftBattle(object):
     def _no_status(self, ev):
         """boss_no_status: 보스에게 걸린 상태이상을 걷는다 (보스 스스로 잠자기는 둔다)."""
         b = self.boss
-        if "boss_no_status" not in self.mod or not b.status:
+        if "boss_no_status" not in self.mod:
             return
-        if b.status == "sleep" and b.cond.get("lastMove") == "REST":
+        if not b.status:
+            self._rested = False
             return
+        rest = self.dex.move_name("REST")
+        if any(e.get("t") == "move" and e.get("who") == "foe" and e.get("move") == rest for e in ev):
+            self._rested = True
+        if b.status == "sleep" and self._rested:
+            return                           # 보스 스스로 잠자기
         for k, e in enumerate(ev):
             if e.get("t") == "ailment" and e.get("who") == "foe":
                 ev[k] = dict((x, e[x]) for x in ("at", "p") if e.get(x) is not None)
@@ -1581,7 +1608,7 @@ class RiftBattle(object):
         elif name == "room":
             self.room_until = None
             ev.append({"t": "room", "secs": 0, "at": at, "text": "뒤틀린 시공이 원래대로 돌아왔다!"})
-            self._resolved(getattr(self, "_room_id", None), "end", now)
+            self._resolved(self._room_id, "end", now)
         elif name == "gap":
             pid = self.gap["id"]
             self.gap = None
