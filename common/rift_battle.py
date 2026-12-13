@@ -51,7 +51,9 @@ t 가 지난번보다 작으면(시계와 요청이 엇갈림) 지난번 시각�
 ### 보스
 
   - 게이지로 움직인다 (보스 스피드로 같은 식 x 기운 · 패턴 · 인원 배율 BOSS_PACE). 차면 평범한 기술 한 번
-    (choose_for, 표적은 raid 의 _pick_target - 날따름 창이 열려 있으면 그 사람).
+    (choose_for, 표적은 raid 의 _pick_target - 날따름 창이 열려 있으면 그 사람). 평범한 기술의 위력은
+    x BOSS_POWER (레벨이 높은 전설의 평타가 한 방이 되지 않게 - 큰 한 방은 예고가 있는 패턴이 맡는다).
+  - 체력 비율로 깎는 기술(죽기살기 · 분노의앞니 · 아픔나누기 ...)은 배율 전 한 마리 몫 체력을 기준으로 자른다.
   - 예고 · 기 모으기(channel) · 빈틈(gap) 동안 보스 게이지는 멈춘다.
   - 맥박(8초)마다 턴 끝 처리. 첫 사람 판이 보스 · 판을 맡는다 (raid 와 같다). 날씨 · 벽 · 순풍 · 방의 '턴' 은 맥박 수.
   - 체력 = 보스 개체 체력 x mult. mult 를 안 주면 HP_BASE_BY_STAR[★] (전설의 "hp" 가 있으면 그것) x 인원.
@@ -65,7 +67,8 @@ t 가 지난번보다 작으면(시계와 요청이 엇갈림) 지난번 시각�
       "moves": ["FLAMETHROWER", ...],          (선택) 보스 기술표. 없으면 보스 개체의 기술 그대로
       "hp": 7.0 | [6, 6.5, 7, 7.5, 8],         (선택) 인원 한 명당 체력 배율 (★ 별 다섯 값 가능). 없으면 HP_BASE_BY_STAR
       "time": 240 | [..5],                     (선택) 판 시간(초). 없으면 TIME_BY_STAR
-      "pace": 1.0 | [..5],                     (선택) 이 전설의 보스 게이지 배율
+      "pace": 1.0 | [..5],                     (선택) 이 전설의 보스 게이지 배율 (BOSS_PACE 에 곱한다)
+      "power": 0.4 | [..5],                    (선택) 보스 평범한 기술의 위력 배율. 없으면 BOSS_POWER
       "patterns": [ 패턴, ... ]
       (그 밖의 열쇠는 엔진이 안 본다 - 게시판 글 같은 것을 같이 두어도 된다)
     }
@@ -232,9 +235,15 @@ TEAM_MAX = 3
 # ★ 마다: 보스 레벨 (부르는 쪽이 보스 개체에 넣는다) · 판 시간(초) · 인원 한 명당 체력 배율
 LEVEL_BY_STAR = {1: 60, 2: 63, 3: 66, 4: 70, 5: 74}
 TIME_BY_STAR = {1: 240, 2: 240, 3: 270, 4: 300, 5: 300}
-HP_BASE_BY_STAR = {1: 6.0, 2: 6.5, 3: 7.0, 4: 7.5, 5: 8.0}
-# 인원이 늘면 보스가 한 사람을 때리는 횟수가 줄어든다 (보스는 한 번에 하나만 친다) - 그만큼 빨리 움직인다.
-BOSS_PACE = {1: 1.0, 2: 1.0, 3: 1.2, 4: 1.4}
+# 아래 셋은 tools/sim_rift.py 의 보기 전설로 맞춘 값 (★1 dumb ~70% · ★3 smart ~55% · ★5 smart 4인 ~25%).
+# 전설마다 다르면 비공개 파일의 "hp" · "pace" · "power" 로 바꾼다.
+HP_BASE_BY_STAR = {1: 2.6, 2: 2.6, 3: 2.6, 4: 3.2, 5: 3.4}
+# 보스 게이지 배율 (인원별). 보스는 한 번에 한 사람만 친다 - 인원이 늘면 한 사람이 맞는 횟수가 줄어서 그만큼
+# 빨리 움직인다 (한 사람이 받는 압박이 인원과 상관없이 비슷하게). 4인이면 보스 스피드 식의 0.6 배.
+BOSS_PACE = {1: 0.18, 2: 0.27, 3: 0.45, 4: 0.6}
+# 보스의 평범한 기술 위력 배율. 레벨이 10~24 높은 전설이라 그대로면 거의 한 방이다 - 평타는 줄이고
+# 큰 한 방은 패턴(예고)에 맡긴다. 위력이 정해진 기술만 (분화처럼 체력으로 바뀌는 것은 그대로).
+BOSS_POWER = {1: 0.4, 2: 0.4, 3: 0.4, 4: 0.4, 5: 0.4}
 
 FILL_BASE = 4.5             # 스피드 100 이면 4.5초
 FILL_EXP = 0.6
@@ -253,6 +262,10 @@ DAY_TURNS = 10 ** 6         # 기운의 날씨 (판 내내)
 EPS = 1e-6
 
 CENTER_MOVES = ("FOLLOWME", "RAGEPOWDER", "SPOTLIGHT")
+# 체력 비율로 깎는 기술은 '배율을 걸기 전 한 마리 몫' 체력을 기준으로 자른다. 안 그러면 죽기살기 한 번에
+# ★5 보스가 거의 쓰러지고 분노의앞니가 반을 깎는다 (일격기는 레벨이 높은 보스에게 원래 안 듣는다).
+HP_MOVES = {"ENDEAVOR": 1.0, "SUPERFANG": 0.5, "NATURESMADNESS": 0.5, "RUINATION": 0.5,
+            "GUARDIANOFALOLA": 0.75, "PAINSPLIT": 0.5}
 GUARD_CONDS = ("protect", "endure", "magiccoat", "snatch")
 TURN_CONDS = ("magiccoat", "snatch", "electrify", "rose", "fell", "roost")
 WEATHERS = ("sun", "rain", "sand", "hail", "snow")
@@ -495,6 +508,8 @@ class RiftBattle(object):
         self.pats = [Pat(d, star, short) for d in (legend.get("patterns") or [])
                      if int(d.get("stars") or 1) <= star]
         self.pace = float(by_star(legend.get("pace", 1.0), star))
+        self.power = float(by_star(legend["power"], star)) if legend.get("power") is not None \
+            else BOSS_POWER[star]
         self.secs = float(by_star(legend["time"], star)) if legend.get("time") is not None \
             else float(TIME_BY_STAR[star])
         # 시각
@@ -1065,8 +1080,10 @@ class RiftBattle(object):
     def _after_hit(self, i, user, key, before, got, n0, now):
         """사람의 기술이 보스에게 한 일을 패턴 · 기운대로 고친다 (흡수 · 반사 · 빈틈 · 타입 보너스 · 막 · 끊기 · 녹이기)."""
         boss, rb, p = self.boss, self.rb, self.players[i]
+        used = self._used(got, n0)
+        self._hp_move_cap(used, before, got, n0)
         dealt = max(0, before - boss.hp)
-        mt, cat = self._type_cat(i, user, self._used(got, n0), key)
+        mt, cat = self._type_cat(i, user, used, key)
         credit = 0
         if dealt and mt and self.absorb and mt == self.absorb["type"]:
             heal = int(dealt * float(self.absorb["ratio"]))
@@ -1115,6 +1132,26 @@ class RiftBattle(object):
             for k in sorted(self.frozen_by):
                 if k != i:
                     self._thaw(k, now, got, i)
+
+    def _hp_move_cap(self, used, before, got, n0):
+        """HP_MOVES 가 깎은 것을 한 마리 몫 체력 기준으로 자른다."""
+        if used is None:
+            return
+        frac = None
+        for k, f in HP_MOVES.items():
+            if used.get("move") == self.dex.move_name(k):
+                frac = f
+        boss = self.boss
+        dealt = before - boss.hp
+        if frac is None or dealt <= 0:
+            return
+        cap = max(1, int(boss.maxhp / max(1.0, self.hp_mult) * frac))
+        if dealt <= cap:
+            return
+        boss.hp = before - cap
+        hits = [e for e in got[n0:] if e.get("t") == "hit" and e.get("target") == "foe"]
+        if hits:
+            hits[-1]["damage"] = max(0, hits[-1].get("damage", 0) - (dealt - cap))
 
     def leave(self, i, t):
         """스스로 나간다. 남은 사람끼리 계속한다."""
@@ -1181,7 +1218,13 @@ class RiftBattle(object):
         got = []
         if boss.held:
             key = H.force_move(boss, key, got, "foe", bt)
-        bt._use("foe", boss, p.mon, key, got)
+        md = bt.move_of(key)
+        if md and md.get("power") and MC.attacks(md) and abs(self.power - 1.0) > EPS:
+            bt.move_over = {key: dict(md, power=max(1, int(round(md["power"] * self.power))))}
+        try:
+            bt._use("foe", boss, p.mon, key, got)
+        finally:
+            bt.move_over = None
         boss.flinched = False
         boss.hurt = None
         if p.mon.flinched and self.seats[i].g.at(now) < FLINCH_GATE:
@@ -2115,6 +2158,8 @@ def validate_legend(legend, dex=None):
         probs.append("time: 30~3600 초여야 합니다")
     if legend.get("pace") is not None and not _is_num(legend["pace"], 0.1, 5):
         probs.append("pace: 0.1~5 숫자여야 합니다")
+    if legend.get("power") is not None and not _is_num(legend["power"], 0.05, 5):
+        probs.append("power: 0.05~5 숫자여야 합니다")
     pats = legend.get("patterns", [])
     if not isinstance(pats, list):
         return probs + ["patterns: 목록이어야 합니다"]

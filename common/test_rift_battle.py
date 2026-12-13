@@ -191,7 +191,7 @@ def main():
     rf = build(n=1, bmoves=("TACKLE",), team=("PICHU",))
     rf.start(0.0)
     rf.players[0].mon.hp = 1
-    ev = go(rf, 30)
+    ev = go(rf, 120)
     chk("혼자 다 쓰러지면 out · lost", of(ev, "out", p=0) and rf.over == "lost", rf.over)
     chk("끝난 판에는 행동 불가", raises(lambda: rf.act(0, mv("TACKLE"), 31)))
 
@@ -784,6 +784,32 @@ def main():
     lg = [pat("n1", "nuke", {"time": 1}, {"move": "SPLASH", "power": [1, 2, 3, 4, 5]}, tele=[1, 1, 2, 2, 4])]
     rf = build(patterns=lg, star=4)
     chk("★ 별 값 (params · tele)", rf.pats[0].params["power"] == 4 and rf.pats[0].tele == 2)
+
+    print("=== 보스 평타 위력 · 체력 비율 기술 ===")
+
+    def boss_hit(legend_power):
+        lg = {"num": 1, "name": "x", "patterns": []}
+        if legend_power is not None:
+            lg["power"] = legend_power
+        rf = build(n=1, bmoves=("BODYSLAM",), team=("SNORLAX",), moves=["SPLASH"], legend=lg, seed=2)
+        rf.start(0.0)
+        ev = go(rf, rf.bg.full_at() + 0.01)
+        return sum(e["damage"] for e in of(ev, "hit", target="me"))
+    full_pw, low_pw = boss_hit(1.0), boss_hit(None)
+    chk("평타 위력 x BOSS_POWER (%.1f)" % RF.BOSS_POWER[1],
+        0.25 < low_pw / float(full_pw) < 0.6, (full_pw, low_pw))
+    chk("자료 검사: power", any("power" in x for x in RF.validate_legend({"power": 9, "patterns": []})))
+    for key, frac in (("ENDEAVOR", 1.0), ("SUPERFANG", 0.5)):
+        rf = build(n=1, team=("RATICATE",), moves=[key, "TACKLE"], mult=20.0)
+        rf.start(0.0)
+        rf.players[0].mon.hp = 1
+        hp = rf.boss.hp
+        _b, ev = act_ready(rf, 0, mv(key))
+        one = rf.boss.maxhp / 20.0
+        chk("%s 는 한 마리 몫 체력 x %.1f 까지만" % (key, frac), 0 < hp - rf.boss.hp <= int(one * frac) + 1,
+            (hp - rf.boss.hp, one))
+        chk("%s 보여주는 데미지도 같다" % key, sum(e["damage"] for e in of(ev, "hit", target="foe"))
+            == hp - rf.boss.hp)
 
     print("=== 판 시간 ===")
     rf = build(n=2, mult=10 ** 4)
