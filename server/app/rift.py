@@ -5,8 +5,13 @@
 
 ## 일정 (KST)
 
-첫 균열은 config.RIFT_START 00:00 에 열리고 RIFT_EVERY 일마다 하나씩 (LEGENDS 차례) 열린다. 연 균열은 이벤트가
-끝날 때(시작 + RIFT_DAYS)까지 열려 있다. 집결 시각(RIFT_RALLY 시, RIFT_RALLY_MIN 분)에만 ★4 · ★5 가 열린다 (4명).
+첫 균열은 config.RIFT_START 00:00 에 열리고 RIFT_EVERY 일마다 하나씩, RIFT_SLOTS(8) 칸이 열린다. 연 균열은 이벤트가
+끝날 때(시작 + RIFT_DAYS)까지 열려 있다.
+
+**어떤 전설이 나올지는 칸이 열리는 순간 정한다** (12/13 사용자 "전부 랜덤"). 비공개 자료의 후보(전설마다 패턴 갈래
+하나 이상 - tools/rift_gen.py 가 랜덤으로 만들고 tools/rift_calibrate.py 가 체력을 맞춘 것) 중에서, 앞 칸에 나온
+전설을 빼고 전설 하나 · 그 갈래 하나를 SystemRandom 으로 뽑아 rift_slot 에 적는다 (ensure_drawn). 그 전에는 화면에도
+'???' 로만 나간다. config.RIFT_ORDER 를 주면 그 차례로 연다 (검사 · 로컬 시험). 집결 시각(RIFT_RALLY 시, RIFT_RALLY_MIN 분)에만 ★4 · ★5 가 열린다 (4명).
 시즌 문: season.SEASON >= config.RIFT_FROM (부를 때마다 본다 - import 때 복사하지 않는다).
 
 ## 비공개 자료
@@ -14,11 +19,12 @@
 **패턴의 실제 내용 · 날마다의 기운 · 관측소 글은 저장소에 없다.** 운영 볼륨의 config.RIFT_DIR/rift.json 에만 있다:
 
     {"salt": "16글자 이상", "npc": "게시판 계정 이름 (없으면 균열 관측소)",
-     "legends": [{"num", "name", "moves"?, "patterns": [...], "level"?, "boardPost"?: {"title", "body"}}, ...],
+     "legends": [{"num", "v"?, "name", "moves"?, "patterns": [...], "hp"?, "level"?,
+                  "boardPost"?: {"subtitle", "body"} | {"title", "body"} | 글}, ...],   같은 num 의 갈래(v)가 여럿이어도 된다
      "mods": {"YYYY-MM-DD": [{"kind", "name", "params"}, ...]},
      "posts": [{"ref": "rift:...", "at": "KST 시각", "title", "body"}, ...]}
 
-mtime · 크기가 바뀌면 다시 읽는다 (아르케 secrets 와 같다) - 전설 2~6 의 패턴은 서버 배포 없이 파일만 올려 바꾼다.
+mtime · 크기가 바뀌면 다시 읽는다 (아르케 secrets 와 같다) - 이미 뽑힌 전설의 체력 · 패턴도 파일만 올려 고친다.
 전설 항목은 엔진의 validate_legend 로, 기운은 validate_mods 로 본다. 깨진 전설은 버린다 - 그 균열만 '준비 중'.
 파일이 없거나 소금이 짧거나 엔진을 못 불러오면 이벤트 전체가 '준비 중' 이다 (500 아님).
 
@@ -34,7 +40,7 @@ mtime · 크기가 바뀌면 다시 읽는다 (아르케 secrets 와 같다) - �
 
 깬 ★ 는 rift_clear. 그 전설을 아직 안 잡았으면 '이 ★ 로 잡기' (claim -> rift_catch 'right') 뒤 볼을 던진다 (throw).
 개체는 사람 · 전설 · ★ 와 비밀 소금으로 정한다 - 다시 열어도 같은 개체 (레벨만 그때 내 최고 레벨). 전설 · ★ 마다
-서버 첫 클리어 (rift_first, 먼저 넣은 판). ★5 첫 클리어 방에는 칭호, 여섯 전설 ★5 를 다 깨면 칭호.
+서버 첫 클리어 (rift_first, 먼저 넣은 판). ★5 첫 클리어 방에는 칭호, 모든 칸의 전설 ★5 를 다 깨면 칭호.
 """
 import collections
 import datetime
@@ -57,9 +63,6 @@ from . import config, db, deps, season, visit
 KST = datetime.timezone(datetime.timedelta(hours=9))
 UTC = datetime.timezone.utc
 
-# 열리는 차례 (도감 번호). 레지기가스 · 뮤츠 · 가이오가 · 기라티나 · 큐레무 · 디아루가.
-LEGENDS = (486, 150, 382, 487, 646, 483)
-LEGEND_KR = {486: "레지기가스", 150: "뮤츠", 382: "가이오가", 487: "기라티나", 646: "큐레무", 483: "디아루가"}
 STARS = (1, 2, 3, 4, 5)
 HIGH_STAR = 4                  # 이 ★ 부터 집결 시각에만 · 4명이 다 차야
 PERFECT = {1: 3, 2: 3, 3: 4, 4: 5, 5: 5}     # 잡는 전설의 개체값 31 개수
@@ -74,8 +77,13 @@ CATCH_TURN = 1                 # 볼 배율의 '턴' (퀵볼은 첫 턴이 아�
 MISS = ["앗! 포켓몬이 튀어나와버렸다!", "이런! 포켓몬이 볼에서 나와버렸다!",
         "아앗! 조금만 더 하면 잡을 수 있었는데!", "아깝다! 다 잡았다고 생각했는데!"]
 
-TITLES = dict(("rift_%d" % n, "균열의 %s 정복자" % LEGEND_KR[n]) for n in LEGENDS)
-TITLES["rift_all"] = "시간을 되돌린 자"
+HIDDEN = "???"                 # 아직 안 열린 칸의 이름
+ORDINAL = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"]
+COUNT_KR = {6: "여섯", 7: "일곱", 8: "여덟", 9: "아홉", 10: "열"}
+_RNG = random.SystemRandom()
+
+# 칭호: 전설마다 'rift_<번호>' 는 후보를 읽을 때 붙인다 (_titles_sync - 어떤 전설이 나올지 모르니 후보 모두).
+TITLES = {"rift_all": "시간을 되돌린 자"}
 season.TITLES.update(TITLES)
 
 # 검사가 가짜 엔진(모듈 꼴: RiftBattle · validate_legend · validate_mods)을 꽂는다. None 이면 common.rift_battle.
@@ -133,8 +141,122 @@ def in_window(now):
     return s <= now < e
 
 
+# ---------------------------------------------------------------- 균열 칸 (열릴 때 뽑는다)
+def slot_count():
+    return max(1, int(config.RIFT_SLOTS))
+
+
+def slot_opens(i):
+    """i 번째 칸(1 부터)이 열리는 때."""
+    return _start() + datetime.timedelta(days=(int(i) - 1) * config.RIFT_EVERY)
+
+
+def drawn():
+    """{칸: (도감 번호, 갈래)} - 이미 뽑은 칸만."""
+    return dict((int(r["slot"]), (int(r["num"]), str(r["v"] or ""))) for r in db.q("SELECT slot, num, v FROM rift_slot"))
+
+
+def _forced():
+    out = []
+    for x in str(config.RIFT_ORDER or "").split(","):
+        try:
+            out.append(int(x))
+        except ValueError:
+            pass
+    return out
+
+
+_draw_lock = threading.Lock()
+
+
+def ensure_drawn(now=None):
+    """열릴 때가 된 칸 중 아직 안 뽑은 칸을 뽑는다 (앞 칸부터). 비공개 자료가 없으면 뽑지 않는다 - 그 칸은 '준비 중'
+    이다가 자료가 오면 그때 뽑힌다. 뽑힌 전설은 바뀌지 않는다 (rift_slot)."""
+    now = _now(now)
+    if not season_open() or not ready():
+        return
+    s, e = event_window()
+    if now < s:
+        return
+    cands = data()["legends"]
+    if not cands:
+        return
+    with _draw_lock:
+        have = drawn()
+        for i in range(1, slot_count() + 1):
+            if i in have:
+                continue
+            o = slot_opens(i)
+            if o > now or o >= e:
+                break
+            used = set(n for n, _ in have.values())
+            left = sorted(n for n in cands if n not in used)
+            if not left:
+                print("[rift] %d번째 칸에 뽑을 후보가 없습니다 (후보 %d)" % (i, len(cands)))
+                break
+            force = _forced()
+            num = force[i - 1] if len(force) >= i and force[i - 1] in left else _RNG.choice(left)
+            v = _RNG.choice(sorted(cands[num]))
+            db.run("INSERT INTO rift_slot (slot, num, v, drawn_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                   (i, num, v, _iso(now)))
+            have = drawn()
+            print("[rift] %d번째 균열이 열렸습니다 (후보 %d 중)" % (i, len(left)))
+
+
+def slots(now=None):
+    """칸마다 {slot, opens, num(안 열렸으면 None), v}. 열릴 때가 된 칸은 여기서 뽑힌다."""
+    now = _now(now)
+    ensure_drawn(now)
+    have = drawn()
+    out = []
+    for i in range(1, slot_count() + 1):
+        num, v = have.get(i, (None, None))
+        o = slot_opens(i)
+        if o > now:
+            num, v = None, None
+        out.append({"slot": i, "opens": o, "num": num, "v": v})
+    return out
+
+
+def opened_nums(now=None):
+    return [x["num"] for x in slots(now) if x["num"] is not None]
+
+
+def slot_of(num):
+    for i, (n, _) in drawn().items():
+        if n == int(num):
+            return i
+    return None
+
+
 def opens_at(num):
-    return _start() + datetime.timedelta(days=LEGENDS.index(int(num)) * config.RIFT_EVERY)
+    """그 전설이 열린 때 (뽑힌 칸의 열림). 아직 안 뽑혔으면 None."""
+    i = slot_of(num)
+    return slot_opens(i) if i is not None else None
+
+
+def name_of(num):
+    try:
+        num = int(num)
+    except (TypeError, ValueError):
+        return None
+    try:
+        got = deps.dex().name(num)
+        if got:
+            return got
+    except Exception:                                           # noqa: BLE001
+        pass
+    d = _cache.get("data")
+    for leg in ((d or {}).get("legends", {}).get(num) or {}).values():
+        if leg.get("name"):
+            return leg["name"]
+    return str(num)
+
+
+def _titles_sync(nums):
+    new = dict(("rift_%d" % n, "균열의 %s 정복자" % name_of(n)) for n in nums)
+    TITLES.update(new)
+    season.TITLES.update(new)
 
 
 def _kst_text(t):
@@ -274,8 +396,12 @@ def _clean(raw, E):
         except (TypeError, ValueError):
             print("[rift] 번호(num)가 없는 전설 항목을 버립니다")
             continue
-        if num not in LEGENDS:
-            print("[rift] 이벤트에 없는 전설 %s 을(를) 버립니다" % num)
+        try:
+            sp = deps.dex().get(num)
+        except Exception:                                       # noqa: BLE001
+            sp = None
+        if not sp or not sp.get("legendary"):
+            print("[rift] 도감의 전설이 아닌 %s 을(를) 버립니다" % num)
             continue
         probs = []
         if not isinstance(leg.get("patterns"), list):
@@ -286,13 +412,14 @@ def _clean(raw, E):
             probs.append("level 은 1~100 (숫자 · ★ 차례 목록 · {★: 레벨})")
         bp = leg.get("boardPost")
         if bp is not None and not isinstance(bp, (dict, str)):
-            probs.append("boardPost 는 {title, body} 또는 글")
+            probs.append("boardPost 는 {subtitle, body} · {title, body} 또는 글")
         if not probs:
             probs = _problems(getattr(E, "validate_legend", None), leg)
         if probs:
             print("[rift] 전설 %d 자료를 버립니다 (그 균열은 준비 중): %s" % (num, "; ".join(probs)))
             continue
-        out["legends"][num] = dict(leg, num=num, name=str(leg.get("name") or LEGEND_KR[num]))
+        v = str(leg.get("v") or "")
+        out["legends"].setdefault(num, {})[v] = dict(leg, num=num, v=v, name=str(leg.get("name") or sp.get("kr") or num))
     mods = raw.get("mods")
     if mods is not None and not isinstance(mods, dict):
         print("[rift] mods 가 {날짜: [...]} 꼴이 아닙니다")
@@ -347,6 +474,7 @@ def data():
             print("[rift] rift.json 을 읽지 못했습니다: %r" % (e,))
         _cache["key"], _cache["data"] = key, out
     if fresh and out is not None:
+        _titles_sync(list(out["legends"]))
         # 관측소 계정을 바로 만들어 둔다 (아르케 I5 와 같은 까닭 - 그 이름을 누가 먼저 가입해 쓰지 않게). 잠금 밖에서.
         try:
             npc_user()
@@ -366,10 +494,16 @@ def ready():
 
 
 def legend_data(num):
-    """그 전설의 비공개 자료 (검사를 통과한 것). 준비가 안 됐으면 None."""
+    """뽑힌 전설의 비공개 자료 (그 칸에 뽑힌 갈래 - 파일에서 그 갈래가 사라졌으면 남은 갈래 중 첫째). 안 뽑혔거나
+    준비가 안 됐으면 None."""
     if not ready():
         return None
-    return data()["legends"].get(int(num))
+    num = int(num)
+    v = next((vv for n, vv in drawn().values() if n == num), None)
+    if v is None:
+        return None
+    vs = data()["legends"].get(num) or {}
+    return vs.get(v) or (vs[sorted(vs)[0]] if vs else None)
 
 
 def mods_on(now):
@@ -413,8 +547,6 @@ def _star_of(num, star):
         num, star = int(num), int(star)
     except (TypeError, ValueError):
         raise _err(400, "그런 균열은 없습니다.")
-    if num not in LEGENDS:
-        raise _err(400, "그런 균열은 없습니다.")
     if star not in STARS:
         raise _err(400, "★ 는 1~5 입니다.")
     return num, star
@@ -423,8 +555,8 @@ def _star_of(num, star):
 def can_enter(uid, num, star, now):
     """그 균열 · ★ 에 들어갈 수 있나 (대기열 · 코드 방 공통). 안 되면 HTTPException."""
     num, star = _star_of(num, star)
-    if now < opens_at(num):
-        raise _err(409, "아직 열리지 않은 균열입니다. (%s에 열립니다)" % _kst_text(opens_at(num)))
+    if num not in opened_nums(now):
+        raise _err(409, "아직 열리지 않은 균열입니다.")
     if legend_data(num) is None:
         raise _err(409, "이 균열은 아직 준비 중입니다.")
     if star > 1 and db.q1("SELECT 1 FROM rift_clear WHERE user_id=? AND legend=? AND star=?",
@@ -714,7 +846,7 @@ def public(room, uid, now=None):
     now = _now(now)
     with room.lock:
         i = room.seat(uid)
-        out = {"id": room.id, "legend": room.legend, "name": LEGEND_KR.get(room.legend), "star": room.star,
+        out = {"id": room.id, "legend": room.legend, "name": name_of(room.legend), "star": room.star,
                "code": room.code, "host": room.host, "isHost": room.host == uid, "state": room.state,
                "result": room.result, "secs": room.secs, "note": room.note, "seq": room.seq,
                "members": [{"uid": m["uid"], "name": m["name"], "p": k, "left": m["uid"] in room.left}
@@ -745,7 +877,7 @@ def _queue_view(key, now):
     left = None
     if q and q["since"] is not None and not high:
         left = round(max(0.0, config.RIFT_QUEUE_WAIT - (now - q["since"]).total_seconds()), 1)
-    return {"legend": num, "name": LEGEND_KR.get(num), "star": star, "count": n,
+    return {"legend": num, "name": name_of(num), "star": star, "count": n,
             "need": config.RIFT_MAX_PLAYERS if high else config.RIFT_MIN_PLAYERS,
             "max": config.RIFT_MAX_PLAYERS, "startsIn": left}
 
@@ -1162,8 +1294,7 @@ def _finish(room, now, result=None):
                 if room.star == 5:
                     if first:
                         _grant(u, "rift_%d" % room.legend, now)
-                    six = db.q1("SELECT COUNT(DISTINCT legend) c FROM rift_clear WHERE user_id=? AND star=5", (u,))
-                    if six and six["c"] >= len(LEGENDS):
+                    if _all_clear(u):
                         _grant(u, "rift_all", now)
             if first and room.star >= config.RIFT_POST_FROM_STAR:
                 _post_first(room, winners, now)
@@ -1177,6 +1308,15 @@ def _finish(room, now, result=None):
                 _where.pop(u, None)
             if u not in room.left:
                 _last[u] = room.id
+
+
+def _all_clear(uid):
+    """모든 칸이 뽑혔고 그 전설들의 ★5 를 다 깼나."""
+    nums = [n for n, _ in drawn().values()]
+    if len(nums) < slot_count():
+        return False
+    got = set(r["legend"] for r in db.q("SELECT legend FROM rift_clear WHERE user_id=? AND star=5", (uid,)))
+    return all(n in got for n in nums)
 
 
 def _claim_info(uid, room):
@@ -1398,8 +1538,20 @@ def _clock_loop(stop):
             print("[rift] 시계 실패: %r" % (e,))
 
 
+def warm():
+    """서버가 뜰 때: 뽑힌 전설 · 후보의 칭호 이름을 season.TITLES 에 올린다 (다시 뜬 직후에도 달린 칭호가
+    'rift_486' 같은 열쇠로 보이지 않게)."""
+    try:
+        if season_open():
+            data()
+            _titles_sync([n for n, _ in drawn().values()])
+    except Exception as e:                                      # noqa: BLE001
+        print("[rift] 칭호 이름 올리기 실패: %r" % (e,))
+
+
 def start_clock():
     """서버가 뜰 때 한 번 (main._startup). 판을 미는 배경 스레드 (자기 DB 커넥션을 쓴다)."""
+    warm()
     if _clock["thread"] is not None or not config.RIFT_CLOCK:
         return
     _clock["stop"] = threading.Event()
@@ -1460,8 +1612,6 @@ def throw(uid, num, ball, now=None, hour=None):
         num = int(num)
     except (TypeError, ValueError):
         raise _err(400, "그런 균열은 없습니다.")
-    if num not in LEGENDS:
-        raise _err(400, "그런 균열은 없습니다.")
     r = db.q1("SELECT * FROM rift_catch WHERE user_id=? AND legend=?", (uid, num))
     if r is None:
         raise _err(409, "이 전설의 잡기 권리가 없습니다. 판을 깬 뒤 '이 ★로 잡기' 를 골라 주세요.")
@@ -1505,7 +1655,7 @@ def throw(uid, num, ball, now=None, hour=None):
 
 # ---------------------------------------------------------------- 보여주기
 def overview(uid, now=None):
-    """GET /api/rift - 켜짐 · 전설 6 · 오늘의 기운 · 집결 창 · 내 팀 · 내 대기/방 · 첫 클리어 표."""
+    """GET /api/rift - 켜짐 · 균열 칸(안 열린 칸은 '???') · 오늘의 기운 · 집결 창 · 내 팀 · 내 대기/방 · 첫 클리어 표."""
     now = _now(now)
     touch(uid, now)
     s, e = event_window()
@@ -1525,15 +1675,21 @@ def overview(uid, now=None):
     catches = dict((r["legend"], r) for r in db.q("SELECT * FROM rift_catch WHERE user_id=?", (uid,)))
     d = deps.dex()
     legs = []
-    for num in LEGENDS:
-        o = opens_at(num)
-        opened = o <= now
+    for sl in slots(now):
+        num, o = sl["num"], sl["opens"]
+        if num is None:
+            legs.append({"slot": sl["slot"], "num": None, "name": HIDDEN, "kr": HIDDEN, "opensAt": _iso(o),
+                         "opened": False, "open": False, "locked": True, "ready": False, "cleared": [], "best": {},
+                         "next": None, "catch": None})
+            continue
+        opened = True
         cleared = sorted(k for (n, k) in clears if n == num)
         nxt = 1
         while (num, nxt) in clears and nxt < 5:
             nxt += 1
         c = catches.get(num)
-        row = {"num": num, "name": LEGEND_KR[num], "kr": d.name(num), "opensAt": _iso(o), "opened": opened,
+        row = {"slot": sl["slot"], "num": num, "name": name_of(num), "kr": d.name(num), "opensAt": _iso(o),
+               "opened": opened,
                "open": opened and on, "locked": not opened,
                "ready": bool(opened and ok and legend_data(num) is not None),
                "cleared": cleared, "best": dict((str(k), clears[(num, k)]) for k in cleared),
@@ -1578,9 +1734,9 @@ def hall():
                                  "shiny": bool(x.get("shiny")),
                                  "moves": [{"key": mv, "kr": d.move_name(mv)} for mv in x.get("moves") or []]}
                                 for x in team]})
-        out.append({"legend": r["legend"], "name": LEGEND_KR.get(r["legend"]), "star": r["star"], "secs": r["secs"],
+        out.append({"legend": r["legend"], "name": name_of(r["legend"]), "star": r["star"], "secs": r["secs"],
                     "at": r["at"], "members": ms})
-    order = dict((n, i) for i, n in enumerate(LEGENDS))
+    order = dict((n, i) for i, (n, _) in drawn().items())
     out.sort(key=lambda x: (order.get(x["legend"], 99), x["star"]))
     return out
 
@@ -1601,11 +1757,13 @@ def me_card(uid, now=None):
         left = (r["c"] if r else 0) or 0
         if not left:
             return None
+        last = opened_nums(now)
+        latest = last[-1] if last else None
         return {"on": True, "grace": True, "ready": ready(), "endsIn": int((until - now).total_seconds()),
-                "latest": LEGENDS[-1], "latestAt": _iso(opens_at(LEGENDS[-1])), "rally": None, "room": None,
-                "queue": False, "result": None, "rights": left}
+                "latest": latest, "latestAt": _iso(opens_at(latest)) if latest else None, "rally": None,
+                "room": None, "queue": False, "result": None, "rights": left}
     ensure_posts(now)
-    opened = [n for n in LEGENDS if opens_at(n) <= now]
+    opened = opened_nums(now)
     with _lock:
         w = _where.get(uid)
         last = _last.get(uid)
@@ -1624,9 +1782,12 @@ def title_rows(now=None):
         return []
     is_open = _now(now) < event_window()[1]
     group = "시간의 균열" if is_open else "지난 이벤트 (다시 얻을 수 없음)"
-    rows = [("rift_%d" % n, group, "「%s」 균열 ★5 를 서버에서 가장 먼저 깬 방에 있기" % LEGEND_KR[n], is_open)
-            for n in LEGENDS]
-    rows.append(("rift_all", group, "여섯 균열의 ★5 를 모두 깨기", is_open))
+    nums = [n for _, (n, _) in sorted(drawn().items())]
+    _titles_sync(nums)
+    rows = [("rift_%d" % n, group, "「%s」 균열 ★5 를 서버에서 가장 먼저 깬 방에 있기" % name_of(n), is_open)
+            for n in nums]
+    rows.append(("rift_all", group, "%s 균열의 ★5 를 모두 깨기" % COUNT_KR.get(slot_count(), str(slot_count())),
+                 is_open))
     return rows
 
 
@@ -1664,8 +1825,8 @@ def _post(ref, title, body, now):
 
 
 def ensure_posts(now=None, force=False):
-    """열린 균열의 관측 기록 (비공개 자료의 boardPost, ref 'rift:open:<번호>') 과 예약 글 (posts). 프로세스 안에서
-    POST_EVERY 초에 한 번만 본다. 이벤트가 끝나고 하루까지."""
+    """열린 칸의 관측 기록 (뽑힌 갈래의 boardPost, ref 'rift:slot:<칸>' - 제목은 '[관측 기록 n] n번째 균열 — 부제') 과
+    예약 글 (posts). 프로세스 안에서 POST_EVERY 초에 한 번만 본다. 이벤트가 끝나고 하루까지."""
     if not season_open():
         return
     now = _now(now)
@@ -1681,19 +1842,24 @@ def ensure_posts(now=None, force=False):
         s, e = event_window()
         if now < s or now >= e + datetime.timedelta(days=1):
             return
-        for num in LEGENDS:
-            if now < opens_at(num) or now >= e:
+        n_slots = slot_count()
+        for sl in (slots(now) if now < e else []):
+            num, i = sl["num"], sl["slot"]
+            if num is None:
                 continue
-            leg = d["legends"].get(num)
-            bp = (leg or {}).get("boardPost")
+            bp = (legend_data(num) or {}).get("boardPost")
             if not bp:
                 continue
+            nth = "마지막" if i == n_slots else ("%s 번째" % ORDINAL[i - 1] if i <= len(ORDINAL) else "%d번째" % i)
+            head = "[관측 기록 %d] %s 균열" % (i, nth)
             if isinstance(bp, str):
-                title, body = "균열 관측 기록 · %s" % LEGEND_KR[num], bp
+                title, body = "%s — %s" % (head, name_of(num)), bp
+            elif bp.get("title"):
+                title, body = str(bp["title"]), str(bp.get("body") or "")
             else:
-                title = str(bp.get("title") or "균열 관측 기록 · %s" % LEGEND_KR[num])
+                title = "%s — %s" % (head, str(bp.get("subtitle") or name_of(num)))
                 body = str(bp.get("body") or "")
-            _post("rift:open:%d" % num, title, body, now)
+            _post("rift:slot:%d" % i, title, body, now)
         for p in d.get("posts") or []:
             at = _parse_kst(p.get("at"))
             if at is None or now < at:
@@ -1715,7 +1881,7 @@ def _post_first(room, winners, now):
     """첫 클리어 알림 (ref 'rift:first:<번호>:<★>'). 사람 · 포켓몬 · 기술 · 걸린 시간 - **지닌 도구는 쓰지 않는다**."""
     try:
         d = deps.dex()
-        name = LEGEND_KR.get(room.legend)
+        name = name_of(room.legend)
         lines = ["%s ★%d 균열이 처음으로 닫혔다. 걸린 시간 %s." % (name, room.star, _secs_text(room.secs)), ""]
         for m in winners:
             team = room.teams[m["p"]] if m["p"] < len(room.teams) else []

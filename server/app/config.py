@@ -396,6 +396,10 @@ RIFT_FROM = _int("POKET_RIFT_FROM", 8)
 RIFT_START = os.environ.get("POKET_RIFT_START", "2026-12-16")
 RIFT_EVERY = _int("POKET_RIFT_EVERY", 2)                     # 균열이 이 날수마다 하나씩 열린다
 RIFT_DAYS = _int("POKET_RIFT_DAYS", 15)                      # 이벤트 길이 (12/16 00:00 ~ 12/31 00:00)
+# 균열 칸 수 (12/13 사용자: "2일에 1번 즉 7~8마리 ... 전설도 패턴도 랜덤"). 칸이 열리는 순간 서버가 후보 중 하나를 뽑는다.
+RIFT_SLOTS = _int("POKET_RIFT_SLOTS", 8)
+# 뽑기 대신 이 차례(도감 번호, 쉼표)로 연다 - 검사 · 로컬 시험용. 운영에서는 비워 둔다 (그래야 아무도 모른다).
+RIFT_ORDER = os.environ.get("POKET_RIFT_ORDER", "")
 # 집결 시각 (KST 시) · 길이 (분). ★4 · ★5 는 이 창에서만 열린다 (4명이 다 차야).
 RIFT_RALLY = tuple(int(x) for x in os.environ.get("POKET_RIFT_RALLY", "12,21").split(",") if x.strip())
 RIFT_RALLY_MIN = _int("POKET_RIFT_RALLY_MIN", 60)

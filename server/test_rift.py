@@ -30,6 +30,8 @@ os.environ["POKET_RIFT_DIR"] = RIFT_DIR
 os.environ["POKET_RIFT_START"] = "2026-12-16"      # 검사는 날짜를 박아 둔다
 os.environ["POKET_RIFT_CLOCK"] = "0"               # 시계 스레드 없이 tick 을 직접
 os.environ["POKET_RIFT_QUEUE_STALE"] = "100000"    # 대기열 '소식 없음' 은 따로 검사한다
+# 칸마다 뽑는 전설을 이 차례로 (운영은 비워 두어 SystemRandom 으로 뽑는다 - t_draw 가 따로 본다)
+os.environ["POKET_RIFT_ORDER"] = "486,150,382,487,646,483,144,145"
 
 from fastapi import HTTPException                            # noqa: E402
 
@@ -163,7 +165,7 @@ def secret(**kw):
     out = {"salt": SALT,
            "legends": [legend(486, moves=["TACKLE", "STOMP"], boardPost={"title": "지어낸 관측 1", "body": "지어낸 글 1"}),
                        legend(150, boardPost={"title": "지어낸 관측 2", "body": "지어낸 글 2"}),
-                       legend(382), legend(487), legend(646), legend(483)],
+                       legend(382), legend(487), legend(646), legend(483), legend(144), legend(145)],
            "mods": {"2026-12-16": [{"kind": "crit_up", "name": "지어낸 기운", "params": {"x": 1}}]},
            "posts": [{"ref": "rift:note:1", "at": "2026-12-17T09:00", "title": "지어낸 예약", "body": "지어낸 예약 글"}]}
     out.update(kw)
@@ -241,7 +243,7 @@ def fresh():
     rift.reset()
     del PUSHED[:]
     FakeRift.DMG = 1000
-    for t in ("rift_team", "rift_clear", "rift_catch", "rift_run", "rift_first"):
+    for t in ("rift_team", "rift_clear", "rift_catch", "rift_run", "rift_first", "rift_slot"):
         db.run("DELETE FROM %s" % t)
     db.run("DELETE FROM board_post WHERE ref LIKE 'rift:%'")
     db.run("DELETE FROM user_reward WHERE rid LIKE 'rift_%'")
@@ -294,14 +296,19 @@ def t_schedule():
     fresh()
     s, e = rift.event_window()
     chk("이벤트 창 12/16 00:00 ~ 12/31 00:00 KST", s == K(16) and e == K(31), (s, e))
-    want = {486: K(16), 150: K(18), 382: K(20), 487: K(22), 646: K(24), 483: K(26)}
-    chk("이틀마다 하나 (486 150 382 487 646 483)", all(rift.opens_at(n) == t for n, t in want.items()),
-        dict((n, rift.opens_at(n)) for n in rift.LEGENDS))
     u = mkuser()
     ov = rift.overview(u, now=K(17, 10))
     first, second = ov["legends"][0], ov["legends"][1]
-    chk("12/17: 레지기가스 열림 · 뮤츠 잠김", first["open"] and first["ready"] and second["locked"] and not second["open"],
-        (first["open"], second["locked"]))
+    chk("12/17: 여덟 칸 · 첫 칸(레지기가스) 열림 · 둘째 칸은 '???' (번호 없음)",
+        len(ov["legends"]) == 8 and first["open"] and first["ready"] and first["num"] == 486 and first["slot"] == 1
+        and second["locked"] and not second["open"] and second["num"] is None and second["name"] == "???"
+        and second["opensAt"] == rift._iso(K(18)), (first, second))
+    chk("  아직 안 뽑은 칸은 DB 에도 없다 (열릴 때 뽑는다)", sorted(rift.drawn()) == [1], rift.drawn())
+    rift.slots(K(30, 1))
+    want = {486: K(16), 150: K(18), 382: K(20), 487: K(22), 646: K(24), 483: K(26), 144: K(28), 145: K(30)}
+    chk("이틀마다 한 칸 · 여덟 칸 (12/16 ~ 12/30)", all(rift.opens_at(n) == t for n, t in want.items()),
+        dict((n, rift.opens_at(n)) for n in want))
+    chk("  뽑힌 칸도 열리기 전에는 '???'", rift.overview(u, now=K(17, 10))["legends"][1]["num"] is None)
     chk("  오늘의 기운: 이름만 (params 는 안 보인다)",
         rift.overview(u, now=K(16, 10))["mods"] == [{"kind": "crit_up", "name": "지어낸 기운"}]
         and ov["mods"] == [], ov["mods"])
@@ -315,6 +322,47 @@ def t_schedule():
     chk("POKET_RIFT_START 로 통째로 민다 (첫 균열 · 끝)",
         rift.opens_at(486) == K(20) and rift.event_window()[1] == K(35), rift.event_window())
     config.RIFT_START = old
+
+
+def t_draw():
+    print("[칸마다 뽑기 (랜덤 · 갈래)]")
+    fresh()
+    old = config.RIFT_ORDER
+    config.RIFT_ORDER = ""
+    legs = secret()["legends"] + [legend(486, v="b"), legend(243), legend(244)]
+    nums = set(l["num"] for l in legs)
+    write(secret(legends=legs))
+    try:
+        rift.slots(K(15, 23))
+        chk("열리기 전에는 아무것도 안 뽑는다", rift.drawn() == {}, rift.drawn())
+        rift.slots(K(16, 0, 0, 1))
+        d1 = rift.drawn()
+        chk("12/16 00:00 에 첫 칸만 뽑힌다 (후보 중 하나)", sorted(d1) == [1] and d1[1][0] in nums, d1)
+        rift.slots(K(30, 1))
+        d = rift.drawn()
+        got = [d[i][0] for i in sorted(d)]
+        chk("여덟 칸 · 서로 다른 전설 · 모두 후보", sorted(d) == list(range(1, 9)) and len(set(got)) == 8
+            and set(got) <= nums and d[1] == d1[1], d)
+        rift.slots(K(30, 2))
+        chk("  한 번 뽑힌 칸은 그대로", rift.drawn() == d)
+        firsts = set()
+        for _ in range(60):
+            db.run("DELETE FROM rift_slot")
+            rift.slots(K(16, 1))
+            firsts.add(rift.drawn()[1][0])
+        chk("첫 칸은 정말 랜덤 (60번에 %d가지)" % len(firsts), len(firsts) >= 6, firsts)
+        config.RIFT_ORDER = "486"
+        vs = set()
+        for _ in range(40):
+            db.run("DELETE FROM rift_slot")
+            rift.slots(K(16, 1))
+            vs.add(rift.drawn()[1][1])
+            chk_v = rift.legend_data(486)["v"] == rift.drawn()[1][1]
+        chk("패턴 갈래도 뽑는다 (486 의 '' · 'b')", vs == {"", "b"} and chk_v, vs)
+    finally:
+        config.RIFT_ORDER = old
+        db.run("DELETE FROM rift_slot")
+        write(secret())
 
 
 def t_rally():
@@ -693,7 +741,7 @@ def t_claim_throw():
 
 
 def t_titles():
-    print("[★5 첫 클리어 칭호 · 여섯 ★5]")
+    print("[★5 첫 클리어 칭호 · 모든 칸 ★5]")
     fresh()
     now = K(26, 12, 5)
     team = [mkuser() for _ in range(4)]
@@ -725,25 +773,33 @@ def t_titles():
     chk("같은 tick 에 두 방이 끝나도 첫 클리어 · 칭호는 한 방만", len(firsts) == 1 and (set(owners) == set(g1)
                                                                     or set(owners) == set(g2)), (firsts, owners))
     chk("  outcome 의 first 도 한 방만", r1.outcome[g1[0]]["first"] != r2.outcome[g2[0]]["first"])
-    # 여섯 ★5
+    # 모든 칸 ★5 - 여덟 칸이 다 열려야 (12/30) 얻을 수 있다
     fresh()
     six = [mkuser() for _ in range(4)]
-    for u in six:
+    early = [mkuser() for _ in range(4)]
+    for u in six + early:
         for n in (486, 150, 382, 487, 646):
             give_clear(u, n, 5)
-    chk("다섯 전설 ★5 로는 아직", db.q1("SELECT 1 FROM user_reward WHERE user_id=? AND rid='rift_all'", (six[0],)) is None)
-    play_room(six, 483, 5, later(now, 400))
-    chk("여섯 전설 ★5 를 다 깨면 '시간을 되돌린 자'", all(db.q1(
+    play_room(early, 483, 5, later(now, 300))
+    chk("열린 여섯 칸을 다 깨도 남은 칸이 열리기 전이면 아직", not any(db.q1(
+        "SELECT 1 FROM user_reward WHERE user_id=? AND rid='rift_all'", (u,)) for u in early))
+    late = K(30, 12, 5)
+    for u in six:
+        for n in (144, 145):
+            give_clear(u, n, 5)
+    chk("일곱 전설 ★5 로는 아직", db.q1("SELECT 1 FROM user_reward WHERE user_id=? AND rid='rift_all'", (six[0],)) is None)
+    play_room(six, 483, 5, later(late, 400))
+    chk("여덟 칸 전설 ★5 를 다 깨면 '시간을 되돌린 자'", all(db.q1(
         "SELECT 1 FROM user_reward WHERE user_id=? AND rid='rift_all'", (u,)) for u in six)
         and season.TITLES["rift_all"] == "시간을 되돌린 자")
-    rows = rift.title_rows(now)
-    chk("칭호 목록 7줄 (여섯 + 시간을 되돌린 자) · 이벤트 중 얻을 수 있음", len(rows) == 7 and all(r[3] for r in rows)
-        and rows[-1][0] == "rift_all", rows)
+    rows = rift.title_rows(late)
+    chk("칭호 목록 9줄 (여덟 + 시간을 되돌린 자 '여덟 균열') · 이벤트 중 얻을 수 있음", len(rows) == 9
+        and all(r[3] for r in rows) and rows[-1][0] == "rift_all" and "여덟 균열" in rows[-1][2], rows)
     chk("  끝나면 '지난 이벤트'", all(not r[3] and "지난" in r[1] for r in rift.title_rows(K(31, 1))))
     from app import achievements
     got = achievements.titles(six[0])
     mine = [t for t in got["titles"] if t["id"].startswith("rift_")]
-    chk("  도감 칭호 탭에 오른다 (owned)", len(mine) == 7 and any(t["id"] == "rift_all" and t["owned"] for t in mine),
+    chk("  도감 칭호 탭에 오른다 (owned)", len(mine) == 9 and any(t["id"] == "rift_all" and t["owned"] for t in mine),
         mine)
 
 
@@ -786,6 +842,8 @@ def t_private():
     got = refused(rift.queue_join, u, name(u), 486, 1, now=K(16, 10))
     chk("  대기열 409 '준비 중' (500 아님)", got and got[0] == 409 and "준비 중" in got[1], got)
     chk("  me_card 는 카드 (ready False)", rift.me_card(u, now=K(16, 10))["ready"] is False)
+    write(secret())
+    rift.slots(K(20, 10))                      # 486 · 150 · 382 가 먼저 뽑혀 있고, 그 뒤에 파일이 깨진다
     write(None, raw="{ 깨진 json")
     chk("깨진 JSON → 준비 중", not rift.ready())
     write(secret(salt="짧다"))
@@ -833,19 +891,31 @@ def t_posts():
     npc = db.q1("SELECT * FROM users WHERE username=?", (rift.NPC_NAME,))
     chk("관측소 계정 (로그인할 수 없다 - 비밀번호 해시가 빔)", npc is not None and len(npc["pw_hash"] or b"") == 0)
     refs = set(r["ref"] for r in db.q("SELECT ref FROM board_post WHERE ref LIKE 'rift:%'"))
-    chk("균열이 열리면 그 전설의 글 (비공개 자료의 boardPost)", refs == set(["rift:open:486"]), refs)
+    chk("칸이 열리면 뽑힌 전설의 글 (비공개 자료의 boardPost)", refs == set(["rift:slot:1"]), refs)
     rift.ensure_posts(K(16, 1), force=True)
-    chk("  두 번 불러도 한 번", db.q1("SELECT COUNT(*) c FROM board_post WHERE ref='rift:open:486'")["c"] == 1)
+    chk("  두 번 불러도 한 번", db.q1("SELECT COUNT(*) c FROM board_post WHERE ref='rift:slot:1'")["c"] == 1)
     rift.ensure_posts(K(17, 9, 0, 1), force=True)
     chk("예약 글은 때가 되면", db.q1("SELECT 1 FROM board_post WHERE ref='rift:note:1'") is not None)
     rift.ensure_posts(K(18, 0, 1), force=True)
-    p = db.q1("SELECT * FROM board_post WHERE ref='rift:open:150'")
-    chk("12/18 뮤츠 균열 글", p is not None and p["title"] == "지어낸 관측 2" and p["author"] == rift.NPC_NAME)
+    p = db.q1("SELECT * FROM board_post WHERE ref='rift:slot:2'")
+    chk("12/18 둘째 칸 글 (title 이 있으면 그대로)", p is not None and p["title"] == "지어낸 관측 2"
+        and p["author"] == rift.NPC_NAME)
     season.SEASON = 7
-    db.run("DELETE FROM board_post WHERE ref='rift:open:150'")
+    db.run("DELETE FROM board_post WHERE ref='rift:slot:2'")
     rift.ensure_posts(K(18, 1), force=True)
     season.SEASON = 8
-    chk("시즌 전에는 안 올린다", db.q1("SELECT 1 FROM board_post WHERE ref='rift:open:150'") is None)
+    chk("시즌 전에는 안 올린다", db.q1("SELECT 1 FROM board_post WHERE ref='rift:slot:2'") is None)
+    # 부제(subtitle) 꼴 - 제목은 서버가 '[관측 기록 n] n번째 균열 — 부제' 로 (마지막 칸은 '마지막 균열')
+    write(secret(legends=secret()["legends"][:2] + [legend(382, boardPost={"subtitle": "그치지 않는 비",
+                                                                         "body": "지어낸 글 3"})]
+                 + secret()["legends"][3:7] + [legend(145, boardPost={"subtitle": "번개", "body": "끝 글"})]))
+    rift.ensure_posts(K(30, 0, 1), force=True)
+    p3 = db.q1("SELECT title FROM board_post WHERE ref='rift:slot:3'")
+    p8 = db.q1("SELECT title FROM board_post WHERE ref='rift:slot:8'")
+    chk("  부제 꼴: '[관측 기록 3] 세 번째 균열 — 그치지 않는 비' · '[관측 기록 8] 마지막 균열 — 번개'",
+        p3 and p3["title"] == "[관측 기록 3] 세 번째 균열 — 그치지 않는 비"
+        and p8 and p8["title"] == "[관측 기록 8] 마지막 균열 — 번개", (p3 and p3["title"], p8 and p8["title"]))
+    write(secret())
     rift._posts_at[0] = 0.0
 
 
@@ -943,6 +1013,7 @@ def main():
     visit.push = lambda uid, payload: PUSHED.append((uid, payload))
     t_gate()
     t_schedule()
+    t_draw()
     t_rally()
     t_team()
     t_queue()

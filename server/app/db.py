@@ -1169,6 +1169,13 @@ CREATE TABLE IF NOT EXISTS rift_first (
     run_id      INTEGER NOT NULL,
     PRIMARY KEY (legend, star)
 );
+-- 균열 칸 (1~RIFT_SLOTS). 칸이 열리는 순간 후보 전설 하나와 그 패턴 갈래(v)를 뽑아 적는다 - 그 전에는 아무도 모른다.
+CREATE TABLE IF NOT EXISTS rift_slot (
+    slot        INTEGER PRIMARY KEY,
+    num         INTEGER NOT NULL UNIQUE,
+    v           TEXT NOT NULL DEFAULT '',
+    drawn_at    TEXT NOT NULL
+);
 -- 놀러 가기 기록 (visit.start, 2.4.0 - 의식 조건 visitMutual '서로 놀러 가기'). 하루 지난 것은 넣을 때 지운다.
 CREATE TABLE IF NOT EXISTS visit_log (
     guest       INTEGER NOT NULL,
