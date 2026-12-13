@@ -270,7 +270,7 @@ HP_MOVES = {"ENDEAVOR": 1.0, "SUPERFANG": 0.5, "NATURESMADNESS": 0.5, "RUINATION
             "GUARDIANOFALOLA": 0.75, "PAINSPLIT": 0.5}
 # 균열 보스에게 통하지 않는 것 (12/13 끝까지 한 판에서 찾음 - 그대로 두면 팬텀 한 마리가 ★5 를 한 번에 닫는다):
 # 길동무 · 원념은 사람 쪽에 걸리는 순간 풀고, 보스에게 붙은 멸망 카운트는 지운다.
-NO_BOSS_CONDS = {"destinybond": "길동무", "grudge": "원념"}
+NO_BOSS_CONDS = {"destinybond": "길동무가", "grudge": "원념이"}
 GUARD_CONDS = ("protect", "endure", "magiccoat", "snatch")
 TURN_CONDS = ("magiccoat", "snatch", "electrify", "rose", "fell", "roost")
 WEATHERS = ("sun", "rain", "sand", "hail", "snow")
@@ -1311,45 +1311,19 @@ class RiftBattle(object):
             return
         for c, kr in sorted(NO_BOSS_CONDS.items()):
             if mon.cond.pop(c, None):
-                got.append({"t": "msg", "who": "me", "text": "균열의 전설에게는 %s 이(가) 통하지 않는다!" % kr})
+                got.append({"t": "msg", "who": "me", "text": "균열의 전설에게는 %s 통하지 않는다!" % kr})
 
-    def _residual_cap(self, before, eot):
-        """턴 끝에 보스가 잃은 체력(독 · 맹독 · 화상 · 저주 · 씨뿌리기 · 날씨 · 소금절이 ...)을 '배율을 걸기 전 한
-        마리 몫' 으로 줄인다 (HP_MOVES 와 같은 규칙). 엔진은 이것들을 최대 체력의 비율로 깎는데 보스의 최대
-        체력은 배율로 불어 있어서, 그대로 두면 고스트 저주 하나가 8초마다 1/4 씩 - ★5 도 30초 남짓에 쓰러진다.
-        씨뿌리기로 사람이 받은 회복도 같은 비율로 줄인다."""
-        boss = self.boss
-        loss = before - boss.hp
-        if loss <= 0 or self.hp_mult <= 1.0 + EPS:
-            return
-        keep = max(1, int(round(loss / self.hp_mult)))
-        if keep >= loss:
-            return
-        ratio = keep / float(loss)
-        boss.hp = max(0, before - keep)
-        if boss.alive():
-            boss.ab.pop("fainted", None)
-        left = keep
-        chips = [e for e in eot if e.get("t") == "chip" and e.get("who") == "foe" and e.get("damage")]
-        for k, e in enumerate(chips):
-            d = left if k == len(chips) - 1 else min(left, max(1, int(round(e["damage"] * ratio))))
-            e["damage"] = max(0, d)
-            left -= e["damage"]
-        for e in eot:
-            if e.get("t") == "heal" and e.get("who") == "me" and e.get("p") is not None and "흡수" in (e.get("text") or ""):
-                p = self.players[e["p"]] if 0 <= e["p"] < len(self.players) else None
-                amt = int(e.get("amount") or 0)
-                new = max(1, int(round(amt * ratio)))
-                if p is not None and p.mon is not None and amt > new:
-                    p.mon.hp = max(1, p.mon.hp - (amt - new))
-                    e["amount"], e["hp"] = new, p.mon.hp
-        self.rb._fix_boss_hp(eot)
+    def _residual_cap(self, before, eot, snap):
+        """턴 끝에 보스가 잃은 체력(독 · 화상 · 저주 · 씨뿌리기 · 날씨 ...)을 한 마리 몫으로 - 턴제 레이드와 같은
+        R.cap_boss_residual (그대로 두면 고스트 저주 하나가 8초마다 1/4, ★5 도 30초 남짓)."""
+        R.cap_boss_residual(self.rb, before, eot, snap)
 
     def _pulse(self, now, ev):
         ev.append({"t": "pulse", "at": round(now, 3)})
         self.field.clock = int(getattr(self.field, "clock", 0)) + 1
         boss_hp = self.boss.hp
         self.boss.cond.pop("perish", None)
+        snap = dict((i, p.mon.hp) for i, p in enumerate(self.players) if p.mon is not None)
         eot = []
         first = True
         for i, p in enumerate(self.players):
@@ -1363,7 +1337,7 @@ class RiftBattle(object):
             got = []
             self.players[0].bt._end_of_turn(got, sides=("foe",), field=True)
             eot.extend(self._tag(got, 0, now))
-        self._residual_cap(boss_hp, eot)
+        self._residual_cap(boss_hp, eot, snap)
         self.rb._guard(boss_hp, eot)
         ev.extend(eot)
         if "weather" in self.mod and not self.field.weather and not SM.strong_on(self.players[0].bt):

@@ -53,6 +53,14 @@ from . import pokelogic as P
 from . import statusmoves as SM
 
 TEAM_MAX = 6
+# 레이드 보스에게 통하지 않는 것 (12/13 - 시간의 균열 끝까지 한 판에서 찾고 여기서도 확인): 팬텀이 길동무를 쓰고
+# 쓰러지면 체력이 몇 배인 보스가 그 자리에서 쓰러졌다. 길동무 · 원념은 사람 쪽에 걸리는 순간 풀고, 보스에게 붙은
+# 멸망 카운트(멸망의노래 · 멸망의바디)는 지운다.
+NO_BOSS_CONDS = {"destinybond": "길동무가", "grudge": "원념이"}
+# 체력 비율로 깎는 기술은 '배율을 걸기 전 한 마리 몫' 체력을 기준으로 자른다 (rift_battle.HP_MOVES 와 같다) -
+# 안 그러면 버티기 뒤 죽기살기 한 번에 보스가 거의 쓰러지고 분노의앞니가 반을 깎는다.
+HP_MOVES = {"ENDEAVOR": 1.0, "SUPERFANG": 0.5, "NATURESMADNESS": 0.5, "RUINATION": 0.5,
+            "GUARDIANOFALOLA": 0.75, "PAINSPLIT": 0.5}
 STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 
 # 보스가 전원에게 쓰는 한 방. 최대 체력의 이만큼을 깎는다.
@@ -77,6 +85,50 @@ WEATHER_BY_TYPE = {
     "FIRE": "sun", "WATER": "rain", "ROCK": "sand", "GROUND": "sand",
     "ICE": "hail", "STEEL": "sand",
 }
+
+
+def cap_boss_residual(rb, before, eot, snap):
+    """턴 끝에 보스가 잃은 체력(독 · 맹독 · 화상 · 저주 · 씨뿌리기 · 날씨 · 소금절이 ...)을 '배율을 걸기 전 한 마리
+    몫' 으로 줄인다 (HP_MOVES 와 같은 규칙). 엔진은 이것들을 최대 체력의 비율로 깎는데 보스의 최대 체력은 배율로
+    불어 있어서, 그대로 두면 고스트 저주 하나가 턴 끝마다 보스의 1/4 을 깎는다 (12/13 확인).
+
+    씨뿌리기로 심은 사람이 받은 회복도 같은 비율로 줄인다. 회복은 최대 체력에서 잘렸을 수 있어서 회복 바로 전
+    체력(그 사람의 앞선 일에 적힌 hp, 없으면 snap - 턴 끝 전 체력)에서 다시 센다.
+    rb: RaidBattle 꼴 (boss · players · hp_mult · _fix_boss_hp). 시간의 균열 엔진도 이것을 쓴다."""
+    boss = rb.boss
+    loss = before - boss.hp
+    if loss <= 0 or rb.hp_mult <= 1.0:
+        return
+    keep = max(1, int(round(loss / rb.hp_mult)))
+    if keep >= loss:
+        return
+    ratio = keep / float(loss)
+    boss.hp = max(0, before - keep)
+    if boss.alive():
+        boss.ab.pop("fainted", None)
+    left = keep
+    chips = [e for e in eot if e.get("t") == "chip" and e.get("who") == "foe" and e.get("damage")]
+    for k, e in enumerate(chips):
+        d = left if k == len(chips) - 1 else min(left, max(1, int(round(e["damage"] * ratio))))
+        e["damage"] = max(0, d)
+        left -= e["damage"]
+    last = dict(snap or {})
+    for e in eot:
+        i = e.get("p")
+        if e.get("who") != "me" or i is None or not (0 <= i < len(rb.players)):
+            continue
+        if e.get("t") == "heal" and "흡수" in (e.get("text") or "") and i in last:
+            mon = rb.players[i].mon
+            amt = int(e.get("amount") or 0)
+            new = max(1, int(round(amt * ratio)))
+            got = max(0, int(e.get("hp", mon.hp)) - last[i])          # 실제로 오른 만큼 (잘렸을 수 있다)
+            want = min(new, max(0, mon.maxhp - last[i]))
+            if mon is not None and got > want:
+                mon.hp = max(1, mon.hp - (got - want))
+                e["amount"], e["hp"] = want, last[i] + want
+        if "hp" in e:
+            last[i] = e["hp"]
+    rb._fix_boss_hp(eot)
 
 
 def leveled(mon, level):
@@ -419,6 +471,8 @@ class RaidBattle(object):
         #    **보스가 여기서 잃는 체력(화상·모래바람·씨뿌리기)도 막이 받는다.**
         #    안 그러면 막이 서 있는데 체력이 줄어든다.
         boss_hp = self.boss.hp
+        self.boss.cond.pop("perish", None)
+        snap = dict((i, p.mon.hp) for i, p in enumerate(self.players) if p.mon is not None)
         eot = []
         first = True
         for i, p in enumerate(self.players):
@@ -433,6 +487,7 @@ class RaidBattle(object):
             got = []
             self.players[0].bt._end_of_turn(got, sides=("foe",), field=True)
             eot.extend(self._tag(got, 0))
+        self._residual_cap(boss_hp, eot, snap)
         self._guard(boss_hp, eot)
         ev.extend(eot)
 
@@ -477,9 +532,55 @@ class RaidBattle(object):
         if p.mon.held:
             key = H.force_move(p.mon, key, got, "me", p.bt)
         before = self.boss.hp
+        n0 = len(got)
         p.bt._use("me", p.mon, self.boss, key, got)
+        self._hp_move_cap(before, got, n0)
+        self._no_cheese(p.mon, got)
         p.damage += self._guard(before, got, i)
         ev.extend(self._tag(got, i))
+
+    # ---------------- 보스에게 안 통하는 것 ----------------
+    def _no_cheese(self, mon, got):
+        """NO_BOSS_CONDS 를 방금 움직인 사람 쪽(mon)에서 풀고, 보스의 멸망 카운트를 지운다."""
+        if self.boss.cond.pop("perish", None) is not None:
+            got.append({"t": "msg", "who": "foe",
+                        "text": "%s 에게는 멸망의 카운트가 새겨지지 않는다!" % self.boss.name})
+        if mon is None:
+            return
+        for c, kr in sorted(NO_BOSS_CONDS.items()):
+            if mon.cond.pop(c, None):
+                got.append({"t": "msg", "who": "me", "text": "레이드 보스에게는 %s 통하지 않는다!" % kr})
+
+    def _hp_move_cap(self, before, got, n0):
+        """HP_MOVES 가 깎은 것을 한 마리 몫 체력 기준으로 자른다."""
+        used = None
+        for e in got[n0:]:
+            if e.get("t") == "move" and e.get("who") == "me":
+                used = e
+        if used is None:
+            return
+        frac = None
+        for k, f in HP_MOVES.items():
+            if used.get("move") == self.dex.move_name(k):
+                frac = f
+        boss = self.boss
+        dealt = before - boss.hp
+        if frac is None or dealt <= 0:
+            return
+        cap = max(1, int(boss.maxhp / max(1.0, self.hp_mult) * frac))
+        if dealt <= cap:
+            return
+        boss.hp = before - cap
+        if boss.alive():
+            boss.ab.pop("fainted", None)
+        hits = [e for e in got[n0:] if e.get("t") == "hit" and e.get("target") == "foe"]
+        if hits:
+            hits[-1]["damage"] = max(0, hits[-1].get("damage", 0) - (dealt - cap))
+        self._fix_boss_hp(got)
+
+    def _residual_cap(self, before, eot, snap):
+        """턴 끝에 보스가 잃은 체력을 한 마리 몫으로 (cap_boss_residual)."""
+        cap_boss_residual(self, before, eot, snap)
 
     def _guard(self, before, ev, i=None):
         """보호막이 서 있으면 방금 깎인 체력을 막으로 돌린다. 깎인 양.
@@ -549,6 +650,7 @@ class RaidBattle(object):
         if self.boss.held:
             key = H.force_move(self.boss, key, got, "foe", bt)
         bt._use("foe", self.boss, p.mon, key, got)
+        self._no_cheese(None, got)              # 멸망의바디
         ev.extend(self._tag(got, i))
 
     def _pick_target(self, targets):

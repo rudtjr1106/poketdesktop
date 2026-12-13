@@ -127,7 +127,7 @@ def main():
     rb.resolve()
     hit = sum(p.damage - d for p, d in zip(rb.players, dmg0))
     chip = (before - rb.boss.hp) - hit
-    want = max(1, rb.boss.maxhp // 16)
+    want = max(1, int(round(max(1, rb.boss.maxhp // 16) / rb.hp_mult)))    # 한 마리 몫 (보스 체력 배율 전)
     chk("화상은 한 라운드에 한 번만", chip == want,
         "%d (한 번이면 %d, 세 번이면 %d)" % (chip, want, want * 3))
 
@@ -196,8 +196,8 @@ def main():
     rb.resolve()
     chk("화상이 있어도 체력은 그대로", rb.boss.hp == hp_at,
         "%d/%d" % (rb.boss.hp, hp_at))
-    chk("화상만큼도 막에서 빠진다", sh_at - rb.shield["hp"] >= rb.boss.maxhp // 16,
-        (sh_at, rb.shield["hp"], rb.boss.maxhp // 16))
+    burn = max(1, int(round(max(1, rb.boss.maxhp // 16) / rb.hp_mult)))
+    chk("화상만큼도 막에서 빠진다", sh_at - rb.shield["hp"] >= burn, (sh_at, rb.shield["hp"], burn))
 
     print("=== 막보다 큰 한 방 ===")
     rb = build(3, hp_mult=40)
@@ -450,9 +450,10 @@ def main():
         got = [q.mon.hp - before[k] for k, q in enumerate(rb.players)]
         chk("%d번째 사람만 회복한다" % (who + 1),
             got[who] > 0 and all(g == 0 for k, g in enumerate(got) if k != who), got)
-        chk("보스는 1/8 만 빼앗긴다 (사람 수만큼이 아니다)",
-            boss_hp - rb.boss.hp == max(1, rb.boss.maxhp // 8),
-            (boss_hp - rb.boss.hp, rb.boss.maxhp // 8))
+        one = max(1, int(round(max(1, rb.boss.maxhp // 8) / rb.hp_mult)))     # 한 마리 몫의 1/8
+        chk("보스는 1/8 만 빼앗긴다 (사람 수만큼이 아니다 · 한 마리 몫)",
+            boss_hp - rb.boss.hp == one, (boss_hp - rb.boss.hp, one))
+        chk("  심은 사람은 빼앗긴 만큼 회복한다", got[who] == one, (got[who], one))
         chk("회복이 심은 사람 칸에 뜬다",
             any(e["t"] == "heal" and e.get("p") == who for e in ev),
             [(e["t"], e.get("p")) for e in ev if e["t"] == "heal"])
@@ -481,14 +482,57 @@ def main():
     ev, rb = salt_round(rb, [("move", "SALTCURE"), ("move", "TACKLE")])
     said = [e.get("text") for e in ev if e.get("text")]
     chk("쓰면 보스가 소금에 절여진다", any("소금에 절여졌다" in t for t in said), said)
-    chk("그 턴 끝부터 최대 체력의 1/8 을 잃는다", salt_chip(ev) == [rb.boss.maxhp // 8],
-        (salt_chip(ev), rb.boss.maxhp // 8))
+    salt = max(1, int(round((rb.boss.maxhp // 8) / rb.hp_mult)))          # 한 마리 몫의 1/8
+    chk("그 턴 끝부터 (한 마리 몫) 최대 체력의 1/8 을 잃는다", salt_chip(ev) == [salt], (salt_chip(ev), salt))
     chk("저장했다 되살려도 절여져 있다", rb.boss.cond.get("saltcure") is True, rb.boss.cond)
     ev, rb = salt_round(rb, [("switch", 1), ("move", "TACKLE")])
-    chk("건 포켓몬이 교체해도 계속 깎인다", salt_chip(ev) == [rb.boss.maxhp // 8], salt_chip(ev))
+    chk("건 포켓몬이 교체해도 계속 깎인다", salt_chip(ev) == [salt], salt_chip(ev))
     ev, rb = salt_round(rb, [("move", "TACKLE"), ("move", "TACKLE")])
     chk("둘이 있어도 한 턴에 한 번만 (사람 수만큼이 아니다)",
-        salt_chip(ev) == [rb.boss.maxhp // 8], salt_chip(ev))
+        salt_chip(ev) == [salt], salt_chip(ev))
+
+    print("=== 보스에게 안 통하는 것 (길동무 · 원념 · 멸망 · 저주 · 죽기살기) ===")
+    def cheese(key, boss_moves=("CRUNCH",), extra="HEX", hp_mult=5.2, rounds=2, me_hp=None):
+        players = [(1, "P1", [R.leveled(mon("GENGAR", 50, (key, extra)), 50)]),
+                   (2, "P2", [R.leveled(mon("BLISSEY", 50, ("SPLASH",)), 50)])]
+        rb = R.RaidBattle(DEX, mon("SNORLAX", 60, boss_moves), players, hp_mult=hp_mult, max_rounds=15,
+                          rng=random.Random(3))
+        rb.start()
+        evs = []
+        for r in range(rounds):
+            if rb.over:
+                break
+            if me_hp is not None:
+                rb.players[0].mon.hp = me_hp
+            for i, p in enumerate(rb.players):
+                if p.playing():
+                    try:
+                        rb.choose(i, "move", key if i == 0 else "SPLASH")
+                    except ValueError:
+                        rb.choose(i, *rb.auto_choice(i))
+            evs.extend(rb.resolve())
+        return rb, evs
+    rb, ev = cheese("DESTINYBOND")
+    said = [e.get("text") or "" for e in ev]
+    chk("길동무: 팬텀이 쓰러져도 보스는 그대로 · 안 통한다고 알린다", rb.boss.alive() and rb.result != "won"
+        and any("길동무" in t and "통하지" in t for t in said), (rb.boss.hp, rb.result, said[-6:]))
+    rb, ev = cheese("GRUDGE")
+    chk("원념도 풀린다 (보스 기술 PP 그대로)", "grudge" not in rb.players[0].mon.cond
+        and all(v > 0 for v in rb.boss.pp.values()), rb.boss.pp)
+    rb, ev = cheese("PERISHSONG", boss_moves=("SPLASH",), extra="SPLASH", rounds=5)
+    chk("멸망의노래: 보스에게는 카운트가 없다 · 네 라운드 뒤에도 그대로", "perish" not in rb.boss.cond
+        and rb.boss.alive() and rb.result != "won", (rb.boss.cond.get("perish"), rb.boss.hp, rb.result))
+    rb, ev = cheese("CURSE", boss_moves=("SPLASH",), extra="SPLASH", rounds=2)
+    one = rb.boss.maxhp / rb.hp_mult
+    lost = rb.boss.maxhp - rb.boss.hp
+    chk("저주(1/4): 라운드마다 한 마리 몫의 1/4 만 (보스 전체의 1/4 이 아니다)", rb.boss.cond.get("cursed")
+        and 0 < lost <= 2 * (int(one / 4) + 1), (lost, int(one / 4), rb.boss.maxhp // 4))
+    rb, ev = cheese("ENDEAVOR", boss_moves=("SPLASH",), extra="SPLASH", rounds=1, me_hp=1)
+    lost = rb.boss.maxhp - rb.boss.hp
+    chk("죽기살기: 한 마리 몫까지만 (체력 1 로 써도 보스가 1 이 되지 않는다)", 0 < lost <= int(one) + 1,
+        (lost, int(one), rb.boss.maxhp))
+    chk("  보여주는 데미지도 같다", sum(e.get("damage", 0) for e in ev if e.get("t") == "hit"
+                                       and e.get("target") == "foe") == lost)
 
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))
     return 1 if FAIL else 0
