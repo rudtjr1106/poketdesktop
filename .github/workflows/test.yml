@@ -465,6 +465,9 @@ jobs:
         run: |
           python client/test_event_popups.py
           python client/test_box_order.py
+      # 12/13 게시판: 설정 '독도 도전 받기' (끄면 독도 도전을 묻지 않고 거절 · 서버에 알린다)
+      - name: 독도 도전 받기
+        run: python client/test_champion_ask.py
       # 11/23 게시판 #800: 다시 보기에서 faint 없이 쓰러진(스텔스록) 포켓몬을 ko 에서 쓰러뜨린다
       - name: 다시 보기 - faint 없는 쓰러짐
         run: python client/test_arena_silent_faint.py

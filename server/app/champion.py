@@ -5,6 +5,7 @@
                                            진행 중인 판 · 순위 · 최근 판)
     POST /api/champion/seek                [상대 찾기] 를 켜고 끈다 {on}
     POST /api/champion/challenge/{uid}     접속 중인 참가자에게 직접 도전한다 (상대가 받아야 시작한다)
+    PUT  /api/champion/ask                 직접 도전을 받을지 {on} (앱 설정 '독도 도전 받기', 12/13)
     GET  /api/champion/fight/{mid}         구경용 판 모습 (참가자만)
     POST /api/champion/watch               구경을 시작한다 / 아직 본다 / 그만 본다 {id, on} -> {id, n}
 
@@ -57,6 +58,13 @@ live_match.kind 가 'champion' 인 것만 다르다. 배틀 창도 같은 창이
     {"t": "champion", "s": "watchers", "id": 판, "n": 수}                   내 판을 보는 사람 수가 바뀌었다
     {"t": "champion", "s": "declined", "id": 판, "why": 까닭}              내 더블 도전을 상대의 옛 앱이 받지 못했다
     {"t": "champion", "s": "wait2", "id": 기다리는 사람, "name": 닉네임, "fmt": "double"}   독도에서 **더블** 상대를 기다린다
+
+## 도전 도배 막기 (12/13 게시판 - 업무 중에 거절해도 도전 창이 계속 뜬다)
+한 사람이 접속 중인 참가자 모두에게 37초마다 돌아가며 도전하고 곧바로 취소했다 (이틀에 930번 · 24명). 직접 도전(초대)에만
+건다 - 기다리는 사람에게 거는 것은 묻는 창이 없으니 그대로다.
+  * 받지 않기: 앱 설정 '독도 도전 받기' 를 끄면 champion_member.no_ask = 1. 그 사람에게는 초대를 걸지 않고 까닭을 돌려준다.
+  * 같은 상대: 거절당했으면 CHAMPION_DECLINED_SEC, 취소 · 무응답으로 끝났으면 CHAMPION_REASK_SEC 동안 다시 못 건다.
+  * 횟수: 한 사람이 CHAMPION_ASK_WINDOW 동안 CHAMPION_ASK_MAX 번까지 건다 (받아서 싸운 도전은 안 센다).
 
 ## 더블배틀 (11/25 사용자: "더블 배틀 만들어 본가대로 · 순위는 싱글/더블로 탭을 나눠서")
 
@@ -435,6 +443,12 @@ def challenge(uid, other, now=None, fmt="single"):
                          % (("더블배틀", "더블") if theirs == "double" else ("싱글배틀", "싱글")))
     with _lock:
         waiting = other in _wait and _wfmt(other) == fmt
+    if not waiting:
+        why = ask_why(uid, other, now)       # 묻는 창이 뜨는 초대만 막는다 (도배 막기 12/13)
+        if why:
+            raise ValueError(why)
+    with _lock:
+        waiting = other in _wait and _wfmt(other) == fmt
         if waiting:
             _drop(other)
         _drop(uid)                           # 직접 도전했으면 기다리기는 그만
@@ -443,6 +457,67 @@ def challenge(uid, other, now=None, fmt="single"):
     row = live.invite_kind(uid, other, KIND, now, fmt=fmt)
     _push(other, {"t": "champion", "s": "ask", "id": row["id"], "name": _name(uid), "fmt": fmt})
     return row
+
+
+# ---------------------------------------------------------------- 도전 도배 막기 (12/13)
+def asks_off(uid):
+    """직접 도전을 받지 않기로 했나 (앱 설정 '독도 도전 받기')."""
+    r = db.q1("SELECT no_ask FROM champion_member WHERE user_id=?", (uid,))
+    return bool(r and r["no_ask"])
+
+
+def set_ask(uid, on):
+    """직접 도전을 받을지 적는다. 아직 참가자가 아니면 적을 줄이 없다 - 앱이 켤 때마다 다시 보낸다."""
+    db.run("UPDATE champion_member SET no_ask=? WHERE user_id=?", (0 if on else 1, uid))
+    return {"ask": not asks_off(uid)}
+
+
+def _ago(sec, now=None):
+    return _iso(_now(now) - datetime.timedelta(seconds=sec))
+
+
+def _mins(sec):
+    return max(1, (int(sec) + 59) // 60)
+
+
+def ask_why(uid, other, now=None):
+    """uid 가 other 에게 직접 도전(초대)을 걸 수 없는 까닭. 걸 수 있으면 None."""
+    if asks_off(other):
+        return "상대가 지금 독도 도전을 받지 않습니다."
+    # 판이 안 열린 채 끝난 것만 (data 가 없다). 싸우다 아무도 안 돌아와 접힌 판(expired)은 막지 않는다
+    # 옛 앱이 더블을 몰라 저절로 거절한 것(old_app)도 막지 않는다 - 사람이 고른 것이 아니고, 업데이트하면 바로 받는다
+    last = db.q1("SELECT result, reason, updated_at, data IS NULL AS unasked FROM live_match WHERE kind=? AND a_id=?"
+                 " AND b_id=? AND state='done' ORDER BY id DESC LIMIT 1", (KIND, uid, other))
+    if last and last["unasked"] and last["result"] in ("declined", "cancelled", "expired") \
+            and last["reason"] != "old_app":
+        wait = config.CHAMPION_DECLINED_SEC if last["result"] == "declined" else config.CHAMPION_REASK_SEC
+        left = _secs_between(_ago(wait, now), last["updated_at"] or "")
+        if left > 0:
+            head = "상대가 도전을 거절했습니다." if last["result"] == "declined" else "방금 도전한 상대입니다."
+            return "%s %d분 뒤에 다시 도전할 수 있습니다." % (head, _mins(left))
+    # 판으로 이어진 도전(받아서 싸운 것)은 안 센다 - 다시 붙자는 판까지 막지 않게
+    r = db.q1("SELECT COUNT(*) n, MIN(created_at) first FROM live_match WHERE kind=? AND a_id=? AND created_at > ?"
+              " AND data IS NULL AND (state='invited' OR (state='done' AND result IN ('declined', 'cancelled', 'expired')))",
+              (KIND, uid, _ago(config.CHAMPION_ASK_WINDOW, now)))
+    if r and r["n"] >= config.CHAMPION_ASK_MAX:
+        left = _secs_between(_ago(config.CHAMPION_ASK_WINDOW, now), r["first"] or "")
+        return "도전은 %d분에 %d번까지 걸 수 있습니다. %d분 뒤에 다시 도전해 주세요." % (
+            _mins(config.CHAMPION_ASK_WINDOW), config.CHAMPION_ASK_MAX, _mins(max(left, 1)))
+    return None
+
+
+def _secs_between(a, b):
+    """b - a (초). ISO 시각 둘. 못 읽으면 0."""
+    try:
+        da = datetime.datetime.fromisoformat(a)
+        db_ = datetime.datetime.fromisoformat(b)
+    except (TypeError, ValueError):
+        return 0
+    if db_.tzinfo is None:
+        db_ = db_.replace(tzinfo=datetime.timezone.utc)
+    if da.tzinfo is None:
+        da = da.replace(tzinfo=datetime.timezone.utc)
+    return int((db_ - da).total_seconds())
 
 
 def watch_key(mid):
@@ -778,6 +853,16 @@ def post_challenge(other: int, ctx=Depends(deps.current), fmt: str = "single"):
     except ValueError as e:
         raise HTTPException(409, str(e))
     return {"match": live.public(row, uid)}
+
+
+class AskIn(BaseModel):
+    on: bool = True
+
+
+@router.put("/api/champion/ask")
+def put_ask(body: AskIn, ctx=Depends(deps.current)):
+    """직접 도전을 받을지 (앱 설정 '독도 도전 받기', 12/13)."""
+    return set_ask(ctx["user"]["id"], bool(body.on))
 
 
 @router.get("/api/champion/fight/{mid}")

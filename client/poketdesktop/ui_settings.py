@@ -312,6 +312,7 @@ class SettingsWindow(object):
         self.fr_note = tk.BooleanVar(value=bool(s.get("friendlyNotify", True)))
         self.fr_auto = tk.BooleanVar(value=bool(s.get("friendlyAuto", False)))
         self.cl_note = tk.BooleanVar(value=bool(s.get("championNotify", True)))
+        self.cl_ask = tk.BooleanVar(value=s.get("championAsk", True) is not False)
         self.arche_title = tk.BooleanVar(value=bool(s.get("archeTitle", True)))
         self.events = tk.BooleanVar(value=bool(s.get("eventPopups", True)))
         # **알림은 셋만 띄운다** - 새 버전, 친구 요청, 게시판 댓글(1.9.0). 게임 안에서
@@ -360,6 +361,11 @@ class SettingsWindow(object):
                 (self.cl_note, "독도 챔피언리그 알림", "championNotify",
                  "관장을 전부 이긴 참가자가 독도에서 상대를 기다리면 화면 오른쪽 아래에 잠깐 알립니다 ([도전] 을 누르면 "
                  "바로 붙습니다). 독도 창을 보고 있거나 배틀 · 구경 중일 때는 띄우지 않습니다.", self._toggle_plain),
+                # 독도 도전 받기 (12/13 게시판 - 업무 중에 도전 창이 계속 떴다)
+                (self.cl_ask, "독도 도전 받기", "championAsk",
+                 "끄면 다른 참가자가 독도에서 직접 도전해도 묻는 창이 뜨지 않고 저절로 거절합니다. 도전한 사람에게는 "
+                 "'상대가 지금 독도 도전을 받지 않습니다' 라고 나옵니다. [상대 찾기] 로 기다리다 붙거나 내가 도전하는 것은 "
+                 "그대로 됩니다.", self._toggle_champion_ask),
                 # 아르케의 여섯 봉인 (2.4.0). 윈도우에서만 돈다 (맥은 일지에 적는다).
                 (self.arche_title, "브라우저 단서 찾기 (아르케)", "archeTitle",
                  "아르케 이벤트 동안, 윈도우에서 맨 앞에 있는 창의 제목만 3초마다 확인해 이벤트 단서와 "
@@ -818,6 +824,13 @@ class SettingsWindow(object):
         self.app.settings[key] = bool(var.get())
         self._save()
         self.app.refresh_tray()
+
+    def _toggle_champion_ask(self, key, var):
+        """독도 도전 받기 (12/13). 설정 파일에 적고 서버에도 알린다 (서버가 건 사람에게 까닭을 돌려준다)."""
+        self._toggle_plain(key, var)
+        fn = getattr(self.app, "champion_ask_sync", None)
+        if fn is not None:
+            fn(bool(var.get()))
 
     def _toggle_events(self, key, var):
         """이벤트 화면 띄우기 (2.5.7). 끄면 지금 떠 있는 아르케 현상(별은 한 시간까지 떠 있다)도 치운다 - 단서는 일지에

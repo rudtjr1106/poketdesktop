@@ -519,6 +519,8 @@ class App(object):
         if self.expedition is None:
             from . import expedition_ui
             self.expedition = expedition_ui.Desk(self)
+        if self.settings.get("championAsk", True) is False:
+            self.champion_ask_sync(False)   # 독도 도전 받기를 꺼 두었다 - 서버에도 (다른 PC · 서버를 새로 올렸어도)
         if self.focus is None:
             from .focus_timer import FocusController
             self.focus = FocusController(self)
@@ -1740,12 +1742,23 @@ class App(object):
         if state == "done" and match.get("outcome") and not self.live_battle:
             self.open_live_battle(match)
 
+    def champion_ask_sync(self, on=None):
+        """독도 도전 받기 설정을 서버에 알린다 (12/13). 옛 서버 · 인터넷 오류는 버린다 - 앱이 받은 도전은 _ask_live 가
+        설정을 보고 묻지 않고 거절한다."""
+        on = self.settings.get("championAsk", True) is not False if on is None else bool(on)
+        run_async(self.root, lambda: self.api.champion_ask(on), lambda _r, _e: None)
+
     def _ask_live(self, match):
         """걸려온 초대를 물어본다. 한 번에 하나만."""
         if self._live_asking or self.live_battle:
             return
         mid = match.get("id")
         if mid is None or mid == self._live_told:
+            return
+        if match.get("kind") == "champion" and self.settings.get("championAsk", True) is False:
+            # 독도 도전 받기를 껐다 (12/13 게시판) - 묻는 창 없이 거절한다 (서버가 막기 전에 걸린 것 · 옛 서버)
+            self._live_told = mid
+            run_async(self.root, lambda: self.api.live_answer(mid, False), lambda _r, _e: None)
             return
         self._live_asking = True
         self._live_told = mid

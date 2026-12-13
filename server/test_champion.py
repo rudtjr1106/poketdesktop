@@ -128,6 +128,92 @@ def ctx(uid):
     return {"user": {"id": uid}}
 
 
+def age(mid, sec):
+    """그 판이 sec 초 전에 걸리고 끝난 것으로."""
+    t = (datetime.datetime.now(UTC) - datetime.timedelta(seconds=sec)).replace(microsecond=0).isoformat()
+    db.run("UPDATE live_match SET created_at=?, updated_at=? WHERE id=?", (t, t, mid))
+
+
+def refused(who, foe, word, name):
+    try:
+        champion.challenge(who, foe)
+        chk(name, False, "걸렸다")
+        m = live.my_match(who)
+        if m:
+            live.answer(who, m["id"], False)
+    except ValueError as e:
+        chk(name, word in str(e), str(e))
+
+
+def spam_part(a, b, c, d1):
+    """도전 도배 막기 (12/13 게시판 - 한 사람이 접속 중인 참가자 모두에게 37초마다 돌아가며 도전했다)."""
+    print("=== 도전 도배 막기 ===")
+    champion.reset()
+    for u in (a, b, c, d1):
+        m = live.my_match(u)
+        if m:
+            finish(m, u) if m["state"] == "fighting" else live.answer(m["b_id"], m["id"], False)
+    for m in db.q("SELECT id FROM live_match WHERE kind='champion'"):
+        age(m["id"], 3 * 3600)                             # 앞 검사의 판은 다 오래전 일로
+    row = champion.challenge(a, b)
+    live.answer(b, row["id"], False)
+    refused(a, b, "거절했습니다", "거절당한 상대에게는 바로 다시 못 건다")
+    refused(a, b, "30분", "  몇 분 뒤인지 적는다 (30분)")
+    age(row["id"], config.CHAMPION_DECLINED_SEC - 90)
+    refused(a, b, "2분", "  29분이 지나도 아직 (2분 남음)")
+    age(row["id"], config.CHAMPION_DECLINED_SEC + 5)
+    row = champion.challenge(a, b)
+    chk("  30분이 지나면 다시 건다", row["state"] == "invited")
+    live.answer(a, row["id"], False)                       # 건 사람이 취소
+    chk("  (건 사람이 취소하면 cancelled)", live.get(row["id"])["result"] == "cancelled", live.get(row["id"])["result"])
+    refused(a, b, "10분", "취소한 상대에게는 10분 뒤에 다시")
+    back = champion.challenge(b, a)
+    chk("  거꾸로(받던 쪽이 거는 것)는 막지 않는다", back["state"] == "invited")
+    live.answer(b, back["id"], False)
+    age(row["id"], config.CHAMPION_REASK_SEC + 5)
+    row = champion.challenge(a, b)
+    live.answer(b, row["id"], True)
+    finish(live.get(row["id"]), b)
+    row = champion.challenge(a, b)
+    chk("싸운 판 뒤에는 바로 다시 붙자고 걸 수 있다", row["state"] == "invited")
+    live.answer(b, row["id"], True)
+    finish(live.get(row["id"]), a)
+
+    old = config.CHAMPION_ASK_MAX
+    config.CHAMPION_ASK_MAX = 2
+    try:
+        for foe in (c, d1):
+            row = champion.challenge(a, foe)
+            live.answer(a, row["id"], False)
+        refused(a, b, "10분에 2번", "답 없이 끝난 도전이 10분에 %d번이면 더 못 건다 (다른 상대라도)" % 2)
+        row = champion.challenge(b, c)
+        chk("  다른 사람은 그대로 건다", row["state"] == "invited")
+        live.answer(b, row["id"], False)
+    finally:
+        config.CHAMPION_ASK_MAX = old
+    for m in db.q("SELECT id FROM live_match WHERE kind='champion'"):
+        age(m["id"], 3 * 3600)
+
+    from app import champion as CH
+    out = CH.put_ask(CH.AskIn(on=False), ctx(c))
+    PUSHED[:] = []
+    chk("PUT /ask {on: false} -> 받지 않는다", out == {"ask": False} and champion.asks_off(c), out)
+    refused(a, c, "받지 않습니다", "도전을 받지 않는 사람에게는 못 건다")
+    chk("  초대 줄도 안 생긴다 · 알림도 안 간다", live.my_match(c) is None and not pushed(c, "ask"))
+    champion.seek(c, True)
+    row = champion.challenge(a, c)
+    chk("  [상대 찾기] 로 기다리는 사람에게 걸면 그대로 바로 시작 (묻는 창이 없다)", row["state"] == "fighting", row["state"])
+    finish(row, a)
+    row = champion.challenge(c, a)
+    chk("  받지 않아도 내가 거는 것은 된다", row["state"] == "invited")
+    live.answer(c, row["id"], False)
+    out = CH.put_ask(CH.AskIn(on=True), ctx(c))
+    chk("다시 켜면 받는다", out == {"ask": True} and not champion.asks_off(c), out)
+    row = champion.challenge(d1, c)
+    chk("  다시 걸린다", row["state"] == "invited")
+    live.answer(c, row["id"], False)
+
+
 def main():
     db.init()
     champion.reset()
@@ -273,6 +359,7 @@ def main():
     row = champion.challenge(a, b)
     live.answer(b, row["id"], False)
     chk("거절한 판은 기록에 안 든다", all(r["id"] != row["id"] for r, _c in champion.finished()))
+    age(row["id"], config.CHAMPION_DECLINED_SEC + 60)       # 거절 뒤 다시 걸기까지 (도배 막기 12/13) - 그만큼 지났다
 
     print("=== 기록 · 순위 ===")
     st = champion.stats()
@@ -428,6 +515,8 @@ def main():
         chk("참가자가 아닌 사람 도전은 409", False)
     except Exception as e:                                  # noqa: BLE001
         chk("참가자가 아닌 사람 도전은 409", getattr(e, "status_code", None) == 409, e)
+
+    spam_part(a, b, c, d1)
 
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0

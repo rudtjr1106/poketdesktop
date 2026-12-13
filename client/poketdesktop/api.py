@@ -1107,6 +1107,10 @@ class Api(object):
         q = "?fmt=double" if fmt == "double" else ""
         return self._call("POST", "/api/champion/challenge/%d%s" % (int(uid), q), {})
 
+    def champion_ask(self, on):
+        """직접 도전을 받을지 (설정 '독도 도전 받기', 12/13). 옛 서버는 모른다 (404) - 부르는 쪽이 오류를 버린다."""
+        return self._call("PUT", "/api/champion/ask", {"on": bool(on)})
+
     def champion_fight(self, mid):
         """구경용 판 모습 (참가자만)."""
         return self._call("GET", "/api/champion/fight/%d" % int(mid))
