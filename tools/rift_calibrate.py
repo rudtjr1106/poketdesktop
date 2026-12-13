@@ -2,6 +2,8 @@
 """시간의 균열 후보 전설마다 체력 배율(hp, ★1~★5)을 시뮬레이터로 맞춘다.
 
     python tools/rift_calibrate.py IN.json OUT.json [--games 40] [--jobs 7] [--only 150,382]
+    python tools/rift_calibrate.py OUT.json OUT.json --redo 0.1 --iters 7      # 덜 맞은 ★ 만 다시 (지금 hp 에서)
+    python tools/rift_calibrate.py OUT.json OUT.json --recheck --iters 6       # 엔진이 바뀌면: 모두 다시 (지금 hp 에서)
 
 IN 은 tools/rift_gen.py 가 만든 후보 목록. 전설마다 ★1 · ★3 · ★4 · ★5 의 hp 를 따로 찾고 ★2 는 ★1 · ★3 의
 기하 평균으로 둔다. 목표 (design-notes/2026-12-13-rift-raid.md · 12/13 맞춘 손 패턴과 같은 띠):
@@ -60,11 +62,11 @@ def rate(leg, star, h, games, tag):
     return won / float(n)
 
 
-def fit(leg, star, games):
+def fit(leg, star, games, iters=4, start=None):
     target = TARGET[star][3]
-    h = float(RF.HP_BASE_BY_STAR[star])
+    h = float(start or RF.HP_BASE_BY_STAR[star])
     pts = []
-    for it in range(4):
+    for it in range(iters):
         r = rate(leg, star, h, games, "i%d" % it)
         pts.append((math.log(h), r))
         if abs(r - target) <= 0.05:
@@ -81,11 +83,19 @@ def fit(leg, star, games):
     return round(math.exp(best[0]), 2), best[1]
 
 
-def calibrate(leg, games=40):
+def calibrate(leg, games=40, iters=4, redo=None):
+    """redo 가 있으면 이미 맞춘 후보에서 목표와 redo 넘게 벗어난 ★ 만 지금 hp 에서 다시 맞춘다."""
     t0 = time.time()
     hp, got = {}, {}
+    old = (leg.get("cal") or {}).get("rate") or {}
     for star in (1, 3, 4, 5):
-        hp[star], got[star] = fit(leg, star, games)
+        r = old.get(str(star))
+        if redo is not None and r is not None and isinstance(leg.get("hp"), list) \
+                and abs(r - TARGET[star][3]) <= redo:
+            hp[star], got[star] = leg["hp"][star - 1], r
+            continue
+        start = leg["hp"][star - 1] if redo is not None and isinstance(leg.get("hp"), list) else None
+        hp[star], got[star] = fit(leg, star, games, iters, start)
     hp[2] = round(math.sqrt(hp[1] * hp[3]), 2)
     out = dict(leg, hp=[hp[k] for k in (1, 2, 3, 4, 5)])
     out["cal"] = {"rate": dict((str(k), round(v, 2)) for k, v in got.items()), "secs": round(time.time() - t0)}
@@ -93,9 +103,9 @@ def calibrate(leg, games=40):
 
 
 def _job(args):
-    leg, games = args
+    leg, games, iters, redo = args
     try:
-        return calibrate(leg, games)
+        return calibrate(leg, games, iters, redo)
     except Exception as e:                       # noqa: BLE001
         return dict(leg, calError=repr(e))
 
@@ -107,14 +117,27 @@ def main():
     ap.add_argument("--games", type=int, default=40)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--only", default="")
+    ap.add_argument("--iters", type=int, default=4)
+    ap.add_argument("--redo", type=float, default=None, help="이미 맞춘 파일에서 목표와 이만큼 넘게 벗어난 ★ 만 다시")
+    ap.add_argument("--recheck", action="store_true", help="잰 비율을 버리고 모든 ★ 를 지금 hp 에서 다시 (엔진이 바뀌었을 때)")
     a = ap.parse_args()
     legs = json.load(open(a.src, encoding="utf-8"))
+    if a.recheck:
+        for l in legs:
+            l.pop("cal", None)
+        if a.redo is None:
+            a.redo = 0.0
     only = {int(x) for x in a.only.split(",") if x.strip()}
     todo = [l for l in legs if not only or l["num"] in only]
+    if a.redo is not None:
+        def off(l):
+            rate = (l.get("cal") or {}).get("rate") or {}
+            return any(rate.get(str(k)) is None or abs(rate[str(k)] - t[3]) > a.redo for k, t in TARGET.items())
+        todo = [l for l in todo if off(l)]
     t0 = time.time()
     done = []
     with multiprocessing.Pool(a.jobs) as pool:
-        for out in pool.imap_unordered(_job, [(l, a.games) for l in todo]):
+        for out in pool.imap_unordered(_job, [(l, a.games, a.iters, a.redo) for l in todo]):
             done.append(out)
             c = out.get("cal") or {}
             print("%-8s %s hp %s  깬 비율 %s  (%ss)  %d/%d" % (out["name"], out.get("v", ""), out.get("hp"), c.get("rate"),

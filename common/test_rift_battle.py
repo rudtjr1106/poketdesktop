@@ -287,7 +287,7 @@ def main():
         hp = rf.boss.hp
         ev = go(rf, 8.01)
         chip = [e for e in ev if e["t"] == "chip" and e.get("who") == "foe"]
-        chk("%d명이어도 화상은 맥박 한 번에 한 번" % n, len(chip) == 1 and hp - rf.boss.hp == max(1, rf.boss.maxhp // 16),
+        chk("%d명이어도 화상은 맥박 한 번에 한 번" % n, len(chip) == 1 and hp - rf.boss.hp == max(1, int(round(max(1, rf.boss.maxhp // 16) / rf.hp_mult))),
             (len(chip), hp - rf.boss.hp))
         chk("맥박은 8초마다", [e["at"] for e in of(ev, "pulse")] == [8.0], of(ev, "pulse"))
     rf = build(n=2, team=("SNORLAX",), moves=["SPLASH", "RAINDANCE"])
@@ -810,6 +810,40 @@ def main():
             (hp - rf.boss.hp, one))
         chk("%s 보여주는 데미지도 같다" % key, sum(e["damage"] for e in of(ev, "hit", target="foe"))
             == hp - rf.boss.hp)
+
+    print("=== 보스에게 안 통하는 것 (길동무 · 원념 · 멸망 · 비율 지속 피해) ===")
+    rf = build(n=1, bmoves=("CRUNCH",), team=("GENGAR",), moves=["DESTINYBOND", "GRUDGE", "SHADOWBALL"], mult=20.0)
+    rf.start(0.0)
+    _b, ev = act_ready(rf, 0, mv("DESTINYBOND"))
+    me = rf.players[0].mon
+    chk("길동무: 걸리는 순간 풀린다 · 안 통한다고 알린다", "destinybond" not in me.cond
+        and any("길동무" in (e.get("text") or "") and "통하지" in e["text"] for e in ev), ev[-3:])
+    me.hp = 1
+    ev = go(rf, rf.bg.full_at() + 0.01)
+    chk("  그 포켓몬이 쓰러져도 보스는 그대로 (한 마리 팀이라 진다)", not me.alive() and rf.boss.alive() and rf.over == "lost"
+        and not of(ev, "faint", who="foe"), (me.hp, rf.boss.hp, rf.over))
+    rf = build(n=1, team=("GENGAR",), moves=["GRUDGE"], mult=20.0)
+    rf.start(0.0)
+    act_ready(rf, 0, mv("GRUDGE"))
+    chk("원념도 풀린다", "grudge" not in rf.players[0].mon.cond)
+    rf = build(n=1, team=("GENGAR", "SNORLAX"), moves=["PERISHSONG", "TACKLE"], mult=20.0)
+    rf.start(0.0)
+    act_ready(rf, 0, mv("PERISHSONG"))
+    chk("멸망의노래: 보스에게는 카운트가 안 붙는다", "perish" not in rf.boss.cond, rf.boss.cond)
+    go(rf, 40.0)
+    chk("  다섯 번 턴 끝이 지나도 보스는 그대로", rf.boss.alive() and rf.over is None, (rf.boss.hp, rf.over))
+    rf = build(n=1, team=("GENGAR",), moves=["CURSE", "TACKLE"], mult=20.0)
+    rf.start(0.0)
+    act_ready(rf, 0, mv("CURSE"))
+    cursed = bool(rf.boss.cond.get("cursed"))
+    hp = rf.boss.hp
+    ev = go(rf, rf.next_pulse + 0.01 if hasattr(rf, "next_pulse") else RF.PULSE + 0.01)
+    lost = hp - rf.boss.hp
+    one = rf.boss.maxhp / 20.0
+    chk("저주(1/4): 턴 끝 한 번에 한 마리 몫의 1/4 만", cursed and 0 < lost <= int(one / 4) + 1,
+        (cursed, lost, int(one / 4), rf.boss.maxhp // 4))
+    chk("  보여주는 데미지도 같다", sum(e["damage"] for e in of(ev, "chip", who="foe")) == lost,
+        [e for e in of(ev, "chip", who="foe")])
 
     print("=== 판 시간 ===")
     rf = build(n=2, mult=10 ** 4)
