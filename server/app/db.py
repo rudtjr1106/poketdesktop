@@ -1675,6 +1675,8 @@ MIGRATIONS = [
     # ★ 즐겨찾기 (게시판 #1147): 1 이면 놓아주기를 막는다 (한 마리 · 여러 마리 모두 - main.release · _release_one).
     # 관리 창이 ★ 를 그리고 '★만' 으로 찾는다. 옛 행은 0 (안 붙은 것)
     ("pokemon", "favorite", "ALTER TABLE pokemon ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0"),
+    # 독도 도전 받기 (12/13) - 1 이면 직접 도전(초대)을 받지 않는다. 기다리는 사람과 붙는 것은 그대로
+    ("champion_member", "no_ask", "ALTER TABLE champion_member ADD COLUMN no_ask INTEGER NOT NULL DEFAULT 0"),
 ]
 
 # MIGRATIONS 로 단 칸에 거는 색인. SCHEMA 는 MIGRATIONS 보다 먼저 돌아서, 거기 두면 옛 DB 에서는 칸이 아직 없어 깨진다.

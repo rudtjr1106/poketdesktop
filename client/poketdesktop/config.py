@@ -197,6 +197,10 @@ DEFAULTS = {
     "friendlyAuto": False,
     # 챔피언리그 - 독도: 다른 참가자가 독도에서 상대를 기다리면 오른쪽 아래에 알린다 (ui_champion.League)
     "championNotify": True,
+    # 독도 도전 받기 (12/13 게시판 - 업무 중에 거절해도 도전 창이 계속 떴다). 끄면 직접 도전이 와도 묻지 않고 거절하고,
+    # 서버에도 알려 건 사람에게 '지금 도전을 받지 않습니다' 가 뜬다 (app.champion_ask_sync). 기다리는 사람과 붙는 것 ·
+    # 내가 거는 것은 그대로다.
+    "championAsk": True,
     # 배틀 창(관장·레이드·실시간)을 끌어서 바꿔 둔 크기 (1.10.3, battle_zoom). {종류: [폭, 높이]}.
     # 비어 있으면 기본 크기로 뜬다. 종류 = gym · live · raid.
     "battleSize": {},

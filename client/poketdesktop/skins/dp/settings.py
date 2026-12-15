@@ -98,6 +98,7 @@ class SettingsWindow(ST.SettingsWindow):
         self.fr_note = tk.BooleanVar(value=bool(s.get("friendlyNotify", True)))
         self.fr_auto = tk.BooleanVar(value=bool(s.get("friendlyAuto", False)))
         self.cl_note = tk.BooleanVar(value=bool(s.get("championNotify", True)))
+        self.cl_ask = tk.BooleanVar(value=s.get("championAsk", True) is not False)
         self.events = tk.BooleanVar(value=bool(s.get("eventPopups", True)))
         self.catch = tk.StringVar(value=config.catch_mode(s))
         from ... import hotkey as HOTKEY
@@ -184,7 +185,11 @@ class SettingsWindow(ST.SettingsWindow):
                  "길드 친선전이 열리면 묻지 않고 바탕화면에서 바로 관전합니다.", self._toggle_plain),
                 (self.cl_note, "독도 챔피언리그 알림", "championNotify",
                  "관장을 전부 이긴 참가자가 독도에서 상대를 기다리면 화면 오른쪽 아래에 잠깐 알립니다 ([도전] 을 누르면 "
-                 "바로 붙습니다). 독도 창을 보고 있거나 배틀 · 구경 중일 때는 띄우지 않습니다.", self._toggle_plain))))):
+                 "바로 붙습니다). 독도 창을 보고 있거나 배틀 · 구경 중일 때는 띄우지 않습니다.", self._toggle_plain),
+                (self.cl_ask, "독도 도전 받기", "championAsk",
+                 "끄면 다른 참가자가 독도에서 직접 도전해도 묻는 창이 뜨지 않고 저절로 거절합니다. 도전한 사람에게는 "
+                 "'상대가 지금 독도 도전을 받지 않습니다' 라고 나옵니다. [상대 찾기] 로 기다리다 붙거나 내가 도전하는 것은 "
+                 "그대로 됩니다.", self._toggle_champion_ask))))):
             self._flag(label, note, var, key, how)
             if key == "hideSeek":
                 self.rows[-1]["disabled"] = lambda: not self.hide_alive()

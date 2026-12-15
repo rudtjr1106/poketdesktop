@@ -475,3 +475,11 @@ RELEASE_REPO = os.environ.get("POKET_RELEASE_REPO", "rudtjr1106/poketdesktop")
 CHAMPION_START = os.environ.get("POKET_CHAMPION_START", "2026-11-11T00:00:00+09:00")
 CHAMPION_WAIT_SEC = _int("POKET_CHAMPION_WAIT_SEC", 600)   # [상대 찾기] 를 켜 두면 이만큼 기다린다
 CHAMPION_NOTIFY_SEC = _int("POKET_CHAMPION_NOTIFY_SEC", 60)  # 이만큼 기다려도 상대가 없으면 다른 참가자에게 알린다
+# 도전 도배 막기 (12/13 게시판 - 한 사람이 접속 중인 참가자 모두에게 37초마다 돌아가며 도전해 업무 중에 창이 계속 떴다)
+CHAMPION_REASK_SEC = _int("POKET_CHAMPION_REASK_SEC", 600)       # 취소 · 무응답으로 끝난 상대에게 다시 도전하기까지
+CHAMPION_DECLINED_SEC = _int("POKET_CHAMPION_DECLINED_SEC", 1800)  # 거절한 상대에게 다시 도전하기까지
+CHAMPION_ASK_MAX = _int("POKET_CHAMPION_ASK_MAX", 5)              # 한 사람이 ASK_WINDOW 동안 걸 수 있는 도전 수
+CHAMPION_ASK_WINDOW = _int("POKET_CHAMPION_ASK_WINDOW", 600)
+# 매크로 막기 (12/13 - 위 계정은 밤새 36초마다 취소하고 같은 초에 다음 사람에게 걸었다). 받지 않은 도전을 24시간에
+CHAMPION_ASK_DAY_MAX = _int("POKET_CHAMPION_ASK_DAY_MAX", 20)     # 모두 합쳐 이만큼
+CHAMPION_PAIR_ASK_DAY_MAX = _int("POKET_CHAMPION_PAIR_ASK_DAY_MAX", 2)   # 같은 상대에게는 이만큼
