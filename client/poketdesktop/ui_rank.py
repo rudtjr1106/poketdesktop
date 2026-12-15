@@ -229,13 +229,9 @@ class RankWindow(object):
         h.pack_propagate(False)
         inner = tk.Frame(h, bg=U.BG2)
         inner.pack(fill="both", expand=True, padx=16)
-        self.title = tk.Label(inner, text="랭킹", bg=U.BG2, fg=U.FG,
-                              font=(U.FAMILY_BLACK, U.pt(15)))
-        self.title.pack(side="left")
-        self.sub = tk.Label(inner, text="", bg=U.BG2, fg=U.FG_DIM,
-                            font=U.FONT_XS)
-        self.sub.pack(side="left", padx=(12, 0))
-
+        # **단추를 먼저 싼다** (2.7.1). pack 은 먼저 싼 것부터 자리를 주므로, 예전처럼 제목 · 옆 글을 먼저 싸면 폭이 모자랄 때
+        # 맨 나중의 '2:2 랜덤 배틀' 단추가 눌려 잘렸다 (윈도우 맑은 고딕에서 30px - 2:2 머리 글이 길다). 이제 단추 · 제목이
+        # 먼저 자리를 받고, 옆 글(sub)은 남은 폭에서 줄을 접는다 (DP 테마의 머리줄과 같은 방식).
         U.ghost_button(inner, "새로고침", self.reload,
                        height=32).pack(side="right")
         # 칭호·명패가 있던 자리 (1.12.1 - 칭호·명패는 마이페이지로). 누르면 랭킹 <-> 대전 기록.
@@ -245,10 +241,26 @@ class RankWindow(object):
         self.team_btn.pack(side="right", padx=(0, 8))
         self.random_btn = U.ghost_button(inner, self._random_text(), self._random, height=32)
         self.random_btn.pack(side="right", padx=(0, 8))
+        self.title = tk.Label(inner, text="랭킹", bg=U.BG2, fg=U.FG,
+                              font=(U.FAMILY_BLACK, U.pt(15)))
+        self.title.pack(side="left")
+        self.sub = tk.Label(inner, text="", bg=U.BG2, fg=U.FG_DIM,
+                            font=U.FONT_XS, anchor="w", justify="left")
+        self.sub.pack(side="left", fill="x", expand=True, padx=(12, 8))
+        U.wrap_to_width(self.sub)
         tk.Frame(self.win, bg=U.LINE2, height=U.h(2)).pack(fill="x")
+
+        def fit_height(_e=None):
+            # 옆 글이 여러 줄로 접히면 머리줄을 내용만큼 키운다 (줄지는 않는다 - 창을 넓혀도 62 아래로는 안 간다)
+            try:
+                need = max(U.h(62), inner.winfo_reqheight() + U.h(12))
+                if int(h.cget("height")) != need:
+                    h.configure(height=need)
+            except tk.TclError:
+                pass
+        self.sub.bind("<Configure>", fit_height, add="+")
         inner.update_idletasks()
-        if inner.winfo_reqheight() + U.h(12) > U.h(62):
-            h.configure(height=inner.winfo_reqheight() + U.h(12))
+        fit_height()
 
     def _fmt_bar(self):
         """[1:1 | 2:2] (시즌 7) - 머리줄 바로 밑. 고른 쪽의 순위표 · 대전 기록 · 랜덤 배틀 · 팀이 나온다.

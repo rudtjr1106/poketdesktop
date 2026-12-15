@@ -315,6 +315,9 @@ class TeamWindow(object):
                                         height=34)
         self.status = U.status_line(self.win, "")
         self.status.pack(fill="x", padx=16, pady=(4, 12))
+        # 아래 줄은 창 폭에서 줄을 접는다 (2.7.1). 순서 바꾸기 안내 · '6마리로 다시 정해 주세요' 가 한 줄로는 길어서 윈도우
+        # 맑은 고딕에서 오른쪽이 40~170px 잘렸다
+        U.wrap_to_width(self.status._label)
 
     def say(self, text, color=U.GOOD):
         U.set_status(self.status, text, color)
