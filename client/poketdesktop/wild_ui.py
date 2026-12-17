@@ -119,6 +119,22 @@ class GrassPatch(object):
             pass
 
 
+def ball_mark(parent, bg):
+    """야생 표식에 붙이는 작은 몬스터볼 (도감에 잡은 적 있는 종 - 12/17 게시판, 본가의 표시). 그림 파일 없이 그린다 -
+    가방 그림을 아직 안 받은 PC 에서도 뜨게. 위 빨강 · 아래 하양 · 가운데 띠와 단추, 검은 테두리 (빨간 표식 위에서도 보이게)."""
+    n = max(10, U.h(11))
+    cv = tk.Canvas(parent, width=n, height=n, bg=bg, highlightthickness=0, bd=0)
+    a, b = 1, n - 1
+    cv.create_oval(a, a, b, b, fill="#ffffff", outline="#202020", width=1)
+    cv.create_arc(a, a, b, b, start=0, extent=180, fill="#e83030", outline="#202020", width=1, style="pieslice")
+    mid = n / 2.0
+    cv.create_line(a, mid, b, mid, fill="#202020", width=1)
+    r = max(2, n // 5)
+    cv.create_oval(mid - r, mid - r, mid + r, mid + r, fill="#ffffff", outline="#202020", width=1)
+    cv.mark = "ball"
+    return cv
+
+
 class WildPet(Pet):
     """야생 포켓몬. 내 포켓몬과 달리 표식이 붙고, 오른쪽 클릭이 볼 던지기다."""
 
@@ -154,8 +170,12 @@ class WildPet(Pet):
         w = tk.Toplevel(self.ov.root)
         w.overrideredirect(True)
         w.configure(bg=bg)
+        self.ball_mark = None
+        if self.mon.get("dexCaught"):
+            self.ball_mark = ball_mark(w, bg)          # 도감에 잡은 적 있는 종 (12/17 게시판) - 본가처럼 이름 앞에 볼
+            self.ball_mark.pack(side="left", padx=(5, 0))
         tk.Label(w, text=self.badge_text(), bg=bg, fg="#ffffff", font=U.FONT_XS,
-                 padx=6, pady=1).pack()
+                 padx=6, pady=1).pack(side="left")
         PLAT.raise_above(w)
         self.badge_win = w
         self.place_badge()
@@ -193,6 +213,8 @@ class WildPet(Pet):
         types = " / ".join(info.get("types", []))
         if types:
             t += "\n" + types
+        if self.mon.get("dexCaught"):
+            t += "\n도감: 잡은 적 있음"                    # 12/17 게시판 - 표식의 볼과 같은 뜻
         if self.mon.get("shiny"):
             t = "★ 색이 다른 개체!\n" + t
         return (t + "\n\n왼쪽 클릭 = 배틀"

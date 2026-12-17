@@ -2379,7 +2379,13 @@ def _wild_public(row, reveal):
     if reveal:
         mon["id"] = row["id"]
         mon["wild"] = True
+        species = mon.get("species")
         out["pokemon"] = _decorate(mon)
+        # 도감에 잡은 적이 있는 종인가 (12/17 게시판 - 본가처럼 표식에 몬스터볼). 앱이 표식 · 풍선 도움말에 그린다
+        try:
+            out["pokemon"]["dexCaught"] = bool(species and items.has_caught(row["user_id"], species))
+        except Exception:                                   # noqa: BLE001
+            pass
     return out
 
 
