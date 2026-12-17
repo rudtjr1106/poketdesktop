@@ -606,6 +606,12 @@ class Scroll(tk.Canvas):
     def _len(self):
         return max(1, self.winfo_width() if self.horiz else self.winfo_height())
 
+    def _thumb(self):
+        """그려진 손잡이의 처음 · 끝 (픽셀). 목록이 길면 손잡이가 실제 몫보다 크게(16) 그려진다 - draw 와 같은 셈."""
+        n = self._len()
+        a = 2 + (n - 4) * self.lo
+        return a, max(a + 16, 2 + (n - 4) * self.hi)
+
     def _goto(self, f):
         if self.horiz:
             self.target.xview_moveto(max(0.0, f))
@@ -613,11 +619,18 @@ class Scroll(tk.Canvas):
             self.target.yview_moveto(max(0.0, f))
 
     def _press(self, e):
-        p = (e.x if self.horiz else e.y) / float(self._len())
-        if self.lo <= p <= self.hi:
-            self._drag = (e.x if self.horiz else e.y, self.lo)
-        else:
-            self._goto(p - (self.hi - self.lo) / 2)
+        """손잡이를 누르면 끈다. 홈을 누르면 손잡이 가운데가 그 자리로 가고, **그대로 이어서 끌 수 있다**
+        (12/17 게시판 - 홈을 누르면 목록이 옮겨 가기만 하고 끌리지 않아 휠로만 볼 수 있었다).
+        손잡이는 그려진 크기로 잡는다 - 긴 목록의 작은 손잡이 아래쪽을 눌러도 옮겨 가지 않고 잡힌다."""
+        at = e.x if self.horiz else e.y
+        a, b = self._thumb()
+        if a <= at <= b:
+            self._drag = (at, self.lo)
+            return
+        span = self.hi - self.lo
+        lo = min(max(0.0, at / float(self._len()) - span / 2), max(0.0, 1.0 - span))
+        self._goto(lo)
+        self._drag = (at, lo)
 
     def _move(self, e):
         if not self._drag:
