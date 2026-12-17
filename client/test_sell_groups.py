@@ -7,7 +7,7 @@
 못 박는 것:
 
   1. 칩은 전체 + 가방에 있는 분류만, 정해 둔 차례로 (지닌 도구 · 열매 · 폼 도구 · 진화의 돌 …).
-     **열매는 따로** - 지닌 도구(오랭열매)든 노력치(시몬열매)든 '열매' 칩으로 간다. 모르는 분류는 기타.
+     **열매는 따로** - 가방처럼 둘로: 오랭열매는 '지닌 도구 열매', 시몬열매는 '노력치 열매' (12/17). 모르는 분류는 기타.
   2. 칩을 누르면 그 분류의 줄만 보인다. 전체를 누르면 다시 다 보인다.
   3. '전부 고르기' 는 **지금 보이는 분류만** 고른다. 판매 제외(★)는 여전히 빠진다.
   4. 고른 것과 합계는 분류를 바꿔도 남는다. 팔기는 보이지 않는 분류에서 고른 것까지 다 보낸다.
@@ -81,16 +81,18 @@ def main():
 
     print("=== 칩 ===")
     G = ui_sell.group_of
-    chk("열매는 지닌 도구든 노력치든 '열매'", G(ITEMS[2]) == "berry" and G(ITEMS[3]) == "berry")
+    chk("열매는 따로, 가방처럼 둘로 (오랭 -> 지닌 도구 열매 · 시몬 -> 노력치 열매)",
+        G(ITEMS[2]) == "berry" and G(ITEMS[3]) == "evberry", (G(ITEMS[2]), G(ITEMS[3])))
     chk("모르는 분류(etc)는 기타", G(ITEMS[7]) == "misc")
     d = ui_sell.SellMany(host, root, ITEMS, BAG, money=0, keep={"CHOICEBAND"})
     root.update()
     keys = [k for k, _l in ui_sell.groups(d.lines)]
     chk("칩: 전체 + 있는 분류만, 정한 차례 (몬스터볼은 안 팔아서 볼 칩 없음)",
-        keys == ["all", "held", "berry", "form", "stone", "ev", "misc"], keys)
+        keys == ["all", "held", "berry", "evberry", "form", "stone", "ev", "misc"], keys)
     names = dict(ui_sell.groups(d.lines))
-    chk("이름: 지닌 도구 · 열매 · 폼 도구 · 진화의 돌 · 노력치 · 기타",
-        [names[k] for k in keys[1:]] == ["지닌 도구", "열매", "폼 도구", "진화의 돌", "노력치", "기타"], names)
+    chk("이름: 지닌 도구 · 지닌 도구 열매 · 노력치 열매 · 폼 도구 · 진화의 돌 · 노력치 · 기타",
+        [names[k] for k in keys[1:]] == ["지닌 도구", "지닌 도구 열매", "노력치 열매", "폼 도구", "진화의 돌", "노력치", "기타"],
+        names)
     if SKIN:
         chk("DP: 칩 단추가 머리에 그려진다", len(d.chip_btns) == len(keys) and all(b.box for b in d.chip_btns),
             [(b.text, b.box) for b in d.chip_btns])
@@ -113,10 +115,15 @@ def main():
     chk("'전부 고르기' 는 보이는 것만, 판매 제외(구애머리띠)는 빼고", d.pick == {"LEFTOVERS": 3}, d.pick)
     d.set_group("berry")
     root.update()
-    chk("열매: 오랭열매 · 시몬열매", sorted(shown(d)) == ["ORANBERRY", "POMEGBERRY"], shown(d))
+    chk("지닌 도구 열매: 오랭열매만", sorted(shown(d)) == ["ORANBERRY"], shown(d))
     chk("  분류를 바꿔도 고른 것은 남는다", d.pick == {"LEFTOVERS": 3}, d.pick)
     d._all()
-    chk("  열매에서 '전부 고르기'", d.pick == {"LEFTOVERS": 3, "ORANBERRY": 3, "POMEGBERRY": 3}, d.pick)
+    chk("  지닌 도구 열매에서 '전부 고르기' 는 오랭열매만", d.pick == {"LEFTOVERS": 3, "ORANBERRY": 3}, d.pick)
+    d.set_group("evberry")
+    root.update()
+    chk("노력치 열매: 시몬열매만", sorted(shown(d)) == ["POMEGBERRY"], shown(d))
+    d._all()
+    chk("  노력치 열매에서 '전부 고르기'", d.pick == {"LEFTOVERS": 3, "ORANBERRY": 3, "POMEGBERRY": 3}, d.pick)
     chk("  합계는 다른 분류에서 고른 것까지", "3가지 9개" in d.total.cget("text"), d.total.cget("text"))
     d.set_group("all")
     root.update()

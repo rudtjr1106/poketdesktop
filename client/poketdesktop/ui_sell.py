@@ -27,7 +27,8 @@ sellKeep 에 남는다 - 서버는 모른다 (취향이다).
 ## 분류 (2.5.0, 게시판 #522)
 
 목록 위의 칩(전체 · 지닌 도구 · 열매 · 폼 도구 · 진화의 돌 …)으로 그 분류만 본다. 가방에 있는 분류만 나온다.
-**열매는 따로 뺀다** - 가방의 분류로는 지닌 도구(오랭열매)와 노력치(시몬열매)에 섞여 있다. '전부 고르기' 는
+**열매는 따로 뺀다** - 가방의 분류로는 지닌 도구(오랭열매)와 노력치(시몬열매)에 섞여 있다. 빼되 가방처럼 둘로
+나눈다 - '지닌 도구 열매' 와 '노력치 열매' (12/17 게시판 - 한 칩에 모아 두니 가방과 달라 찾기 어려웠다). '전부 고르기' 는
 **지금 보이는 분류만** 고른다 (지닌 도구만 정리하려다 다른 것까지 다 고르지 않게). 고른 것과 합계는 분류를
 바꿔도 그대로 남는다.
 """
@@ -46,15 +47,15 @@ W, H = 520, 620
 ROW_H = 44
 KEEP = ("POKEBALL",)     # 이건 안 판다 (가방의 팔기와 같다)
 
-# 분류 칩의 차례와 이름 (2.5.0). 가방의 분류(CAT_KR)에 '열매' 를 더한다.
-GROUP_ORDER = ["held", "berry", "form", "stone", "megastone", "zcrystal", "ev", "iv", "ball", "misc", "deco"]
-GROUP_KR = dict(CAT_KR, berry="열매", all="전체")
+# 분류 칩의 차례와 이름 (2.5.0). 가방의 분류(CAT_KR)에 열매 둘을 더한다 (12/17 - 지닌 도구 열매 · 노력치 열매).
+GROUP_ORDER = ["held", "berry", "evberry", "form", "stone", "megastone", "zcrystal", "ev", "iv", "ball", "misc", "deco"]
+GROUP_KR = dict(CAT_KR, berry="지닌 도구 열매", evberry="노력치 열매", all="전체")
 
 
 def group_of(it):
-    """여러 개 팔기의 분류. 열매는 지닌 도구 · 노력치에 섞여 있어서 따로 뺀다. 모르는 분류는 기타."""
+    """여러 개 팔기의 분류. 열매는 지닌 도구 · 노력치에 섞여 있어서 따로 빼고, 가방처럼 둘로 나눈다. 모르는 분류는 기타."""
     if str(it.get("id") or "").endswith("BERRY"):
-        return "berry"
+        return "evberry" if it.get("cat") == "ev" else "berry"
     cat = it.get("cat") or "misc"
     return cat if cat in GROUP_ORDER else "misc"
 
