@@ -401,7 +401,8 @@ RIFT_SLOTS = _int("POKET_RIFT_SLOTS", 8)
 # 뽑기 대신 이 차례(도감 번호, 쉼표)로 연다 - 검사 · 로컬 시험용. 운영에서는 비워 둔다 (그래야 아무도 모른다).
 RIFT_ORDER = os.environ.get("POKET_RIFT_ORDER", "")
 # 집결 시각 (KST 시) · 길이 (분). ★4 · ★5 는 이 창에서만 열린다 (4명이 다 차야).
-RIFT_RALLY = tuple(int(x) for x in os.environ.get("POKET_RIFT_RALLY", "12,21").split(",") if x.strip())
+# 집결 시각 (시). 12/17 게시판 - 점심 12시가 가혹하다는 말에 11시 · 21시로 (사용자 12/17)
+RIFT_RALLY = tuple(int(x) for x in os.environ.get("POKET_RIFT_RALLY", "11,21").split(",") if x.strip())
 RIFT_RALLY_MIN = _int("POKET_RIFT_RALLY_MIN", 60)
 # 비공개 자료 (rift.json - 소금 · 전설마다 패턴 · 날마다 기운 · 관측소 글). **저장소 밖, 운영 볼륨에만.**
 # 없거나 깨졌으면 이벤트는 '준비 중' 으로만 보인다 (500 아님).

@@ -19,7 +19,7 @@
   · /api/me 의 rift 카드(note) - 이벤트 창 밖 · 시즌 전이면 None. 켜져 있을 때만 탭 · 트레이 줄 · 오른쪽 클릭 줄.
   · 밀기 {"t": "rift", "kind": room|events|sync|over|queue} (visit.on_event → app.on_rift_push → on_push):
     판이 열리면(room 의 state fighting) 판 창을 연다 - 같은 판은 한 번만 저절로 연다 (닫은 창을 다시 띄우지 않게).
-  · 집결 빛기둥 (12시 · 21시 10분 전 ~ 열리고 5분): raid_fx.RaidPillar 를 쓴다. 이벤트 화면 설정(eventPopups)을 끄면,
+  · 집결 빛기둥 (11시 · 21시 10분 전 ~ 열리고 5분): raid_fx.RaidPillar 를 쓴다. 이벤트 화면 설정(eventPopups)을 끄면,
     판 · 대기열 · 방에 있으면 안 띄운다. 누르면 탭을 열고 그 집결에는 다시 안 띄운다.
   · 소켓이 없으면 대기열 · 대기실에 있는 동안 3초마다 방을 묻는다 (서버는 45초 소식이 없으면 대기열에서 뺀다 ·
     판이 열린 것도 이걸로 안다). 판 창은 스스로 1초마다 묻는다.
@@ -485,7 +485,7 @@ class RiftPane(object):
         self.clock = tk.Label(inner, text="", bg=U.BG2, fg=U.ACCENT, font=U.FONT_B, anchor="w")
         self.clock.pack(fill="x", pady=(4, 0))
         rally = d.get("rally") or {}
-        hours = rally.get("hours") or [12, 21]
+        hours = rally.get("hours") or [11, 21]
         self._line(inner, "집결 %s시 (%d분) - ★4 · ★5 는 이때만 열린다." % (
             " · ".join(str(h) for h in hours), int(rally.get("minutes") or 60)), pady=(2, 0))
         mods = [m for m in d.get("mods") or [] if isinstance(m, dict)]
@@ -906,7 +906,7 @@ class RiftPane(object):
             "%d명이 모이면 %d초 뒤, %d명이면 바로 판이 열립니다." % (
                 int(rules.get("min") or 2), int(rules.get("wait") or 60), int(rules.get("max") or 4)),
             "★%d · ★5 는 집결 시각(%s시, %d분)에만, %d명이 다 차야 열립니다." % (
-                int(rules.get("highStar") or 4), " · ".join(str(h) for h in rally.get("hours") or [12, 21]),
+                int(rules.get("highStar") or 4), " · ".join(str(h) for h in rally.get("hours") or [11, 21]),
                 int(rally.get("minutes") or 60), int(rules.get("max") or 4)),
             "게이지가 차면 기술을 고릅니다 (우선도 기술은 0.8 부터). 10초 안에 안 고르면 저절로 씁니다.",
             "보스는 큰 기술 전에 예고합니다 - 예고 띠의 패턴 이름과 표적을 보고 막거나 피하세요.",

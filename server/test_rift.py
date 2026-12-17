@@ -367,17 +367,18 @@ def t_draw():
 
 def t_rally():
     print("[집결 창]")
-    chk("12:00 · 12:59:59 열림, 11:59:59 · 13:00 닫힘",
-        rift.rally_now(K(16, 12)) and rift.rally_now(K(16, 12, 59, 59)) and not rift.rally_now(K(16, 11, 59, 59))
-        and not rift.rally_now(K(16, 13)))
+    chk("집결은 11시 · 21시 (12/17 게시판 - 12시에서 11시로)", config.RIFT_RALLY == (11, 21), config.RIFT_RALLY)
+    chk("11:00 · 11:59:59 열림, 10:59:59 · 12:00 닫힘",
+        rift.rally_now(K(16, 11)) and rift.rally_now(K(16, 11, 59, 59)) and not rift.rally_now(K(16, 10, 59, 59))
+        and not rift.rally_now(K(16, 12)))
     chk("21:30 열림", rift.rally_now(K(17, 21, 30)) == (K(17, 21), K(17, 22)))
-    chk("다음 집결: 10시 → 12시 · 12:30 → 21시 · 22시 → 다음 날 12시",
-        rift.next_rally(K(16, 10)) == K(16, 12) and rift.next_rally(K(16, 12, 30)) == K(16, 21)
-        and rift.next_rally(K(16, 22)) == K(17, 12))
+    chk("다음 집결: 10시 → 11시 · 11:30 → 21시 · 22시 → 다음 날 11시",
+        rift.next_rally(K(16, 10)) == K(16, 11) and rift.next_rally(K(16, 11, 30)) == K(16, 21)
+        and rift.next_rally(K(16, 22)) == K(17, 11))
     chk("이벤트 밖에는 집결 없음 (12/30 22시 다음 · 12/31)", rift.next_rally(K(30, 22)) is None
-        and rift.rally_now(K(31, 12)) is None)
-    chk("시작 전이면 첫 집결은 12/16 12시", rift.next_rally(K(15, 20)) == K(16, 12), rift.next_rally(K(15, 20)))
-    c = rift.rally_card(K(16, 12, 10))
+        and rift.rally_now(K(31, 11)) is None)
+    chk("시작 전이면 첫 집결은 12/16 11시", rift.next_rally(K(15, 20)) == K(16, 11), rift.next_rally(K(15, 20)))
+    c = rift.rally_card(K(16, 11, 10))
     chk("rally 카드 (open · endsIn · next)", c["open"] and c["endsIn"] == 50 * 60 and c["next"] == rift._iso(K(16, 21)), c)
 
 
@@ -475,7 +476,7 @@ def t_high_star():
         give_clear(u, 486, 3)
     got = refused(rift.queue_join, us[0], name(us[0]), 486, 4, now=K(16, 10))
     chk("집결 창 밖 ★4 대기열 → 409", got and got[0] == 409 and "집결" in got[1], got)
-    now = K(16, 12, 5)
+    now = K(16, 11, 5)
     for k, u in enumerate(us[:3]):
         rift.queue_join(u, name(u), 486, 4, now=later(now, k))
     q = rift.room_state(us[0], now=later(now, 3))["queue"]
@@ -488,9 +489,9 @@ def t_high_star():
         room and room.state)
     fresh()
     give_clear(us[4], 486, 3)
-    late = K(16, 12, 50)
+    late = K(16, 11, 50)
     rift.queue_join(us[4], name(us[4]), 486, 5 - 1, now=late)
-    rift.tick(K(16, 13, 0, 1))
+    rift.tick(K(16, 12, 0, 1))
     chk("집결 창이 닫히면 ★4 · ★5 대기열에서 나온다", rift.where(us[4]) is None and any(
         u == us[4] and p.get("kind") == "queue" and "집결" in (p.get("note") or "") for u, p in PUSHED))
 
@@ -535,10 +536,10 @@ def t_code():
         rift.code_join(u, name(u), out["code"], now=K(16, 10))
     got = refused(rift.code_start, us[0], now=K(16, 10))
     chk("  집결 창 밖 시작 409", got and got[0] == 409 and "집결" in got[1], got)
-    got = refused(rift.code_start, us[0], now=K(16, 12, 1))
+    got = refused(rift.code_start, us[0], now=K(16, 11, 1))
     chk("  집결 창에서도 3명이면 409", got and got[0] == 409 and "4명" in got[1], got)
-    rift.code_join(us[3], name(us[3]), out["code"], now=K(16, 12, 1))
-    chk("  4명 · 집결 창 → 시작", rift.code_start(us[0], now=K(16, 12, 2))["state"] == "fighting")
+    rift.code_join(us[3], name(us[3]), out["code"], now=K(16, 11, 1))
+    chk("  4명 · 집결 창 → 시작", rift.code_start(us[0], now=K(16, 11, 2))["state"] == "fighting")
 
 
 def t_unlock():
@@ -743,7 +744,7 @@ def t_claim_throw():
 def t_titles():
     print("[★5 첫 클리어 칭호 · 모든 칸 ★5]")
     fresh()
-    now = K(26, 12, 5)
+    now = K(26, 11, 5)
     team = [mkuser() for _ in range(4)]
     rest = [mkuser() for _ in range(4)]
     room, _ = play_room(team, 483, 5, now)
@@ -783,7 +784,7 @@ def t_titles():
     play_room(early, 483, 5, later(now, 300))
     chk("열린 여섯 칸을 다 깨도 남은 칸이 열리기 전이면 아직", not any(db.q1(
         "SELECT 1 FROM user_reward WHERE user_id=? AND rid='rift_all'", (u,)) for u in early))
-    late = K(30, 12, 5)
+    late = K(30, 11, 5)
     for u in six:
         for n in (144, 145):
             give_clear(u, n, 5)
@@ -923,16 +924,16 @@ def t_me_card():
     print("[me 카드]")
     fresh()
     u = mkuser()
-    c = rift.me_card(u, now=K(18, 11, 55))
+    c = rift.me_card(u, now=K(18, 10, 55))
     chk("카드: 가장 최근 균열 · 집결 5분 전 · 방 없음", c["latest"] == 150 and c["rally"]["nextIn"] == 300
         and not c["rally"]["open"] and c["room"] is None and c["queue"] is False and c["rights"] == 0, c)
-    rift.queue_join(u, name(u), 486, 1, now=K(18, 12))
+    rift.queue_join(u, name(u), 486, 1, now=K(18, 11))
     give_clear(u, 486, 1)
-    rift.claim(u, 486, 1, now=K(18, 12))
-    c = rift.me_card(u, now=K(18, 12, 1))
+    rift.claim(u, 486, 1, now=K(18, 11))
+    c = rift.me_card(u, now=K(18, 11, 1))
     chk("  대기열 · 집결 중 · 잡기 권리 수", c["queue"] and c["rally"]["open"] and c["rights"] == 1, c)
     # 끝난 뒤 하루(잡기 유예): 안 쓴 권리가 있는 사람만 카드 (탭 · 트레이 줄이 남아 볼을 던질 수 있게)
-    rift.queue_leave(u, now=K(18, 12, 2))
+    rift.queue_leave(u, now=K(18, 11, 2))
     c = rift.me_card(u, now=K(31, 9))
     chk("  유예 날: 권리 있으면 카드 (grace · 집결 없음)", c and c.get("grace") and c["rights"] == 1
         and c["rally"] is None and c["room"] is None and not c["queue"], c)
