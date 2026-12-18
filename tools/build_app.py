@@ -425,6 +425,9 @@ def build():
     ] + skin_modules.hidden_imports() + [
         "--add-data", os.path.join(ROOT, "client", "poketdesktop", "fonts") + os.pathsep
         + os.path.join("poketdesktop", "fonts"),
+        # 꾸미기 부위 좌표 기록 (deco_anchor.default_path 가 모듈 옆에서 찾는다 - 없으면 그림에서 잰다).
+        "--add-data", os.path.join(ROOT, "client", "poketdesktop", "deco_anchors.json") + os.pathsep
+        + "poketdesktop",
         # 맥 전용. 이것들이 빠지면 창이 투명해지지 않고 메뉴 막대에
         # 아이콘이 안 올라간다 - 둘 다 없으면 게임을 조작할 수 없다.
         "--hidden-import", "poketdesktop.platform_mac",

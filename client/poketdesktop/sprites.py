@@ -420,7 +420,7 @@ def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
     if deco:
         ax0, ay0 = ax, ay
         big, durs, ow, oh, ax, ay = _decorate(big, cut, rows, meta, (l, t), scale, deco, durs, ow, oh, ax, ay,
-                                              name)
+                                              name, sheet_path)
         foot += ay - ay0
         body_cx += ax - ax0
     frames = {}
@@ -441,9 +441,12 @@ def load_walk(sheet_path, meta, target_height=48, min_scale=0.25,
 GLINT_ANIMS = ("Walk", "Idle", "Sit", "Laying", "Sleep", "EventSleep")
 
 
-def _decorate(big, cut, rows, meta, crop, scale, deco, durs, ow, oh, ax, ay, name="Walk"):
-    """꾸미기 장식을 얹는다 (deco_place). 못 하면 그대로 - 장식 때문에 포켓몬이 안 걸으면 안 된다."""
+def _decorate(big, cut, rows, meta, crop, scale, deco, durs, ow, oh, ax, ay, name="Walk", sheet_path=None):
+    """꾸미기 장식을 얹는다 (deco_place). 못 하면 그대로 - 장식 때문에 포켓몬이 안 걸으면 안 된다.
+
+    자리는 부위 좌표 기록(deco_anchor - 번호는 시트 폴더 이름에서)이 있으면 기록대로, 없으면 그림에서 잰다."""
     try:
+        from . import deco_anchor as DA
         from . import deco_place as DP
         heads, centers = meta.get("head"), meta.get("center")
         pts = {}
@@ -461,7 +464,8 @@ def _decorate(big, cut, rows, meta, crop, scale, deco, durs, ow, oh, ax, ay, nam
             if r is not None:
                 face_of.setdefault(r, DIR_KEY[d])
         faces = dict((d, face_of.get(rows[d], DIR_KEY[d])) for d in DIRS)
-        new, pad, spots, k = DP.decorate(big, cut, faces, pts, crop, scale, deco)
+        anchors = DA.for_anim(sheet_path, meta, name, cut, faces) if sheet_path else None
+        new, pad, spots, k = DP.decorate(big, cut, faces, pts, crop, scale, deco, anchors=anchors)
         durs2 = durs
         if name in GLINT_ANIMS:
             new, durs2 = DP.with_glint(new, durs, spots, k)

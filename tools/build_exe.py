@@ -141,6 +141,9 @@ def build(onedir=False):
     ] + skin_modules.hidden_imports() + [
         "--add-data", os.path.join(ROOT, "client", "poketdesktop", "fonts") + os.pathsep
         + os.path.join("poketdesktop", "fonts"),
+        # 꾸미기 부위 좌표 기록 (deco_anchor.default_path 가 모듈 옆에서 찾는다 - 없으면 그림에서 잰다).
+        "--add-data", os.path.join(ROOT, "client", "poketdesktop", "deco_anchors.json") + os.pathsep
+        + "poketdesktop",
         # 안 쓰는 무거운 것들은 뺀다
         "--exclude-module", "numpy",
         "--exclude-module", "scipy",

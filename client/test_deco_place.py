@@ -355,6 +355,362 @@ def t_효과():
     chk("음표는 뒤로 흘러간다", FX.draws(p, 1)[1] < 100)
 
 
+# ---------------------------------------------------------------- 부위 재기 · 놓기 (부위 좌표 기록, 12/09)
+OUTFIT_A = ("crown_gold", "bow", "shades", "medal_gold")
+OUTFIT_B = ("flower_crown", "star_pin", "heart_shades", "bowtie")
+OUTFIT_C = ("flower", "pearls")
+
+
+def _boxes(face, items, **kw):
+    fr, _c = P.plan([mon(face)], [(16, 20)], [(16, 18)], face, items, **kw)
+    return [(i.width, i.height, x, y) for i, x, y in fr[0]]
+
+
+def t_부위_재기():
+    m = P.measure(mon("down"), (16, 20), (16, 18), "down")
+    chk("부위를 다 준다 (PARTS)", set(m) == set(P.PARTS), sorted(set(P.PARTS) ^ set(m)))
+    chk("머리 상자: 꼭대기 줄 8 ~ 입 줄 41", m["head"][1] == 8 and m["head"][3] == 41, m["head"])
+    chk("관 자리 = 머리 꼭대기 가운데", m["top"] == [32, 8], m["top"])
+    chk("눈 둘 - 그린 눈(12 · 19 열, 13~14 줄) 위", m["eyes_ok"] and len(m["eyes"]) == 2
+        and all(abs(e[0] / 2.0 - x) <= 1.5 and 12.5 <= e[1] / 2.0 <= 15 for e, x in zip(sorted(m["eyes"]), (12.5, 19.5))),
+        m["eyes"])
+    chk("입 = 머리 점 · 머리 점 원본도 같이", m["mouth"] == [33, 41] and m["hp"] == [33, 41], (m["mouth"], m["hp"]))
+    chk("코는 눈과 입 사이", m["eyes"][0][1] < m["nose"][1] < m["mouth"][1] and abs(m["nose"][0] - 32.5) <= 1.5, m["nose"])
+    chk("몸통 가운데 = 몸 가운데 점", m["center"] == [33, 37], m["center"])
+    chk("발 = 몸 바닥 가운데", m["feet"][1] == 60 and abs(m["feet"][0] - 32) <= 1, m["feet"])
+    chk("목 · 넥타이 · 메달 자리가 입 아래", m["neck"][1] > 41 and m["tie"][1] > 41 and m["chest"][1] > 41,
+        (m["neck"], m["tie"], m["chest"]))
+    chk("정면의 등 = 몸 가운데 줄", m["back"][0] == m["center"][0], m["back"])
+    r = P.measure(mon("right"), (16, 20), (16, 18), "right")
+    chk("옆: 눈 하나 · 코는 보는 쪽 끝 · 등은 반대쪽", len(r["eyes"]) == 1 and r["nose"][0] > r["eyes"][0][0]
+        and r["back"][0] < r["center"][0], (r["eyes"], r["nose"], r["back"]))
+    u = P.measure(mon("up"), (16, 20), (16, 18), "up")
+    chk("뒤: 얼굴 · 목 부위는 없다 (None), 머리 자리는 있다",
+        all(u[k] is None for k in ("eyes", "lens", "nose", "neck", "tie", "chest", "strap")) and u["top"] and u["hair"],
+        dict((k, u[k]) for k in ("eyes", "neck", "top")))
+    g = P.measure(mon("down"), None, None, "down")
+    chk("머리 점이 없으면 원본 점은 None - 그래도 부위는 잰다", g["hp"] is None and g["top"] and len(g["eyes"]) == 2, g["hp"])
+
+
+def t_예전_자리_그대로():
+    """부위로 갈라도 apx = 1 에서는 2.6.1 까지의 자리 그대로. 머리 장식 자리는 리본으로 한 번만 재므로 둘만 다르다:
+    별 머리핀 정면은 한 칸 바깥(기준 점을 옆모습에 맞췄다), 꽃핀 옆 · 뒤는 두 칸 안쪽(꽃의 가운데가 리본의 가운데에)."""
+    want = {
+        ("down", OUTFIT_A): [(25, 12, 21, 40), (9, 10, 28, 48), (17, 10, 24, 1), (11, 8, 43, 13), (22, 6, 22, 25)],
+        ("down", OUTFIT_B): [(11, 6, 28, 42), (18, 7, 23, 5), (10, 9, 44, 13), (21, 6, 23, 26)],
+        ("right", OUTFIT_A): [(15, 12, 20, 40), (9, 10, 28, 48), (17, 10, 24, 1), (11, 8, 10, 11), (14, 6, 34, 25)],
+        ("right", OUTFIT_B): [(11, 6, 28, 42), (18, 7, 23, 5), (10, 9, 10, 11), (13, 6, 35, 26)],
+        ("up", OUTFIT_A): [(17, 10, 24, 1), (11, 8, 43, 11)],
+        ("up", OUTFIT_C): [(15, 13, 36, 3)],
+    }
+    for (face, items), w in sorted(want.items()):
+        got = _boxes(face, items)
+        chk("%s %s" % (face, "+".join(items)), got == w, got)
+    got = _boxes("down", OUTFIT_C)
+    chk("down 꽃핀 + 진주: 진주 11알 · 하트 · 꽃핀", got[:2] == [(2, 2, 22, 42), (2, 2, 24, 43)] and len(got) == 13
+        and got[-2:] == [(7, 6, 30, 47), (15, 13, 36, 5)], got)
+    got = _boxes("right", OUTFIT_C)
+    chk("right 꽃핀 + 진주", got[0] == (2, 2, 22, 40) and got[-2:] == [(7, 6, 32, 46), (15, 13, 13, 3)], got)
+    im = mon("down")
+    a = P.plan([im], [(16, 20)], [(16, 18)], "down", OUTFIT_A)
+    b = P.plan([im], [(16, 20)], [(16, 18)], "down", OUTFIT_A, parts=P.measure(im, (16, 20), (16, 18), "down"))
+    chk("기록(parts)을 주면 재지 않고 그대로 놓는다 - 같은 부위면 같은 자리",
+        [(x, y) for _i, x, y in a[0][0]] == [(x, y) for _i, x, y in b[0][0]] and a[1] == b[1])
+
+
+def t_기준_점이_자리_점에():
+    """화면 크기(apx)가 달라도 장식의 기준 점이 부위의 자리 점에 온다 (예전: 왼쪽 위 모서리에서 커져 오른쪽 아래로 밀렸다)."""
+    parts = P.measure(mon("down"), (16, 20), (16, 18), "down")
+    lx = sorted(e[0] for e in parts["lens"])
+    for a in (1.0, 1.33, 2.0, 4.0, 8.0):
+        head, neck, _medal, _cr = P.place(parts, "down", ("crown_gold", "shades", "bowtie"), a)
+        (cim, cx, cy), (gim, gx, gy) = head
+        chk("apx %.2f 관: 아래 가운데(세 줄 위)가 관 자리에" % a,
+            abs(cx + cim.width * a / 2.0 - parts["top"][0]) <= max(1, a) and abs(cy + (cim.height - 3) * a - parts["top"][1]) <= max(1, a),
+            (cx, cy, parts["top"]))
+        chk("apx %.2f 선글라스: 두 렌즈의 가운데가 두 눈의 가운데에" % a,
+            abs(gx + gim.width * a / 2.0 - (lx[0] + lx[1]) / 2.0) <= max(1, a), (gx, gim.width, lx))
+        (tim, tx, ty), = neck
+        chk("apx %.2f 넥타이: 매듭이 넥타이 자리에" % a,
+            abs(tx + tim.width * a / 2.0 - parts["tie"][0]) <= max(1, a) and abs(ty + tim.height * a / 2.0 - parts["tie"][1]) <= max(1, a),
+            (tx, ty, parts["tie"]))
+    head, _n, _m, _c = P.place(parts, "down", ("shades",), 2.0)
+    one = P.place(parts, "down", ("shades",), 1.0)[0]
+    chk("apx 2: 렌즈 간격을 그림 칸으로 줄여 잇는다 (화면에서는 같은 눈 간격)", head[0][0].width < one[0][0].width,
+        (head[0][0].width, one[0][0].width))
+    back = P.measure(mon("up"), (16, 20), (16, 18), "up")
+    h2, n2, m2, _c = P.place(back, "up", OUTFIT_A, 1.0)
+    chk("뒤: 얼굴 · 목 장식은 안 놓는다", len(h2) == 2 and n2 == [] and m2 == [], (len(h2), n2, m2))
+
+
+def _tall(face="down", ear=None, wing=None):
+    """mon() 을 넓고 높은 칸(64 x 48) 가운데 아래에 놓고(머리 꼭대기 20 줄 · 입 (32, 36)), 귀 · 날개를 덧그린다.
+    ear = (왼, 오른, 위) 열 · 줄 - 머리 꼭대기까지 내려오는 몸 색 기둥. wing = (위, 아래) 줄 - 칸 끝에서 끝까지."""
+    im = Image.new("RGBA", (64, 48), (0, 0, 0, 0))
+    im.paste(mon(face), (16, 16))
+    px = im.load()
+    if ear:
+        for y in range(ear[2], 21):
+            for x in range(ear[0], ear[1] + 1):
+                px[x, y] = EDGE if x in (ear[0], ear[1]) or y == ear[2] else BODY
+    if wing:
+        for y in range(wing[0], wing[1] + 1):
+            for x in range(2, 62):
+                if not px[x, y][3]:
+                    px[x, y] = BODY
+    return im
+
+
+def t_머리_꼭대기_귀_날개():
+    plain = P.measure(_tall(), (32, 36), (32, 34), "down")
+    chk("귀가 없으면 머리 꼭대기 = 그림 꼭대기 (40 줄)", plain["head"][1] == 40, plain["head"])
+    eared = P.measure(_tall(ear=(29, 35, 4)), (32, 36), (32, 34), "down")       # 입 위로 솟은 폭 7 칸짜리 귀 (머리 폭 18)
+    chk("굵은 귀가 입 줄 위로 솟아도 머리 꼭대기는 귀 밑 (40 줄 언저리)", 38 <= eared["head"][1] <= 42, eared["head"])
+    chk("  관도 귀 끝이 아니라 머리에", abs(eared["top"][1] - plain["top"][1]) <= 4, (eared["top"], plain["top"]))
+    side = P.measure(_tall("right", ear=(29, 35, 4)), (32, 36), (32, 34), "right")
+    chk("  옆모습도", 38 <= side["head"][1] <= 42, side["head"])
+    back = P.measure(_tall("up", ear=(29, 35, 4)), (32, 36), (32, 34), "up")
+    chk("  뒷모습도 (눈이 없어도)", 38 <= back["head"][1] <= 42, back["head"])
+    winged = P.measure(_tall(wing=(22, 27)), (32, 36), (32, 34), "down")         # 머리 윗부분 높이로 칸 끝까지 뻗은 날개
+    h = winged["mouth"][1] - winged["head"][1]
+    chk("날개가 머리 옆으로 뻗어도 머리 상자는 머리 폭 언저리", winged["head"][2] - winged["head"][0] <= 2.6 * h + 2,
+        winged["head"])
+    lim = winged["mouth"][0] + P.HEAD_HALF * h            # 머리 점에서 머리 높이의 1.3 배까지가 머리 (날개 끝은 122)
+    chk("  리본은 날개 끝이 아니라 머리 옆에", winged["hair"][0] <= lim and winged["hair2"][0] <= lim,
+        (winged["hair"], winged["hair2"], lim))
+    chk("  관은 그대로 머리 가운데", abs(winged["top"][0] - plain["top"][0]) <= 1, (winged["top"], plain["top"]))
+
+
+def t_손질_힌트():
+    base = P.measure(_tall(), (32, 36), (32, 34), "down")
+    low = P.measure(_tall(), (32, 36), (32, 34), "down", hints={"top": 50})
+    chk("top 힌트: 머리 꼭대기 줄을 정해 주면 머리 상자 · 관 · 리본이 따라 내려온다",
+        low["head"][1] == 50 and low["top"][1] > base["top"][1] and low["hair"][1] > base["hair"][1],
+        (low["head"], low["top"], base["top"]))
+    ey = P.measure(_tall(), (32, 36), (32, 34), "down", hints={"eyes": [[50, 60], [70, 60]]})
+    chk("eyes 힌트: 눈을 정해 주면 렌즈 · 코가 따라간다", ey["eyes"] == [[50, 60], [70, 60]] and ey["eyes_ok"]
+        and ey["lens"] == [[50, 60], [70, 60]] and ey["nose"][0] == 60, (ey["eyes"], ey["lens"], ey["nose"]))
+    g = P.measure(_tall(), None, None, "down", hints={"hp": [65, 73], "center": [65, 69]})
+    chk("hp · center 힌트: 위치 점이 없는 도트에 머리 점 · 몸 가운데를 준다 (원본 점 hp 는 그대로 None)",
+        g["mouth"] == [65, 73] and g["center"] == [65, 69] and g["hp"] is None
+        and abs(g["top"][1] - base["top"][1]) <= 1, (g["mouth"], g["center"], g["hp"], g["top"], base["top"]))
+    no = P.measure(_tall("right"), (32, 36), (32, 34), "right", hints={"eyes": []})
+    chk("eyes 힌트가 빈 목록이면 눈 없는 몸 - 렌즈 없음", no["eyes"] == [] and no["lens"] is None, (no["eyes"], no["lens"]))
+
+
+def _small_head(face="down"):
+    """몸은 큰데 머리는 작은 새 꼴 (48 x 48): 머리 8 x 6 칸(꼭대기 6 줄 · 입 (24, 11)), 그 아래 폭 20 칸 몸통."""
+    im = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(6, 44):
+        half = 4 if y < 13 else 10
+        for x in range(24 - half, 24 + half):
+            px[x, y] = BODY
+    return im
+
+
+def _bow_box(m, face, items, a):
+    """놓인 리본의 상자 (촘촘한 칸): (왼, 위, 오른, 아래)."""
+    im, x, y = P.place(m, face, items, a)[0][-1]
+    return x, y, x + P._sz(im.width, a), y + P._sz(im.height, a)
+
+
+def t_리본은_머리_곁에():
+    for face in ("down", "right", "up"):
+        m = P.measure(_small_head(), (24, 11), (24, 26), face, apx=2.0)
+        l, t, r, b = _bow_box(m, face, ("crown_gold", "bow"), 2.0)
+        chk("작은 머리 + 왕관 (%s): 리본이 입 줄 아래 가슴으로 안 처진다" % face, (t + b) / 2.0 <= m["mouth"][1] + 2,
+            ((t + b) / 2.0, m["mouth"], m["hair2"]))
+    big = P.measure(_tall(), (32, 36), (32, 34), "down")
+    chk("큰 머리에서는 왕관 아래로 여섯 칸 내려 단다 (그대로)", big["hair2"][1] - big["hair"][1] == 6, (big["hair"], big["hair2"]))
+    wing = P.measure(_tall(wing=(20, 25)), (32, 36), (32, 34), "down")          # 머리 꼭대기 줄에만 붙은 날개
+    plain = P.measure(_tall(), (32, 36), (32, 34), "down")
+    for items in (("bow",), ("crown_gold", "bow")):
+        l, t, r, b = _bow_box(wing, "down", items, 1.0)
+        chk("머리 꼭대기 줄에서 뻗은 날개 (%d개 착용): 리본이 날개로 안 가고 머리에 닿는다" % len(items),
+            l <= plain["head"][2] + 1, (l, plain["head"], wing["hair"], wing["hair2"]))
+
+
+def t_관과_같이_단_리본은_얼굴을_안_가린다():
+    eyes = [[54, 58], [74, 58]]
+    ms = dict((f, P.measure(_tall(), (32, 36), (32, 34), f, hints={"eyes": eyes})) for f in P.FRONT)
+    for f, m in sorted(ms.items()):
+        chk("%s: 관과 같이면 리본을 바깥(화면 오른쪽)으로 벌린다" % f, m["hair2"][0] > m["hair"][0], (m["hair"], m["hair2"]))
+    chk("좌우가 같은 머리면 두 대각선의 리본 자리가 같다", abs(ms["downright"]["hair2"][0] - ms["downleft"]["hair2"][0]) <= 1,
+        (ms["downright"]["hair2"], ms["downleft"]["hair2"]))
+    high = [[54, 52], [74, 52]]                                  # 눈이 높은 얼굴 (주둥이가 길다)
+    for f in P.FRONT:
+        m = P.measure(_tall(), (32, 36), (32, 34), f, 2.0, hints={"eyes": high})
+        l, t, r, b = _bow_box(m, f, ("crown_gold", "bow"), 2.0)
+        chk("%s: 리본이 눈 줄 아래 볼 · 턱으로 안 처진다" % f, (t + b) / 2.0 <= 52 + 3, ((t + b) / 2.0, m["hair2"], m["mouth"]))
+
+
+def t_관과_같이_단_리본은_머리에서_안_떨어진다():
+    """둥근 얼굴의 눈이 화면 오른쪽 가장자리에 붙은 대각선 (발챙이 downright): 눈을 피하다 허공에 떴다."""
+    im = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(40):
+        for x in range(40):
+            if (x - 19.5) ** 2 + (y - 19.5) ** 2 <= 81:         # 반지름 9 칸
+                px[x, y] = BODY
+    big = im.resize((80, 80), Image.NEAREST)
+    eyes = [[41, 32], [53, 32]]
+    for a in (1.0, 1.5, 2.0):
+        m = P.measure(im, (22, 22), (20, 20), "downright", a, hints={"eyes": eyes})
+        art, x, y = P.place(m, "downright", ("crown_gold", "bow"), a)[0][-1]
+        it = P._sized(art, a)
+        chk("장식 크기 %.1f: 리본의 1/4 은 머리에 걸친다" % a, P._over(big, it, (x, y)) >= 0.25,
+            (round(P._over(big, it, (x, y)), 2), m["hair2"], m["head"]))
+        chk("  눈은 안 가린다", not P._covers(it, (x, y), eyes), (m["hair2"], eyes))
+
+
+def t_정면_넥타이는_가운데():
+    im = Image.new("RGBA", (40, 40), (0, 0, 0, 0))               # 머리만 크고 그 아래는 다리 둘 (니드리나 · 파라섹트 정면)
+    px = im.load()
+    for y in range(8, 34):
+        for x in range(8, 32):
+            if y < 23 or x < 18 or x >= 22:                      # 23 줄부터는 가운데가 비고 양옆 다리만
+                px[x, y] = BODY
+    m = P.measure(im, (20, 22), (20, 22), "down")
+    chk("입 아래가 다리 사이 빈 곳이어도 넥타이가 한쪽 다리로 안 밀린다", abs(m["tie"][0] - m["neck"][0]) <= 2, (m["tie"], m["neck"]))
+    chk("  입 줄에서 멀리 올라가지도 않는다", abs(m["tie"][1] - m["mouth"][1]) <= 6, (m["tie"], m["mouth"]))
+
+
+def t_정면_메달은_가운데():
+    im = Image.new("RGBA", (40, 40), (0, 0, 0, 0))               # 얼굴 바로 아래가 다리 둘 (켄타로스 · 스이쿤 정면)
+    px = im.load()
+    for y in range(8, 36):
+        for x in range(8, 32):
+            if y < 23 or x < 17 or x >= 23:
+                px[x, y] = BODY
+    m = P.measure(im, (20, 22), (20, 22), "down", hints={"eyes": [[30, 36], [50, 36]]})
+    chk("입 아래가 다리 사이 빈 곳이어도 메달이 한쪽 다리로 안 간다", abs(m["chest"][0] - m["neck"][0]) <= 3,
+        (m["chest"], m["neck"]))
+    chk("  얼굴 위로 올라가지도 않는다", m["chest"][1] >= m["mouth"][1] - 8, (m["chest"], m["mouth"]))
+
+
+def _moved(im, dx, dy):
+    out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    out.paste(im, (dx, dy))
+    return out
+
+
+def _walked(cells, heads, parts, items=("crown_gold",)):
+    """첫 프레임에서 관이 얼마나 옮겨 갔나 (원래 칸, 프레임마다)."""
+    cents = [(16, 18)] * len(cells) if heads else None
+    frames, _cr = P.plan(cells, heads, cents, "down", items, 1.0, parts=parts)
+    x0, y0 = frames[0][-1][1:]
+    return [((f[-1][1] - x0) / float(P.S), (f[-1][2] - y0) / float(P.S)) for f in frames]
+
+
+def t_걷는_동안_관이_머리를_따라간다():
+    base = mon("down")
+    parts = P.measure(base, (16, 20), (16, 18), "down")
+    go = [(0, 0), (1, 1), (0, 2), (-1, 1)]
+    cells = [_moved(base, dx, dy) for dx, dy in go]
+    chk("머리가 옮겨 간 만큼 관도", _walked(cells, None, parts) == go, _walked(cells, None, parts))
+    l, t, r, b = parts["head"]
+    for name, head in (("뒤집힌", [l, b, r, b - 4]), ("귀퉁이만 한", [r - 2, b - 2, r, b])):
+        got = _walked(cells, None, dict(parts, head=head))
+        chk("기록의 머리 상자가 %s 상자여도 따라간다 (피죤 · 누리레느)" % name, got == go, got)
+    # 둘째 프레임: 머리를 다른 빛깔로 다시 그렸고 (한 칸 내려감), 첫 프레임과 거의 같은 머리 그림이 엉뚱한 데 하나 더 있다
+    dark = _moved(base, 0, 1)
+    px = dark.load()
+    for y in range(32):
+        for x in range(32):
+            if px[x, y][3]:
+                px[x, y] = (90, 40, 110 + (x * 7 + y * 13) % 90, 255)
+    dark.paste(base.crop((6, 4, 26, 22)), (11, 9))
+    for x in range(14, 22):
+        px[x, 14] = CHEEK
+    got = _walked([base, dark], [(16, 20), (16, 21)], parts)
+    chk("그림이 엉뚱한 데서 맞아도 머리 점에서 멀리 안 튄다", max(abs(got[1][0] - 0), abs(got[1][1] - 1)) <= 3, got)
+
+
+def t_걷는_동안_넥타이가_목을_안_떠난다():
+    """목 둘레만 다시 그린 프레임에서, 비슷한 무늬가 있는 다리 쪽으로 넥타이 · 목걸이가 튀던 것."""
+    base = mon("down")
+    px = base.load()
+    for x in range(10, 22):                                   # 목에 줄무늬
+        px[x, 22] = CHEEK if x % 2 else EDGE
+    parts = P.measure(base, (16, 20), (16, 18), "down")
+    nxt = _moved(base, 0, 1)
+    strip = base.crop((8, 18, 24, 26))
+    q = nxt.load()
+    for y in range(19, 28):
+        for x in range(8, 24):
+            if q[x, y][3]:
+                q[x, y] = (60, 60, 200, 255)
+    nxt.paste(strip, (12, 23))
+    q[16, 25] = WHITE
+    for items in (("bowtie",), ("pearls",)):
+        got = _walked([base, nxt], [(16, 20), (16, 21)], parts, items)
+        chk("%s: 머리(0, 1)에서 두 칸 안" % items[0], max(abs(got[1][0]), abs(got[1][1] - 1)) <= 2, got)
+
+
+def t_작은_펫에서도_몸_위에():
+    """기록은 기본 크기에 맞춘 자리다. 펫을 작게 하면 장식이 몸에 비해 커지므로 그 크기로 다시 맞춘다."""
+    cell, hp, ce = mon("down"), (16, 20), (16, 18)
+    big = cell.resize((64, 64), Image.NEAREST)
+    rec = dict(P.measure(cell, hp, ce, "down", 1.0), apx=1.0)
+    items = ("crown_gold", "bow", "medal_gold")
+    for a in (1.0, 1.05):
+        got = P.plan([cell], [hp], [ce], "down", items, a, parts=rec)[0]
+        want = P.place(rec, "down", items, a)
+        chk("크기 %.2f: 기록 그대로 놓는다" % a, [d[1:] for d in got[0]] == [d[1:] for d in want[1] + want[2] + want[0]], got[0])
+    for a in (2.0, 3.0):
+        row = P.plan([cell], [hp], [ce], "down", items, a, parts=rec)[0][0]
+        best = P.measure(cell, hp, ce, "down", a)
+        (md, mx, my), (bd, bx, by) = row[1], row[-1]
+        wm = P.place(best, "down", items, a)[2][-1]
+        on, top = P._over(big, P._sized(md, a), (mx, my)), P._over(big, P._sized(wm[0], a), wm[1:])
+        chk("크기 %.1f: 메달이 그 크기로 잰 것만큼 몸 위에" % a, on >= top - 0.05, (round(on, 2), round(top, 2)))
+        chk("  관과 같이 단 리본이 눈을 안 가린다", not P._covers(P._sized(bd, a), (bx, by), [tuple(e) for e in rec["eyes"]]),
+            (bx, by, rec["eyes"]))
+    low = [[22, 38], [44, 38]]                                                        # 눈이 입 바로 위에 있는 얼굴
+    rec2 = dict(P.measure(cell, hp, ce, "down", 1.0, hints={"eyes": low}), apx=1.0)
+    for a in (2.0, 3.0):
+        art, x, y = P.plan([cell], [hp], [ce], "down", ("bowtie",), a, parts=rec2)[0][0][0]
+        chk("크기 %.1f: 커진 나비넥타이가 눈을 안 가린다" % a, not P._covers_at(art, (x, y), low, a), (x, y, rec2["tie"]))
+        chk("  몸 위에 있다", P._over(big, P._sized(art, a), (x, y)) >= 0.6, round(P._over(big, P._sized(art, a), (x, y)), 2))
+    hand = dict(rec, hair=[rec["hair"][0] - 5, rec["hair"][1] + 1])                  # 손으로 조금 안쪽에 단 리본
+    row = P.plan([cell], [hp], [ce], "down", ("bow",), 1.3, parts=hand)[0][0]
+    want = P.place(hand, "down", ("bow",), 1.3)[0]
+    chk("그 크기에서도 멀쩡한 자리는 손으로 고친 그대로", row[0][1:] == want[0][1:], (row[0][1:], want[0][1:]))
+
+
+def t_새_장식은_그림과_기준_점만():
+    """다음 장식을 더할 때: 목록(common/deco) · 칸 묶음 · 그림(DRAW) · 기준 점(HOT) 이 빠짐없이 이어져 있다."""
+    parts = P.measure(mon("down"), (16, 20), (16, 18), "down")
+    for key, d in sorted(C.DECOS.items()):
+        if d["slot"] in ("head", "hair", "face", "neck"):
+            head, neck, medal, _c = P.place(parts, "down", (key,))
+            chk("%s: 그려진다" % key, P.accessories((key,)) == (key,) and head + neck + medal, d["slot"])
+    art = Image.new("RGBA", (6, 5), (9, 9, 9, 255))
+    for group, seat, n in (("HEADS", "top", 0), ("HAIR", "hair", 0), ("TIES", "tie", 1)):
+        old = getattr(P, group)
+        ART.DRAW["test_item"], ART.HOT["test_item"] = (lambda: art), (2, 3)
+        setattr(P, group, old + ("test_item",))
+        try:
+            got = P.place(parts, "down", ("test_item",))[n]
+            chk("%s 에 더한 새 장식이 제 그림으로, 기준 점이 %s 자리에" % (group, seat),
+                len(got) == 1 and got[0][0] is art and [got[0][1] + 2, got[0][2] + 3] == parts[seat], got)
+        finally:
+            setattr(P, group, old)
+            del ART.DRAW["test_item"], ART.HOT["test_item"]
+
+
+def t_머리_기록은_늘_쓸_만하다():
+    """머리 점이 이마 · 주둥이 끝에 찍힌 도트: 입은 눈 아래에, 머리 상자는 뒤집히지 않게 적는다 (다음 장식이 쓸 자리)."""
+    for face, eyes in (("down", [[24, 28], [40, 28]]), ("right", [[42, 28]])):
+        plain = P.measure(mon(face), (16, 11), (16, 18), face, hints={"eyes": eyes})
+        chk("%s: 입이 눈보다 아래" % face, plain["mouth"][1] > 28, (plain["mouth"], eyes))
+        l, t, r, b = plain["head"]
+        chk("%s: 머리 상자가 눈과 입을 담는다" % face, l < r and t < 28 < plain["mouth"][1] <= b, plain["head"])
+    m = P.measure(mon("up"), (16, 8), (16, 18), "up", hints={"top": 18})
+    chk("뒤: 머리 꼭대기가 머리 점보다 낮아도 상자가 안 뒤집힌다", m["head"][3] - m["head"][1] >= P.HEAD_MIN, m["head"])
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("t_")), key=lambda t: t[0]):
         print("-- %s" % name[2:])

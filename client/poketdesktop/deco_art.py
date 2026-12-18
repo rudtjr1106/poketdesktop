@@ -295,6 +295,28 @@ SNOW = ["...W...", ".W.w.W.", "..www..", "WwwWwwW", "..www..", ".W.w.W.", "...W.
 SNOW_PAL = {"W": (255, 255, 255, 255), "w": (196, 226, 255, 255)}
 
 
+# 기준 점 (그림 칸, 왼쪽 위에서): 이 점이 부위의 자리 점에 온다 (deco_place.place). 화면에서 그림이 커져도 이 점이 그 자리에
+# 붙어 있다. 부위 자리는 deco_anchors.json 에 종 · 방향마다 적혀 있다 (만드는 법: tools/deco_anchors_build.py).
+#
+# **새 장식 더하기** - 넷을 적으면 모든 종 · 방향에 맞게 들어간다 (빠지면 test_deco_place 의 '새 장식은 그림과 기준 점만' 이 잡는다):
+#   1. common/deco.py 의 DECOS 에 이름 · 칸(slot)      2. 아래쪽에 그림 함수를 만들고 맨 아래 DRAW 에
+#   3. 여기 HOT 에 기준 점                               4. deco_place 의 묶음에 (머리 HEADS · 머리 장식 HAIR · 턱 밑 TIES)
+#   안경(FACE) · 줄 목걸이 · 메달은 그리는 법이 달라 deco_place.place 에 따로 있다.
+#
+#   머리 칸 (자리 top = 머리 꼭대기 가운데): 아래 가운데에서 걸치는 줄 수만큼 위 - 관은 세 줄, 화관은 네 줄이 머리에 걸친다
+#   머리 장식 (자리 hair): 그림의 가운데 - 꽃핀은 잎을 뺀 꽃의 가운데. 왼쪽에 달 때는 뒤집어 쓴다 (hot 의 flip)
+#   넥타이 (자리 tie): 매듭
+HOT = {"crown_gold": (8, 7), "crown_silver": (8, 7), "crown_bronze": (8, 7), "flower_crown": (9, 3),
+       "bow": (5, 4), "flower": (9, 6), "star_pin": (4, 4), "bowtie": (5, 3)}
+
+
+def hot(key, a=1.0, flip=False, w=None):
+    """기준 점을 화면 크기(그림 한 칸 = a 촘촘한 칸)로 -> (x, y) 촘촘한 칸. flip 이면 뒤집은 그림의 것 (w = 그 폭)."""
+    hx, hy = HOT[key]
+    x, y = int(round(hx * a)), int(round(hy * a))
+    return ((w - 1 - x) if flip else x), y
+
+
 @functools.lru_cache(maxsize=None)
 def crown(metal="gold"):
     return grid(CROWN, dict(METALS[metal], **GEM))
@@ -642,3 +664,7 @@ def item_icon(key, size):
     out = Image.new("RGBA", (int(size), int(size)), T)
     out.alpha_composite(im, ((int(size) - im.width) // 2, (int(size) - im.height) // 2))
     return out
+
+
+# 장식 이름 -> 그림 (한 장짜리 장식만 - 왕관은 빛깔, 안경은 눈 간격, 메달은 끈이 있어 deco_place.place 가 따로 그린다)
+DRAW = {"flower_crown": flower_crown, "bow": bow, "flower": flower_pin, "star_pin": star_pin, "bowtie": bowtie}
