@@ -8,6 +8,7 @@
   2. 잡은 적이 있으면 True. 다른 사람이 잡은 것은 상관없다
   3. 이미 드러낸 야생을 다시 물어도 (앱을 다시 켰을 때) 같은 값
   4. 풀숲 상태(드러내기 전)에는 실리지 않는다 - 무엇인지 알려 주지 않는다
+  5. 숨겨진 특성이면 잡은 종이어도 False (12/21 게시판 - 볼이 없어야 숨특을 바로 쓰러뜨리지 않는다)
 """
 import datetime
 import json
@@ -57,8 +58,9 @@ def ctx(uid):
     return {"user": dict(db.q1("SELECT * FROM users WHERE id=?", (uid,)))}
 
 
-def mkwild(uid, species="PIDGEY", state="grass"):
+def mkwild(uid, species="PIDGEY", state="grass", hidden=False):
     m = P.make_pokemon(deps.dex().get(species), 5, random.Random(9), shiny_rate=10 ** 9)
+    m["hiddenAbility"] = hidden
     t = datetime.datetime.now(datetime.timezone.utc)
     return db.run("INSERT INTO wild (user_id, state, species, data, throws, created_at, expires_at, src)"
                   " VALUES (?,?,?,?,0,?,?,'grass')",
@@ -90,6 +92,11 @@ def main_():
     chk("3. 이미 드러낸 야생을 다시 물어도 True", again["wild"]["pokemon"].get("dexCaught") is True)
     row = db.q1("SELECT * FROM wild WHERE id=?", (wid3,))
     chk("   GET /api/wild 가 쓰는 공개 모양에도", main._wild_public(row, True)["pokemon"].get("dexCaught") is True)
+
+    wid4 = mkwild(me, "PIDGEY", hidden=True)
+    r = main.wild_reveal(wid4, ctx(me))
+    chk("5. 숨겨진 특성: 잡은 종이어도 dexCaught False", r["wild"]["pokemon"].get("dexCaught") is False
+        and r["wild"]["pokemon"].get("hiddenAbility") is True, r["wild"]["pokemon"].get("dexCaught"))
 
     print("\n%d OK, %d FAIL" % (OK, FAIL))
     return 1 if FAIL else 0

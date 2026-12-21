@@ -2381,9 +2381,11 @@ def _wild_public(row, reveal):
         mon["wild"] = True
         species = mon.get("species")
         out["pokemon"] = _decorate(mon)
-        # 도감에 잡은 적이 있는 종인가 (12/17 게시판 - 본가처럼 표식에 몬스터볼). 앱이 표식 · 풍선 도움말에 그린다
+        # 도감에 잡은 적이 있는 종인가 (12/17 게시판 - 본가처럼 표식에 몬스터볼). 앱이 표식 · 풍선 도움말에 그린다.
+        # 숨겨진 특성이면 잡은 종이어도 볼을 안 붙인다 (12/21 게시판 - 잡은 종은 바로 쓰러뜨리는데 숨특을 놓치지 않게)
         try:
-            out["pokemon"]["dexCaught"] = bool(species and items.has_caught(row["user_id"], species))
+            out["pokemon"]["dexCaught"] = bool(species and not mon.get("hiddenAbility")
+                                               and items.has_caught(row["user_id"], species))
         except Exception:                                   # noqa: BLE001
             pass
     return out
