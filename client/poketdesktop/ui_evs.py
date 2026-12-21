@@ -16,6 +16,9 @@
   · 칸에 적은 값은 고치지 않는다 - 0~252 가 아니거나 합계가 510 을 넘으면 빨갛게 알리고 '적용' 을 잠근다
     (적는 도중의 값을 멋대로 바꾸면 무엇을 적었는지 헷갈린다).
   · 계획은 고친 뒤 잠깐 멈추면 묻는다 (PLAN_MS) - 끄는 동안 요청이 쌓이지 않게.
+  · 서버에는 **바꾼 능력만** 보낸다 (12/21 게시판: 창을 연 뒤 배틀로 오른 노력치를, 안 건드린 능력인데도 창이 들고 있던
+    옛 값으로 되돌리는 계획 - 열매 하나 · 깃털 아홉 - 이 나왔다). 안 보낸 능력은 서버가 지금 값 그대로 둔다. 계획 답의
+    before(서버의 지금 값)로 '지금' 을 맞추고, 안 건드린 능력은 맞출 값도 같이 옮긴다.
   · 모자란 도구가 있으면 **사기 전에 묻는다** ('부족한 도구 N개를 X원에 사서 쓸까요?'). 물어본 값을 서버에
     같이 보낸다(cost) - 그사이 가방이 바뀌어 값이 달라졌으면 서버가 쓰지 않는다.
 """
@@ -190,10 +193,33 @@ class EvEditor(object):
     def _valid(self):
         return not self.bad and sum(self.want.values()) <= TOTAL_MAX
 
-    def _changed(self):
-        """값이 바뀌었다: 줄마다 차이 · 합계 · 단추를 칠하고, 바뀐 것이 있으면 계획을 묻는다 (잠깐 멈춘 뒤)."""
-        if self.closed:
-            return
+    def _wanted(self):
+        """서버에 보낼 맞출 값 - 바꾼 능력만 (맨 위). 계획(plan_for)도 이것으로 맞춰 본다."""
+        return dict((k, v) for k, v in self.want.items() if v != self.cur.get(k))
+
+    def _sync_now(self, before):
+        """서버의 지금 노력치(계획 답의 before)로 '지금' 을 맞춘다. 안 건드린 능력은 맞출 값도 같이. 바뀐 것이 있나."""
+        if not isinstance(before, dict):
+            return False
+        moved = False
+        for k, _l in BX.STAT_ROWS:
+            try:
+                v = max(0, min(STAT_MAX, int(before.get(k, self.cur[k]))))
+            except (TypeError, ValueError):
+                continue
+            if v == self.cur[k]:
+                continue
+            if self.want[k] == self.cur[k] and k not in self.bad:
+                self.set_value(k, v)
+            self.cur[k] = v
+            moved = True
+        if moved:
+            self._paint_now()
+            self._paint_rows()
+        return moved
+
+    def _paint_rows(self):
+        """줄마다 차이 · 합계를 칠한다. 합계가 넘었나."""
         for k, _l in BX.STAT_ROWS:
             box = self.entries[k]
             if k in self.bad:
@@ -209,6 +235,13 @@ class EvEditor(object):
         self.total_lb.configure(text="합계 %d / %d%s" % (total, TOTAL_MAX, "  - %d 넘었습니다" % (total - TOTAL_MAX)
                                                       if over else ""),
                                 fg=U.DANGER if over else U.FG)
+        return over
+
+    def _changed(self):
+        """값이 바뀌었다: 줄마다 차이 · 합계 · 단추를 칠하고, 바뀐 것이 있으면 계획을 묻는다 (잠깐 멈춘 뒤)."""
+        if self.closed:
+            return
+        over = self._paint_rows()
         self._cancel_plan()
         self.plan = None
         self._seq += 1                  # 이미 나간 계획 요청의 답은 옛 값의 것이다 - 오면 버린다
@@ -228,7 +261,7 @@ class EvEditor(object):
 
     def _buttons(self):
         ready = (not self.busy and self._valid() and self.want != self.cur and self.plan is not None
-                 and self.plan_for == self.want and bool(self.plan.get("plan"))
+                 and self.plan_for == self._wanted() and bool(self.plan.get("plan"))
                  and (not self.plan.get("buyCount") or self.plan.get("affordable")))
         self.btn_apply.configure(state="normal" if ready else "disabled")
         self.btn_reset.configure(state="normal" if (self.want != self.cur or self.bad) and not self.busy
@@ -314,7 +347,7 @@ class EvEditor(object):
         if self.closed or not self._valid() or self.want == self.cur:
             return
         self._seq += 1
-        seq, want, pid, api = self._seq, dict(self.want), self.mon["id"], self.app.api
+        seq, want, pid, api = self._seq, self._wanted(), self.mon["id"], self.app.api
 
         def done(r, err):
             if self.closed or seq != self._seq:
@@ -325,6 +358,9 @@ class EvEditor(object):
                     self._show_plan(_err(err), U.DANGER)
                 else:
                     self.plan, self.plan_for = r or {}, want
+                    if self._sync_now(self.plan.get("before")) and self._wanted() != want:
+                        self._changed()                 # 맞출 값이 달라졌다 (건드린 능력이 서버 값과 같아졌다) - 다시 묻는다
+                        return
                     self._show_plan(*plan_text(self.plan))
                 self._buttons()
                 self._fit(keep=True)
@@ -337,7 +373,7 @@ class EvEditor(object):
     def apply(self):
         if self.busy or self.closed or not self._valid() or self.want == self.cur:
             return
-        if self.plan is not None and self.plan_for == self.want:
+        if self.plan is not None and self.plan_for == self._wanted():
             return self._go(self.plan)
         self._cancel_plan()
         self._ask_plan(then=self._go)                   # 아직 계획이 안 왔다 - 묻고 이어 간다
@@ -352,7 +388,7 @@ class EvEditor(object):
             if not BX.confirm(self.win, "도구 사기", "부족한 도구 %d개를 %s에 사서 쓸까요?" % (n, won(cost)),
                               danger=False, ok_text="사서 쓰기") or self.closed:
                 return
-        want, pid, api = dict(self.plan_for or self.want), self.mon["id"], self.app.api
+        want, pid, api = dict(self.plan_for or self._wanted()), self.mon["id"], self.app.api
         self.busy = True
         self._buttons()
         self.say("노력치를 맞추는 중...")

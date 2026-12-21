@@ -15,6 +15,8 @@
      예면 buy · 물어본 값(cost)을 같이 보낸다. 다 가진 것이면 묻지 않는다. 결과로 '지금' 이 바뀌고 박스에 알린다.
      서버가 거절하면 그 말을 빨갛게.
   5. 포켓몬 관리 창의 능력치 머리에 '노력치 조정' 단추 - 누르면 고른 포켓몬의 창이 뜬다.
+  7. 창을 연 뒤 배틀로 노력치가 올랐다 (12/21 게시판): 서버에는 바꾼 능력만 보낸다 - 안 건드린 능력을 옛 값으로
+     되돌리는 계획이 나오지 않는다. 답의 before 로 '지금' 과 안 건드린 능력의 칸이 서버 값이 된다.
   6. 테마(DP 와 그것을 이어 쓰는 다섯): 요약의 '능력' 쪽 노력치 줄 아래 '노력치 조정 ›' 을 누르면 같은 창이 뜬다.
      DP 에서는 창 검사(1~4)도 한 번 더 돈다 - 테마의 위젯 빛깔에서도 창이 돈다.
 """
@@ -101,6 +103,8 @@ class EvApi(object):
         self.calls.append({"pid": pid, "evs": dict(evs), "buy": buy, "dry": dry, "cost": cost})
         time.sleep(0.01)
         plan = []
+        before = dict(self.evs)
+        evs = dict(self.evs, **evs)                     # 진짜 서버처럼: 안 보낸 능력은 지금 값 그대로 (ev_targets)
         for k in STATS:
             d = int(evs.get(k, 0)) - int(self.evs.get(k, 0))
             if d:
@@ -109,7 +113,7 @@ class EvApi(object):
                 plan.append({"item": "EV_" + k, "kr": "%s약" % k, "stat": k, "amount": 1 if d > 0 else -1,
                              "count": n, "owned": own, "buy": n - own, "price": 100})
         cost = sum(x["buy"] * 100 for x in plan)
-        out = {"ok": True, "dry": dry, "evs": dict(evs), "plan": plan, "count": sum(x["count"] for x in plan),
+        out = {"ok": True, "dry": dry, "before": before, "evs": dict(evs), "plan": plan, "count": sum(x["count"] for x in plan),
                "owned": sum(x["owned"] for x in plan), "buyCount": sum(x["buy"] for x in plan), "cost": cost,
                "buyable": True, "affordable": self.money >= cost, "money": self.money}
         if dry:
@@ -213,7 +217,7 @@ def editor(root):
     try:
         ed.vars["spe"].set("200")
         ed.vars["spd"].set("50")                            # 가방에 spd 약이 없다 - 50개를 사야 한다 (5,000원)
-        wait(root, lambda: ed.plan is not None and ed.plan_for == ed.want)
+        wait(root, lambda: ed.plan is not None and ed.plan_for == ed._wanted())
         chk("계획 글에 사서 쓸 것 · 값", "사서 쓸 것: spd약 50개" in ed.plan_lb.cget("text")
             and "5,000원" in ed.plan_lb.cget("text"), ed.plan_lb.cget("text"))
         ed.apply()
@@ -235,7 +239,7 @@ def editor(root):
             (ed.say_lb.cget("text"), done))
         asked[:] = []
         ed.vars["atk"].set("240")                           # 가방에 atk 약이 넉넉하다
-        wait(root, lambda: ed.plan is not None and ed.plan_for == ed.want)
+        wait(root, lambda: ed.plan is not None and ed.plan_for == ed._wanted())
         ed.apply()
         wait(root, lambda: len(nondry(api)) == 2 and not ed.busy)
         c = nondry(api)[-1]
@@ -243,7 +247,7 @@ def editor(root):
             and ed.cur["atk"] == 240, (asked, c))
         api.fail = "그사이 노력치가 바뀌었습니다. 다시 해 주세요."
         ed.vars["def"].set("6")
-        wait(root, lambda: ed.plan is not None and ed.plan_for == ed.want)
+        wait(root, lambda: ed.plan is not None and ed.plan_for == ed._wanted())
         ed.apply()
         wait(root, lambda: len(nondry(api)) == 3 and not ed.busy)
         settle(root, 0.1)
@@ -254,6 +258,45 @@ def editor(root):
         ui_box.confirm = real
     ed.close()
     chk("닫으면 앱에서 떼어 낸다", app.ev_editor is None and ed.closed)
+
+
+def stale(root):
+    print("7. 창을 연 뒤 배틀로 오른 노력치 (12/21 게시판)")
+    shown = {"hp": 3, "atk": 26, "def": 22, "spa": 16, "spd": 17, "spe": 24}
+    api = EvApi(dict(shown, atk=27), bag={"hp": 500, "atk": 500})    # 서버: 공격이 배틀로 27
+    app = App(root, api)
+    ed = ui_evs.open_editor(app, root, mon(shown))
+    settle(root, 0.3)
+    ed.vars["hp"].set("0")
+    wait(root, lambda: ed.plan is not None and ed.plan_for == ed._wanted())
+    settle(root, 0.1)
+    sent = api.calls[0]["evs"] if api.calls else None
+    chk("바꾼 능력(HP)만 보낸다 - 공격은 보내지 않는다", sent == {"hp": 0}, sent)
+    chk("  계획에 공격 도구가 없다", not [x for x in ed.plan["plan"] if x["stat"] == "atk"], ed.plan["plan"])
+    chk("  '지금' 이 서버 값으로 (공격 27) · 안 건드린 공격 칸도 27 · 차이 없음",
+        ed.now_lb["atk"].cget("text") == "지금 27" and ed.vars["atk"].get() == "27" and ed.cur["atk"] == 27
+        and ed.diff_lb["atk"].cget("text") == "", (ed.now_lb["atk"].cget("text"), ed.vars["atk"].get()))
+    chk("  합계도 서버 값으로 (27 + 22 + 16 + 17 + 24 = 106)", ed.total_lb.cget("text") == "합계 106 / 510",
+        ed.total_lb.cget("text"))
+    chk("  다시 묻지 않는다 (맞출 값은 그대로 HP 0)", len(api.calls) == 1 and ed.btn_apply.enabled, api.calls)
+    ed.apply()
+    wait(root, lambda: nondry(api) and not ed.busy)
+    c = (nondry(api) or [{}])[0]
+    chk("  적용도 바꾼 능력만", c.get("evs") == {"hp": 0} and api.evs["atk"] == 27, (c, api.evs))
+    ed.close()
+
+    print("   건드린 능력이 그사이 서버에서 그 값이 됐다")
+    api = EvApi(dict(shown, atk=30), bag={"atk": 500})
+    app = App(root, api)
+    ed = ui_evs.open_editor(app, root, mon(shown))
+    settle(root, 0.3)
+    ed.vars["atk"].set("30")                                # 창은 26 -> 30 으로 알지만 서버는 이미 30
+    wait(root, lambda: api.calls and not ed._job and ed.plan is not None)
+    settle(root, ui_evs.PLAN_MS / 1000.0 + 0.3)
+    chk("'지금 30' · 바꿀 것 없음 · '적용' 잠김", ed.now_lb["atk"].cget("text") == "지금 30" and ed._wanted() == {}
+        and not ed.btn_apply.enabled and "바꿀 노력치를 고르세요" in ed.plan_lb.cget("text"),
+        (ed.now_lb["atk"].cget("text"), ed._wanted(), ed.plan_lb.cget("text")))
+    ed.close()
 
 
 def box_button(root):
@@ -337,6 +380,7 @@ def main():
     chk("이번 실행의 테마", skins.active() == SKIN, skins.active())
     if SKIN == "default":
         editor(root)
+        stale(root)
         box_button(root)
     else:
         if SKIN == "dp":
