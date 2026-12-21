@@ -51,6 +51,7 @@ PvP 와 야생은 battle.Battle.choose_for 를 쓴다. 관장은 **여기서 따
 남기는 이유 - 시드만 남기고 매번 새로 굴리면 같은 턴을 다시 보내 결과를
 골라 먹을 수 있다.
 """
+import copy
 import json
 import random
 import sys
@@ -544,9 +545,91 @@ class TrainerBattle(object):
                         key=lambda x: (-x[0], x[1]))
         if not scored:
             return bt.choose_for(user, target, "trainer")
+        if self.FAKE_OUT and self._fake_out_now(user, target, pool):
+            return "FAKEOUT"
         if len(scored) > 1 and self.rng.random() < self.mistake():
             return scored[1][2]
         return scored[0][2]
+
+    # 속이기 (12/21 게시판 #1296 - 메가이어롭이 랭크에서 속이기를 거의 안 썼다). 점수는 위력 40 한 대로만 쳐서 상대가
+    # 풀죽는 값이 없었다 - 나온 턴에 쓰러뜨릴 수가 없으면 거의 공짜 한 대다 (상대는 그 턴에 못 움직인다).
+    # 길드전 · 랭크 AI 는 이것을 관장 AI 의 수(plain)로 받고, 사본 셈이 뚜렷이 나을 때만 뒤집는다.
+    FAKE_OUT = True
+
+    def _fake_out_now(self, user, target, pool):
+        """속이기를 지금 쓸 때인가: 나온 턴이고 · 맞고 · 상대가 풀죽고 · 어느 공격으로도 지금 쓰러뜨리지 못한다."""
+        bt = self.bt
+        if "FAKEOUT" not in pool or not target.alive() or SM.first_turn_spent(bt, user, "FAKEOUT"):
+            return False
+        md = bt.move_of("FAKEOUT")
+        if not md or AF.ai_mult(bt, "FAKEOUT", md, user, target) <= 0 or self._est(user, target, "FAKEOUT") <= 0:
+            return False
+        if not self._flinchable(user, target, md):
+            return False
+        for k in pool:
+            if k == "FAKEOUT":
+                continue
+            kmd = bt.move_of(k)
+            if kmd and MC.attacks(kmd) and self._est(user, target, k) * KO_ROLL >= target.hp:
+                return False                               # 지금 쓰러뜨릴 수 있으면 그쪽
+        return True
+
+    @staticmethod
+    def _flinchable(user, target, md):
+        """이 기술로 상대가 풀죽나 - 엔진(Battle 의 풀죽음)과 같은 조건: 은밀망토 · 인분 · 우격다짐 · 정신력 · 대타,
+        그리고 선공기가 안 통하는 상대 (여왕의위엄 같은 특성 · 사이코필드의 땅에 붙은 상대)."""
+        if target.held and H.cloaked(target):
+            return False
+        if user.ability_on or target.ability_on:
+            off, shield = A.secondary_off(user, target)
+            if shield or (off and A.has_secondary(md)) or A.flinch_immune(user, target):
+                return False
+            if (md.get("pri") or 0) > 0 and A.guard(user, target) in A.PRIORITY_GUARD:
+                return False
+        if (md.get("pri") or 0) > 0 and SM.terrain(target) == "psychic" and SM.grounded(target):
+            return False
+        return not SM.sub_blocks(user, target, md)
+
+    # 메가진화할 턴의 셈 (12/21 게시판 #1296): 고르는 때는 아직 메가 전이라, 메가이어롭이 헤롱헤롱바디로 셈해서 배짱을 못 보고
+    # 고스트에게 속이기 · 은혜갚기 · 무릎차기를 '효과 없음' 으로 뺐다 (공격 · 타입도 메가 전 것으로 셌다).
+    # 기술을 쓰면 턴 머리에 저절로 메가진화하므로(act - auto_mega) 그 모습으로 센다.
+    MEGA_PREVIEW = True
+
+    def _with_own_mega(self, fn, *args):
+        """fn(*args) 를 AI 쪽(foe)이 이번 턴에 메가진화한 셈 치고 센다. 셈이 끝나면 되돌린다.
+        메가진화로 바뀌는 기술 열쇠(AF.MEGA_MOVES)는 원래 열쇠로 돌려 준다 - 진짜 판은 원래 열쇠로 고른다."""
+        f = self.foe
+        form = None
+        if self.MEGA_PREVIEW and f is not None and self.keystone.get("foe"):
+            try:
+                form = self.bt.can_mega("foe")
+            except Exception:                               # noqa: BLE001
+                form = None
+        if not form:
+            return fn(*args)
+        snap = dict(f.__dict__)
+        for k, v in snap.items():
+            if isinstance(v, (list, dict, set)):
+                setattr(f, k, copy.copy(v))                 # mega_evolve 가 제자리에서 고친다 - 사본을 고치게
+        try:
+            f.mega_evolve(form)
+            back = dict((new, old) for old, new in (f.alias or {}).items() if new != old)
+            return self._unalias(fn(*args), back)
+        finally:
+            f.__dict__.clear()
+            f.__dict__.update(snap)
+
+    @classmethod
+    def _unalias(cls, x, back):
+        if not back:
+            return x
+        if isinstance(x, str):
+            return back.get(x, x)
+        if isinstance(x, tuple):
+            return tuple(cls._unalias(v, back) for v in x)
+        if isinstance(x, list):
+            return [cls._unalias(v, back) for v in x]
+        return x
 
     def _status_value(self, user, target, md, base, dmg_best, main, their_d, their_md):
         """변화기의 값을 '한 대 때린 것' 과 같은 단위로. 쓸모없으면 0."""
@@ -868,7 +951,7 @@ class TrainerBattle(object):
         셈 안에서 무엇이 터져도 그 턴은 plain 이다 - act 가 예외로 떨어지면 판이 멈추고 시간이 지나 공격권이 날아간다.
         """
         slot = self._foe_wants_switch()
-        plain = ("switch", slot) if slot is not None else ("move", self._foe_move())
+        plain = ("switch", slot) if slot is not None else ("move", self._with_own_mega(self._foe_move))
         try:
             best = self._war_search(plain)
         except Exception as e:                              # noqa: BLE001
@@ -1035,7 +1118,7 @@ class TrainerBattle(object):
         opts = [("move", k) for k in self._pool(foe)]
         if not (self.foe_switched_last or SM.trapped(self.bt, foe) or SM.must_stay(foe)):
             opts += [("switch", i) for i in self._safe_switches()]
-        kos = self._secure_ko()
+        kos = self._with_own_mega(self._secure_ko)
         if kos:
             # **지금 확실히 쓰러뜨릴 수 있으면 쓰러뜨린다** (2026-10-22 테스트 플레이 T19: 체력 1 의 메가레쿠쟈 앞에서
             # 대도각참이 칼춤을 쓰고 한 대를 더 맞았다 - 셈은 다음 턴에 쓰러뜨려도 +2 가 남으니 낫다고 보았다)
@@ -1043,7 +1126,9 @@ class TrainerBattle(object):
             if len(opts) == 1:
                 return opts[0]
         if self.WAR_NOEFFECT_DROP:
-            opts = self._drop_no_effect(opts)
+            opts = self._with_own_mega(self._drop_no_effect, opts)
+        if self.FAKE_OUT:
+            opts = self._drop_spent(opts)
         replies = self._human_replies()
         if len(opts) <= 1 or not replies:
             return opts[0] if (kos or plain not in opts) else plain
@@ -1090,7 +1175,7 @@ class TrainerBattle(object):
                 sc -= self.WAR2_RECALL_PEN                 # A -> B -> A 되돌아가기
             if opt[0] == "switch":
                 sc -= self._switch_cost(opt[1])
-            if opt[0] == "move" and self.WAR_NOEFFECT_PEN and self._no_effect(opt[1]):
+            if opt[0] == "move" and self.WAR_NOEFFECT_PEN and self._with_own_mega(self._no_effect, opt[1]):
                 sc -= self.WAR_NOEFFECT_PEN
             if opt[0] == "move" and self.WAR_WASTE_PEN and self._wasted(opt[1]):
                 sc -= self.WAR_WASTE_PEN
@@ -1102,6 +1187,15 @@ class TrainerBattle(object):
         if cut or took > self.WAR2_SLOW:
             self._war_log("셈 %dms (선택지 %d/%d%s)" % (took * 1000, seen, len(opts), ", 비상 상한" if cut else ""))
         return best or (plain if plain in opts else opts[0])
+
+    def _drop_spent(self, opts):
+        """나온 턴이 지난 속이기 · 만나자마자는 실패한다 - 사본 셈의 흔들림으로 뽑히지 않게 뺀다 (다른 수가 남을 때만).
+        12/21 게시판 #1296 조사에서 840판에 7번, 쓴 속이기를 다시 골라 실패했다."""
+        spent = [o for o in opts if o[0] == "move" and o[1] in SM.FIRST_TURN_ONLY
+                 and SM.first_turn_spent(self.bt, self.foe, o[1])]
+        if spent and len(spent) < len(opts):
+            return [o for o in opts if o not in spent]
+        return opts
 
     def _drop_no_effect(self, opts):
         """효과 있는 공격 기술이 남으면 효과 없는 공격 기술을 뺀다 (WAR_NOEFFECT_DROP). 변화기 · 교체는 그대로.
@@ -1587,7 +1681,7 @@ class TrainerBattle(object):
         else:
             foe_slot = self._foe_wants_switch()
             if foe_slot is None:
-                foe_move = self._foe_move()
+                foe_move = self._with_own_mega(self._foe_move)
 
         if kind == "switch":
             self._switch("me", value, ev)

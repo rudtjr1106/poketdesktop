@@ -1001,6 +1001,52 @@ def t_길드전_셈(dex, gyms):
             ev = sim.act("move", "CROSSCHOP")
             chk("  그 판의 사본에서 첫 턴 속이기가 상대를 풀죽게 한다", "풀이 죽어" in texts(ev), texts(ev))
 
+        # (a4) 속이기 (12/21 게시판 #1296 - 메가이어롭이 랭크에서 속이기를 거의 안 썼다)
+        def lop():
+            return mon(dex, "LOPUNNY", 50, "CUTECHARM", ["FAKEOUT", "RETURN", "TRIPLEAXEL", "HIGHJUMPKICK"], iv=31,
+                       held="LOPUNNITE")
+        champ = mon(dex, "MACHAMP", 50, "NOGUARD", ["CROSSCHOP"], iv=31)
+        tb = war_tb(dex, [lop(), gar], [champ] + six[1:])
+        chk("나온 턴: 관장 AI 의 수가 속이기 (풀죽음 값)", tb._with_own_mega(tb._foe_move) == "FAKEOUT")
+        chk("  관장 AI 그대로(메가 셈 없이)도 속이기", tb._foe_move() == "FAKEOUT")
+        tb.act("move", "CROSSCHOP")
+        chk("  둘째 턴에는 속이기가 관장 AI 의 수가 아니다", tb.foe.alive() and tb._foe_move() != "FAKEOUT"
+            and tb._with_own_mega(tb._foe_move) != "FAKEOUT", tb._foe_move())
+        allm = [("move", k) for k in tb._pool(tb.foe)]
+        kept = tb._drop_spent(allm)
+        chk("  둘째 턴 셈의 수에서 속이기를 뺀다 (실패한다)", ("move", "FAKEOUT") in allm
+            and ("move", "FAKEOUT") not in kept and len(kept) == len(allm) - 1, kept)
+        chk("  속이기 하나만 남았으면 그대로 둔다", tb._drop_spent([("move", "FAKEOUT")]) == [("move", "FAKEOUT")])
+        seen_opts = []
+        real_spent = TB.TrainerBattle._drop_spent
+        TB.TrainerBattle._drop_spent = lambda self_, opts: (seen_opts.append(list(opts)), real_spent(self_, opts))[1]
+        tb._secure_ko = lambda: []                          # 쓰러뜨릴 수가 있으면 셈 없이 그 수다 - 셈까지 가게
+        try:
+            tb._war_search(("move", "RETURN"))
+        finally:
+            TB.TrainerBattle._drop_spent = real_spent
+            del tb._secure_ko
+        chk("  셈(_war_search)이 그것을 거친다", len(seen_opts) == 1, seen_opts)
+        sash = mon(dex, "MACHAMP", 50, "INNERFOCUS", ["CROSSCHOP"], iv=31)
+        tb = war_tb(dex, [lop(), gar], [sash] + six[1:])
+        chk("정신력 상대에게는 속이기를 고집하지 않는다 (안 풀죽는다)", tb._foe_move() != "FAKEOUT", tb._foe_move())
+        weak = mon(dex, "MAGIKARP", 50, None, ["SPLASH"], iv=0)
+        tb = war_tb(dex, [lop(), gar], [weak] + six[1:])
+        chk("지금 쓰러뜨릴 수 있으면 속이기 대신 그 기술", tb._foe_move() not in ("FAKEOUT", None), tb._foe_move())
+        geng = mon(dex, "GENGAR", 50, "CURSEDBODY", ["SHADOWBALL"], iv=31)
+        tb = war_tb(dex, [lop(), gar], [geng] + six[1:])
+        chk("메가진화할 턴: 고스트에게도 속이기 · 은혜갚기 · 무릎차기가 '효과 없음' 이 아니다 (메가의 배짱)",
+            not any(tb._with_own_mega(tb._no_effect, k) for k in ("FAKEOUT", "RETURN", "HIGHJUMPKICK")),
+            [k for k in ("FAKEOUT", "RETURN", "HIGHJUMPKICK") if tb._with_own_mega(tb._no_effect, k)])
+        opts = tb._with_own_mega(tb._drop_no_effect, [("move", k) for k in tb._pool(tb.foe)])
+        chk("  셈의 수에서 빼지 않는다", {("move", "FAKEOUT"), ("move", "RETURN")} <= set(opts), opts)
+        chk("  셈이 끝나면 판은 메가 전 그대로 (특성 · 메가 · 메가진화 횟수)", tb.foe.ability == "CUTECHARM"
+            and not tb.foe.mega and "foe" not in tb.bt.mega_done and tb._no_effect("FAKEOUT"),
+            (tb.foe.ability, tb.foe.mega, tb.bt.mega_done))
+        chk("  관장 AI 의 수도 속이기", tb._with_own_mega(tb._foe_move) == "FAKEOUT", tb._with_own_mega(tb._foe_move))
+        ev = tb.act("move", "SHADOWBALL")
+        chk("  진짜 판: 메가진화하고 속이기로 겐가를 풀죽게 한다 (또는 셈이 더 나은 수)", "메가진화" in texts(ev), texts(ev)[:6])
+
         # (b) 시간 끌기: 같은 포켓몬이 회복을 많이 썼으면 공격을 고른다
         bl = mon(dex, "BLISSEY", 50, "NATURALCURE", ["SOFTBOILED", "SEISMICTOSS", "TOXIC", "PROTECT"], iv=31)
         picks_ = []

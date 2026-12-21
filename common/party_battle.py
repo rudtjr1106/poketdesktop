@@ -677,7 +677,7 @@ class PartyBattle(object):
                 st["searched"] += 1
             else:
                 slot = m._foe_wants_switch()
-                key = None if slot is not None else m._foe_move()
+                key = None if slot is not None else m._with_own_mega(m._foe_move)
                 st["plain"] += 1
         except Exception:                               # noqa: BLE001  (판이 멈추면 안 된다 - 예전의 고르기)
             st["error"] += 1
