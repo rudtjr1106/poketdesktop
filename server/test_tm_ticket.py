@@ -10,7 +10,8 @@
   1. 도구 둘이 있고 상점 · 드랍 · 되팔기에 없다. 관장 등록권이라는 도구는 없다.
   2. 랭킹 화면의 보상 표에 그 자리마다 실린다 (season.rules_public) - 관장 등록은 글로만.
   3. 뽑기권은 **아직 없는 기술머신만** 준다. 타입 확정은 고른 타입에서만.
-  4. 뽑을 것이 없거나 타입을 안 골랐거나 없는 타입이면 거절하고 **표는 그대로 남는다.**
+  4. 타입을 안 골랐거나 없는 타입이거나 그 타입을 다 모았으면 거절하고 **표는 그대로 남는다.**
+     랜덤 표인데 기술머신을 다 모았으면 표 하나를 tms.SPARE (이상한사탕 2개)로 바꿔 준다 (12/21 게시판).
   5. 받은 기술머신은 '새 기술머신' (노란 점) 이다.
   6. 상점 답에 타입마다 아직 없는 수(tmLeft)가 실린다 - 기술머신 뽑기권이 있을 때만.
   7. 거의 동시에 같은 기술머신을 받으면(다른 요청이 먼저 넣었다) 뽑기권은 돌려준다 - tms.give 가 실제로
@@ -126,10 +127,15 @@ def main():
         and "얻었다" in r["message"] and tms.label(got) in r["message"], r and (r.get("tmNew"), r["message"]))
     r, err = use(a, "RANKTICKETTM")
     chk("남은 하나가 나온다", err is None and r["tm"]["no"] in keep and r["tm"]["no"] != got, (err, r))
-    items.bag_add(a, "RANKTICKETTM", 1)
+    items.bag_add(a, "RANKTICKETTM", 2)
+    candy = items.bag_count(a, "RARECANDY")
     r, err = use(a, "RANKTICKETTM")
-    chk("다 모았으면 거절한다", r is None and "다 모아서" in (err or ""), err)
-    chk("  표는 그대로 남는다", items.bag_count(a, "RANKTICKETTM") == 1, items.bag_count(a, "RANKTICKETTM"))
+    chk("다 모았으면 표 하나를 이상한사탕 2개로 바꿔 준다 (12/21 게시판)", err is None and r.get("won")
+        and r.get("spare") == {"item": "RARECANDY", "count": 2} and "tm" not in r
+        and items.bag_count(a, "RARECANDY") == candy + 2, (err, r))
+    chk("  표는 하나만 빠진다 · 문구", items.bag_count(a, "RANKTICKETTM") == 1 and "다 모아서" in r["message"]
+        and "이상한사탕 2개" in r["message"], (items.bag_count(a, "RANKTICKETTM"), r["message"]))
+    chk("  tms.has_all", tms.has_all(a) and not tms.has_all(mkuser("빈손가")))
 
     print("\n=== 타입 확정 뽑기권")
     b = mkuser("타입가")
@@ -164,8 +170,9 @@ def main():
         chk("tms.give: 이미 들어간 줄이면 False (넣은 것이 없다)", tms.give(e, last) is False)
         items.bag_add(e, "RANKTICKETTM", 1)
         r, err = use(e, "RANKTICKETTM")
-        chk("뽑기권: 줄 기술머신이 없어졌으면 거절하고", r is None and "다 모아서" in (err or ""), err)
-        chk("  뽑기권은 돌려준다", items.bag_count(e, "RANKTICKETTM") == 1, items.bag_count(e, "RANKTICKETTM"))
+        chk("뽑기권: 줄 기술머신이 없어졌으면 (그사이 다 모았다) 이상한사탕으로 바꿔 준다",
+            err is None and (r or {}).get("spare", {}).get("item") == "RARECANDY", (err, r))
+        chk("  표는 하나만 빠진다", items.bag_count(e, "RANKTICKETTM") == 0, items.bag_count(e, "RANKTICKETTM"))
         items.bag_add(e, "RANKTICKETTMTYPE", 1)
         r, err = use(e, "RANKTICKETTMTYPE", every[last]["type"])
         chk("타입 확정도 돌려주고, 문구는 '그 타입'", r is None and "그 타입" in (err or "")

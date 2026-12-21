@@ -278,6 +278,20 @@ def main():
             guild.slot_roll = orig
         chk("%s 가 가방에 들어간다" % items.name_of(item), o["item"] == item and items.bag_count(e, item) == 1
             and o["count"] == 1, o)
+    from app import tms
+    for no in tms.all_tms():
+        tms.give(e, no)
+    guild._coin_add(e, guild.SLOT_COST)
+    rc = items.bag_count(e, "RARECANDY")
+    orig = forced("ticket")
+    try:
+        o = guild.slot(e, random.Random(5))
+    finally:
+        guild.slot_roll = orig
+    chk("기술머신을 다 모았으면 뽑기권 대신 이상한사탕 2개 (12/21 게시판)", o["prize"] == "ticket"
+        and o["item"] == "RARECANDY" and o["count"] == 2 and items.bag_count(e, "RARECANDY") == rc + 2
+        and items.bag_count(e, "RANKTICKETTM") == 1 and "다 모아서" in o["message"], o)
+    chk("  기록에도 ticket 결과에 이상한사탕", logs(e)[-1]["prize"] == "ticket" and logs(e)[-1]["item"] == "RARECANDY")
 
     print("\n=== 주다가 터지면 ===")
     f = mkuser("바")

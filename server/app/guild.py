@@ -1194,6 +1194,12 @@ def _slot_give(uid, row, rng, now):
         kind = "legendary" if rng.random() < 0.5 else "mythical"
         # 알 수에는 한도가 없다 - 파티가 꽉 찼으면 박스로 간다 (eggs.give). 대신 줄 것이 필요 없다.
         return None, 0, None, (eggs.give(uid, kind, rng=rng, now=_iso(now)), kind)
+    if what == "RANKTICKETTM":
+        from . import tms
+        if tms.has_all(uid):                # 기술머신을 다 모았다 - 쓸 데 없는 표 대신 (12/21 게시판)
+            item, n = tms.SPARE
+            items.bag_add(uid, item, n)
+            return item, n, None, None
     if what == "deco":
         have = deco.owned(uid)
         left = [k for k in C.slot_pool() if not have.get(k)]
@@ -1242,6 +1248,8 @@ def _slot_one(uid, rng, now, cost=SLOT_COST):
         msg = "대박! %s 이(가) 나왔습니다!" % egg_out["kr"]
     elif key == "deco":
         msg = "꾸미기를 이미 다 가지고 있어서 대신 %s %d개를 드립니다." % (item_kr, n)
+    elif key == "ticket" and item != "RANKTICKETTM":
+        msg = "기술머신을 이미 다 모아서 뽑기권 대신 %s %d개를 드립니다." % (item_kr, n)
     else:
         msg = "%s %d개가 나왔습니다!" % (item_kr, n)
     return {"prize": key, "kr": kr, "tier": tier, "item": item, "itemKr": item_kr,

@@ -90,6 +90,17 @@ def owned(uid):
     return set(int(r["no"]) for r in rows)
 
 
+# 기술머신을 다 모은 사람에게 랜덤 뽑기권 대신 주는 것 (12/21 게시판 - 다 모으면 표가 쓸 데 없이 쌓인다).
+# 랜덤 캡슐에서 표가 나올 때 · 이미 가진 표를 쓸 때 같은 것. 꾸미기를 다 모았을 때(guild.SLOT_DECO_SPARE)와 같은 값
+SPARE = ("RARECANDY", 2)
+
+
+def has_all(uid):
+    """기술머신을 다 모았나."""
+    every = all_tms()
+    return bool(every) and not (set(int(n) for n in every) - owned(uid))
+
+
 def has(uid, no):
     r = db.q1("SELECT 1 FROM tm_owned WHERE user_id=? AND no=?",
               (uid, int(no)))

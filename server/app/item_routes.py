@@ -512,6 +512,7 @@ def _use_tm_ticket(uid, it, eff, want):
 
     **가진 것은 안 준다** - 살 수도 팔 수도 없는 물건이라 가진 것이 나오면 표만 날아간 것과 같다
     (드랍과 같은 규칙, tms.roll_drop). 그래서 뽑을 것이 없으면 **표를 빼기 전에** 거절한다.
+    다만 랜덤 표인데 기술머신을 다 모았으면 표를 tms.SPARE 로 바꿔 준다 (12/21 게시판 - 쓸 데 없이 쌓인다).
     표는 먼저 빼고 준다 - 주는 데서 터지면 돌려준다 (알 뽑기권과 같은 순서).
     """
     typed = bool(eff.get("pickType"))
@@ -530,7 +531,7 @@ def _use_tm_ticket(uid, it, eff, want):
         if typed:
             kr = (deps.dex().raw.get("types") or {}).get(want, {}).get("kr") or want
             raise HTTPException(400, "%s 타입 기술머신은 이미 다 모았습니다. 다른 타입을 골라 주세요." % kr)
-        raise HTTPException(400, "기술머신을 이미 다 모아서 뽑을 것이 없습니다.")
+        return _tm_ticket_spare(uid, it)
     if not items.bag_take(uid, it["id"], 1):
         raise HTTPException(400, "%s이(가) 없습니다." % it["kr"])
     try:
@@ -543,9 +544,19 @@ def _use_tm_ticket(uid, it, eff, want):
         items.bag_add(uid, it["id"], 1)
         if typed:
             raise HTTPException(400, "그 타입 기술머신은 이미 다 모았습니다. 다른 타입을 골라 주세요.")
-        raise HTTPException(400, "기술머신을 이미 다 모아서 뽑을 것이 없습니다.")
+        return _tm_ticket_spare(uid, it)
     return {"ok": True, "won": True, "tm": tms.public(no), "tmNew": tms.new_count(uid),
             "message": "%s을(를) 얻었다!" % tms.label(no)}
+
+
+def _tm_ticket_spare(uid, it):
+    """기술머신을 다 모은 사람의 랜덤 뽑기권 - 표 하나를 tms.SPARE 로 바꿔 준다 (12/21 게시판)."""
+    item, n = tms.SPARE
+    if not items.bag_take(uid, it["id"], 1):
+        raise HTTPException(400, "%s이(가) 없습니다." % it["kr"])
+    items.bag_add(uid, item, n)
+    return {"ok": True, "won": True, "spare": {"item": item, "count": n},
+            "message": "기술머신을 이미 다 모아서 %s을(를) %s %d개로 바꿨다!" % (it["kr"], items.name_of(item), n)}
 
 
 def _use_ev(uid, it, eff, mon):
