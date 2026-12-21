@@ -880,6 +880,36 @@ def main():
     played = []
     orig_play = GB.FX.Effect.play
     GB.FX.Effect.play = lambda self: (played.append(self.style), orig_play(self))[1]
+    # 기술 1~4 키 (12/21 게시판) - 칸을 누른 것과 같이 use_move 를 부른다
+    from poketdesktop import battle_keys as BK
+
+    class _Ev(object):
+        def __init__(self, widget):
+            self.widget = widget
+    seen = []
+    b.use_move = seen.append
+    entry = tk.Entry(b.win)
+    try:
+        b.open_switch()
+        r_sw = BK.press(b, 0)
+        b.show_commands()
+        root.update()
+        keys = [m["key"] for m in (b._key_moves or [])]
+        r1, r2 = BK.press(b, 0, _Ev(b.win)), BK.press(b, 1)
+        r_typing = BK.press(b, 2, _Ev(entry))
+        b.busy = True
+        r_busy = BK.press(b, 2)
+        b.busy = False
+        r_far = BK.press(b, len(keys))
+    finally:
+        del b.use_move
+        entry.destroy()
+    chk("1~4 · 숫자판 1~4 를 창에 건다", all(b.win.bind(s % n) for n in range(1, 5)
+                                         for s in ("<KeyPress-%d>", "<KeyPress-KP_%d>")))
+    chk("  교체 화면에서는 아무 일도 없다", r_sw is None and seen[:1] != [None] and len(keys) >= 2, (r_sw, seen))
+    chk("  기술 칸에서 1 · 2 = 첫째 · 둘째 기술", r1 == r2 == "break" and seen == keys[:2], (seen, keys))
+    chk("  글 칸에 적는 숫자 · 바쁠 때 · 없는 칸은 안 쓴다", r_typing is None and r_busy is None and r_far is None
+        and seen == keys[:2], (r_typing, r_busy, r_far, seen))
     turn0 = b.view["turn"]
     b.use_move("PSYSTRIKE")
     chk("한 턴이 돈다", pump(root, lambda: not b.busy and b.view["turn"] > turn0, 30), b.view["turn"])

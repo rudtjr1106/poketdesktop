@@ -29,6 +29,7 @@ from PIL import ImageTk
 from common import tint as T
 from common.korean import natural
 
+from . import battle_keys as BK
 from . import battle_fx as FX
 from . import skins, sprite_cache, sprites
 from . import battle_zoom as Z
@@ -120,6 +121,7 @@ class RaidBattleWindow(Z.Resizable):
         U.apply_theme(self.win)
         self.win.configure(bg=U.BG, highlightthickness=2, highlightbackground=U.LINE2)
         self.win.protocol("WM_DELETE_WINDOW", self.request_close)
+        BK.install(self, self.win)          # 기술 1~4 키 (12/21 게시판)
         app.raid_battle = self
 
         self._scene()
@@ -921,6 +923,7 @@ class RaidBattleWindow(Z.Resizable):
 
     # ---------------- 명령 ----------------
     def hide_commands(self):
+        BK.clear(self)
         self._switching = False
         self._clear_commands()
         self.mega.show(False)
@@ -964,7 +967,9 @@ class RaidBattleWindow(Z.Resizable):
         team = me.get("team") or []
         can_switch = any(not x.get("fainted") for i, x in enumerate(team)
                          if i != me.get("slot"))
-        self._paint_moves([self.gim.decorate(m) for m in (me.get("moves") or [])[:4]], can_switch)
+        shown = [self.gim.decorate(m) for m in (me.get("moves") or [])[:4]]
+        self._paint_moves(shown, can_switch)
+        BK.shown(self, shown)
         mon = (team[me.get("slot", 0)] if team else {}) or {}
         self.say("%s 은(는) 무엇을 할까?" % (mon.get("name") or ""))
 
@@ -1049,6 +1054,7 @@ class RaidBattleWindow(Z.Resizable):
                 w.bind("<Button-1>", lambda _e, k=m.get("key"): self.use_move(k))
 
     def open_switch(self):
+        BK.clear(self)
         self.zoom_use()
         self._switching = True               # (창 크기를 바꿔도 교체 칸은 그대로 둔다)
         me = self.view.get("me") or {}
@@ -1149,6 +1155,7 @@ class RaidBattleWindow(Z.Resizable):
 
     # ---------------- 끝 ----------------
     def show_result(self):
+        BK.clear(self)
         self.hiding.forget_all()             # 숨은 채 끝났으면 결과 화면에서는 보이게 (2.0)
         if self._result_shown:
             return

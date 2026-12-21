@@ -28,6 +28,7 @@ from common import illusion as IL
 from common import tint as T
 from common.korean import natural
 
+from . import battle_keys as BK
 from . import battle_fx as FX
 from . import battle_trap as TR
 from . import stage_text as STG
@@ -217,6 +218,7 @@ class GymBattleWindow(Z.Resizable):
         U.apply_theme(self.win)
         self.win.configure(bg=U.BG, highlightthickness=2, highlightbackground=U.LINE2)
         self.win.protocol("WM_DELETE_WINDOW", self.request_close)
+        BK.install(self, self.win)          # 기술 1~4 키 (12/21 게시판)
         app.gym_battle = self
 
         self._scene()
@@ -1075,6 +1077,7 @@ class GymBattleWindow(Z.Resizable):
 
     # ---------------- 명령 ----------------
     def hide_commands(self):
+        BK.clear(self)
         self._clear_commands()
         self.mega.show(False)
         self.gim.hide()
@@ -1105,6 +1108,7 @@ class GymBattleWindow(Z.Resizable):
         can_switch = any(not x.get("fainted") for i, x in enumerate(side["team"]) if i != side["slot"]) \
             and not TR.locked(side)
         self._paint_moves(shown, can_switch)
+        BK.shown(self, shown)
         self.say(TR.prompt(mon.get("name", ""), side))
 
     def _paint_moves(self, moves, can_switch):
@@ -1163,6 +1167,7 @@ class GymBattleWindow(Z.Resizable):
                 w.bind("<Button-1>", lambda _e, k=m.get("key"): self.use_move(k))
 
     def open_switch(self, forced=False):
+        BK.clear(self)
         # 쓰러져서 바꿔야 하는 순간에는 어디서 열어도 '돌아가기' 가 없어야 한다
         forced = forced or bool(self.view.get("needSwitch"))
         if not forced and TR.locked(self.view.get("me")):
@@ -1326,6 +1331,7 @@ class GymBattleWindow(Z.Resizable):
 
     # ---------------- 끝 ----------------
     def show_result(self):
+        BK.clear(self)
         self.hiding.forget_all()             # 숨은 채 끝났으면 결과 화면에서는 보이게 (2.0)
         # **결과가 뜨는 순간 진화 연출을 시작한다.** 전에는 창을 닫아야
         # 시작해서, 결과를 보는 동안에는 아무 일도 없어 진화 연출이 안 뜨는

@@ -255,6 +255,17 @@ def main():
     w.hint.configure(text=keep)
     w.win.update_idletasks()
 
+    # 기술 1~4 키 (12/21 게시판) - 칸을 누른 것과 같이 use_move 를 부른다
+    from poketdesktop import battle_keys as BK
+    seen = []
+    w.use_move = seen.append
+    try:
+        r_key = BK.press(w, 0)
+    finally:
+        del w.use_move
+    chk("기술 1 키 = 첫 기술 칸 (12/21 게시판)", bool(w.win.bind("<KeyPress-1>")) and r_key == "break"
+        and seen == [w._key_moves[0]["key"]], (seen, r_key))
+
     print("=== 고르고 보내기 ===")
     before = len([c for c in api.calls if c.startswith("act")])
     w.use_move("TACKLE")

@@ -739,6 +739,16 @@ def test_battle(root, dex):
     x1 = w.cv.coords(w.slots[0]["gbar"])[2]
     chk("내 게이지 0.5 를 그린다", abs((x1 - x0) / float(gw) - 0.5) < 0.03, (x1 - x0) / float(gw))
     chk("기술 넷", len(w._cells) == 4, list(w._cells))
+    # 기술 1~4 키 (12/21 게시판) - 칸을 누른 것과 같이 use_move 를 부른다
+    from poketdesktop import battle_keys as BK
+    seen = []
+    w.use_move = seen.append
+    try:
+        r_key = BK.press(w, 0)
+    finally:
+        del w.use_move
+    chk("기술 1 키 = 첫 기술 칸 (12/21 게시판)", bool(w.win.bind("<KeyPress-1>")) and r_key == "break"
+        and seen == [w._key_moves[0]["key"]], (seen, r_key))
     chk("게이지 0.5: 기술을 못 누른다", not w.move_ready("THUNDERBOLT") and not w.move_ready("QUICKATTACK"))
     w.use_move("THUNDERBOLT")
     rest(root, 0.1)

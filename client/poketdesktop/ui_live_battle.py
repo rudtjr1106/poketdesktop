@@ -31,6 +31,7 @@ from common import illusion as IL
 from common import tint as T
 from common.korean import natural
 
+from . import battle_keys as BK
 from . import battle_fx as FX
 from . import battle_trap as TR
 from . import stage_text as STG
@@ -139,6 +140,7 @@ class LiveBattleWindow(Z.Resizable):
         U.apply_theme(self.win)
         self.win.configure(bg=U.BG, highlightthickness=2, highlightbackground=U.LINE2)
         self.win.protocol("WM_DELETE_WINDOW", self.request_close)
+        BK.install(self, self.win)          # 기술 1~4 키 (12/21 게시판)
         app.live_battle = self
 
         self._scene()
@@ -1031,6 +1033,7 @@ class LiveBattleWindow(Z.Resizable):
 
     # ---------------- 명령 ----------------
     def hide_commands(self):
+        BK.clear(self)
         self._panel = None
         self._switching = False
         self._clear_commands()
@@ -1080,6 +1083,7 @@ class LiveBattleWindow(Z.Resizable):
         moves = [self.gim.decorate(m) for m in (me.get("moves") or [])[:4]]
         # 붙잡혀 있으면 서버가 switches 를 비우고 noSwitch 에 까닭을 싣는다 (게시판 #664) - 잠그고 까닭을 띄운다
         self._paint_moves(moves, bool(me.get("switches")) and not TR.locked(me))
+        BK.shown(self, moves)
         team = me.get("team") or []
         mon = team[me.get("slot", 0)] if team else {}
         self.say(TR.prompt(mon.get("name") or "", me))
@@ -1159,6 +1163,7 @@ class LiveBattleWindow(Z.Resizable):
                 w.bind("<Button-1>", lambda _e, k=m.get("key"): self.use_move(k))
 
     def open_switch(self, forced=False):
+        BK.clear(self)
         forced = forced or self.view.get("phase") == "switch"
         if not forced and TR.locked(self.view.get("me")):
             return self.show_commands()      # 붙잡혀 있다 - 교체 칸을 열지 않는다 (단추는 잠겨 있다)
@@ -1281,6 +1286,7 @@ class LiveBattleWindow(Z.Resizable):
 
     # ---------------- 끝 ----------------
     def show_result(self):
+        BK.clear(self)
         self.hiding.forget_all()             # 숨은 채 끝났으면 결과 화면에서는 보이게 (2.0)
         if self._result_shown:
             return

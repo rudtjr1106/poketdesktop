@@ -37,6 +37,7 @@ from PIL import ImageTk
 
 from common.korean import natural
 
+from . import battle_keys as BK
 from . import ball_menu
 from . import battle_fx as FX
 from . import battle_zoom as Z
@@ -462,6 +463,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         U.apply_theme(self.win)
         self.win.configure(bg=U.BG, highlightthickness=2, highlightbackground="#5a3f8a")
         self.win.protocol("WM_DELETE_WINDOW", self.request_close)
+        BK.install(self, self.win)          # 기술 1~4 키 (12/21 게시판)
 
         self._scene()
         self._message()
@@ -1518,6 +1520,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         self._switching = False
         self._moves_sig = self._sig()
         mine = self._mine()
+        BK.clear(self)
         if self.me is None or mine.get("out") or mine.get("left"):
             self.mega.show(False)
             self.gim.hide()
@@ -1531,6 +1534,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         self.gim.show(self._gimmick() or None)
         moves = [self.gim.decorate(m) for m in (self.view.get("moves") or [])[:4] if isinstance(m, dict)]
         self._paint_moves(moves, self._can_switch())
+        BK.shown(self, moves)
         self._refresh_ready(force=True)
 
     def _paint_moves(self, moves, can_switch):
@@ -1665,6 +1669,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
         return None
 
     def open_switch(self):
+        BK.clear(self)
         self.zoom_use()
         if self._result_shown:
             return
@@ -1791,6 +1796,7 @@ class RiftBattleWindow(RB.RaidBattleWindow):
                 pass
 
     def show_result(self):
+        BK.clear(self)
         self.hiding.forget_all()
         if self._result_shown:
             return
