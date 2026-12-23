@@ -419,13 +419,14 @@ def t_다_막힘(dex):
         if not mates:
             for f in pb.b[1:]:
                 f.hp = 0                               # 로토무 혼자 남았다
-        keep = TB.TrainerBattle.WAR_ALLBLOCK_DROP
+        keep = TB.TrainerBattle.WAR_ALLBLOCK_DROP, TB.TrainerBattle.WAR_IDLE_OUT
         TB.TrainerBattle.WAR_ALLBLOCK_DROP = on
+        TB.TrainerBattle.WAR_IDLE_OUT = on             # (헛수에 덤을 안 얹는 것(#1327)만으로도 안 고른다 - 견줌에서는 같이 끈다)
         try:
             slot, key = pb._war_plan("foe")
             m = pb._mirror("foe")
         finally:
-            TB.TrainerBattle.WAR_ALLBLOCK_DROP = keep
+            TB.TrainerBattle.WAR_ALLBLOCK_DROP, TB.TrainerBattle.WAR_IDLE_OUT = keep
         return ("교체" if slot is not None else key), m
 
     _k, m = plan(2, 82, 81, 0)

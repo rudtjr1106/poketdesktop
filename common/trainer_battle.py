@@ -435,7 +435,7 @@ class TrainerBattle(object):
     def _est(self, user, target, key):
         """급소·난수 없이 이 기술이 줄 데미지. 명중률은 곱하지 않는다."""
         md = self.bt.move_of(key)
-        if not MC.attacks(md) or A.would_block(user, target, md):
+        if not MC.attacks(md) or A.would_block(user, target, md) or self._evaporates(user, target, md):
             return 0.0
         d, _crit, eff = B.damage(self.dex, md, user, target, B.EST_RNG, crit=False)
         if self.EST_WONDERGUARD and B.wonder_guarded(user, target, eff, md):
@@ -446,6 +446,16 @@ class TrainerBattle(object):
         if hi > 1:
             d *= B.HITS_AVG if (lo, hi) == (2, 5) else (lo + hi) / 2.0
         return float(d)
+
+    # 강한 햇살의 물 공격 · 강한 비의 불꽃 공격은 사라진다 (원시회귀). 기술 점수(AF.ai_mult)는 알았지만 데미지 어림과
+    # '효과 없음' 이 몰라서, 원시그란돈 앞의 워시로토무가 하이드로펌프를 세기 502 로 셌다 (12/22 게시판 #1327).
+    EST_EVAPORATE = True
+
+    def _evaporates(self, user, target, md):
+        if not self.EST_EVAPORATE:
+            return False
+        gone = {"rain": "FIRE", "sun": "WATER"}.get(A.strong_weather(user) or A.strong_weather(target))
+        return bool(gone) and (A.move_type(user, md) or md.get("type")) == gone
 
     @staticmethod
     def _acc(md):
@@ -1116,8 +1126,13 @@ class TrainerBattle(object):
         """내 수 전부 x 사람의 수(_human_replies) x 시드를 사본에서 (첫 턴 + WAR2_DEPTH 턴) 굴려 _eval_v2 로 잰다."""
         foe = self.foe
         opts = [("move", k) for k in self._pool(foe)]
+        # 쓸 기술이 하나도 안 통하면 (WAR_IDLE_OUT, #1327) 헛수에 PRIOR 를 안 얹고, 맞아도 되는 자리가 없어도 교체를 본다
+        idle = self.WAR_IDLE_OUT and self._with_own_mega(self._all_useless)
         if not (self.foe_switched_last or SM.trapped(self.bt, foe) or SM.must_stay(foe)):
-            opts += [("switch", i) for i in self._safe_switches()]
+            out = self._safe_switches()
+            if idle and not out:
+                out = [i for i, f in enumerate(self.foe_team) if f.alive() and i != self.fi]
+            opts += [("switch", i) for i in out]
         kos = self._with_own_mega(self._secure_ko)
         if kos:
             # **지금 확실히 쓰러뜨릴 수 있으면 쓰러뜨린다** (2026-10-22 테스트 플레이 T19: 체력 1 의 메가레쿠쟈 앞에서
@@ -1164,7 +1179,7 @@ class TrainerBattle(object):
             mean = sum(w * v for w, v in vals) / sum(w for w, _v in vals)
             sc = (1 - self.WAR2_RISK) * mean + self.WAR2_RISK * min(v for _w, v in vals) + self.rng.random() * 0.01
             settle = opt[0] == "switch" and self.war_sent == self.turn - 1
-            if opt == plain and not (settle and self.WAR_SWITCH_HABIT):
+            if opt == plain and not (settle and self.WAR_SWITCH_HABIT) and not (idle and opt[0] == "move"):
                 sc += self.WAR2_PRIOR
             if opt[0] == "move" and self._is_stall(opt[1]):
                 sc -= stall_pen
@@ -1187,6 +1202,26 @@ class TrainerBattle(object):
         if cut or took > self.WAR2_SLOW:
             self._war_log("셈 %dms (선택지 %d/%d%s)" % (took * 1000, seen, len(opts), ", 비상 상한" if cut else ""))
         return best or (plain if plain in opts else opts[0])
+
+    # 지금 쓸 수 있는 기술이 하나도 안 통하는 턴 (12/22 게시판 #1327): 원시그란돈 앞의 워시로토무는 방전 · 하이드로펌프 ·
+    # 전기자석파 · 도깨비불이 다 막힌다. 관장 AI 의 수(plain)도 헛수인데 PRIOR 를 얹고, 바꿔 낼 자리가 다 위험하면
+    # (_safe_switches 가 비면) 교체는 보지도 않아서 전기자석파만 되풀이했다.
+    WAR_IDLE_OUT = True
+
+    def _all_useless(self):
+        """쓸 수 있는 기술이 다 헛수인가 - 공격은 안 통하고(_no_effect), 변화기는 쓸모없다(_wasted, 조금 나아지는 회복은 뺀다)."""
+        pool = self._pool(self.foe)
+        if not pool or not self.me.alive():
+            return False
+        for k in pool:
+            if k == B.STRUGGLE:
+                return False
+            if MC.attacks(self.bt.move_of(k) or {}):
+                if not self._no_effect(k):
+                    return False
+            elif not self._wasted(k) or self._some_gain(k):
+                return False
+        return True
 
     def _drop_spent(self, opts):
         """나온 턴이 지난 속이기 · 만나자마자는 실패한다 - 사본 셈의 흔들림으로 뽑히지 않게 뺀다 (다른 수가 남을 때만).
@@ -1268,7 +1303,7 @@ class TrainerBattle(object):
         md = self.bt.move_of(key)
         if not md or not MC.attacks(md):
             return False
-        if A.would_block(self.foe, self.me, md):
+        if A.would_block(self.foe, self.me, md) or self._evaporates(self.foe, self.me, md):
             return True
         _d, _crit, eff = B.damage(self.dex, md, self.foe, self.me, B.EST_RNG, crit=False)
         if eff == 0:

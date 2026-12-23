@@ -1047,6 +1047,38 @@ def t_길드전_셈(dex, gyms):
         ev = tb.act("move", "SHADOWBALL")
         chk("  진짜 판: 메가진화하고 속이기로 겐가를 풀죽게 한다 (또는 셈이 더 나은 수)", "메가진화" in texts(ev), texts(ev)[:6])
 
+        # (a5) 원시그란돈 앞의 워시로토무 (12/22 게시판 #1327 - 랭크에서 그란돈에게 전기자석파만 되풀이했다)
+        def wash():
+            m = mon(dex, "ROTOM", 50, "LEVITATE", ["DISCHARGE", "HYDROPUMP", "THUNDERWAVE", "WILLOWISP"], iv=31)
+            m["form"] = "WASH"
+            return m
+        don = mon(dex, "GROUDON", 50, "DROUGHT", ["EARTHQUAKE", "FIREPUNCH", "STONEEDGE", "SWORDSDANCE"], iv=31, held="REDORB")
+        tb = war_tb(dex, [wash(), gar, amb], [don] + six[1:])
+        chk("원시그란돈 앞: 물 공격은 증발한다 = 어림 0 · 효과 없음", tb.me.ability == "DESOLATELAND"
+            and tb._est(tb.foe, tb.me, "HYDROPUMP") == 0 and tb._no_effect("HYDROPUMP"),
+            (tb.me.ability, tb._est(tb.foe, tb.me, "HYDROPUMP")))
+        chk("  네 기술이 다 헛수인 것을 안다", tb._all_useless(),
+            [(k, tb._no_effect(k), tb._wasted(k)) for k in tb._pool(tb.foe)])
+        tried = set()
+        real_act = TB.TrainerBattle.act
+
+        def spy_act(self_, *a, **kw):
+            if getattr(self_, "_forced", None):
+                tried.add(self_._forced)
+            return real_act(self_, *a, **kw)
+        tb._safe_switches = lambda: []                      # 바꿔 낼 자리가 다 위험하다고 본 판
+        TB.TrainerBattle.act = spy_act
+        try:
+            tb._war_search(("move", "THUNDERWAVE"))
+        finally:
+            TB.TrainerBattle.act = real_act
+            del tb._safe_switches
+        chk("  위험해도 교체를 셈에 넣는다", {("switch", 1), ("switch", 2)} <= tried, sorted(map(str, tried)))
+        plain_don = mon(dex, "GROUDON", 50, "DROUGHT", ["EARTHQUAKE"], iv=31)
+        tb = war_tb(dex, [wash(), gar], [plain_don] + six[1:])
+        chk("  보통 그란돈(강한 햇살이 아니다)에게는 하이드로펌프가 든다", tb._est(tb.foe, tb.me, "HYDROPUMP") > 0
+            and not tb._no_effect("HYDROPUMP") and not tb._all_useless())
+
         # (b) 시간 끌기: 같은 포켓몬이 회복을 많이 썼으면 공격을 고른다
         bl = mon(dex, "BLISSEY", 50, "NATURALCURE", ["SOFTBOILED", "SEISMICTOSS", "TOXIC", "PROTECT"], iv=31)
         picks_ = []
