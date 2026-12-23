@@ -571,6 +571,12 @@ def main():
         del bw.use_move
     chk("기술 1 키 = 첫 기술 칸 (12/21 게시판)", bool(bw.win.bind("<KeyPress-1>")) and r_key == "break"
         and seen == [bw._key_moves[0]["key"]], (seen, r_key))
+    was = bw.mega.shown
+    bw.mega.show(True)
+    BK.press_mega(bw)
+    chk("5 키 = 메가진화 단추 (12/22 게시판)", bool(bw.win.bind("<KeyPress-5>")) and bw.mega.on, bw.mega.on)
+    BK.press_mega(bw)
+    bw.mega.show(was)
 
     print("=== 고르고 보내기 ===")
     before = len([c for c in api3.calls if c.startswith("act")])

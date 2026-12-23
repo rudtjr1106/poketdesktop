@@ -910,6 +910,25 @@ def main():
     chk("  기술 칸에서 1 · 2 = 첫째 · 둘째 기술", r1 == r2 == "break" and seen == keys[:2], (seen, keys))
     chk("  글 칸에 적는 숫자 · 바쁠 때 · 없는 칸은 안 쓴다", r_typing is None and r_busy is None and r_far is None
         and seen == keys[:2], (r_typing, r_busy, r_far, seen))
+    # 메가진화 5 키 (12/22 게시판) - '메가진화' 단추를 누른 것과 같다
+    b.mega.show(False)
+    r_hidden = BK.press_mega(b)
+    b.mega.show(True)
+    r_on, on1 = BK.press_mega(b, _Ev(b.win)), b.mega.on
+    r_off, on2 = BK.press_mega(b), b.mega.on
+    entry = tk.Entry(b.win)
+    r_typing = BK.press_mega(b, _Ev(entry))
+    entry.destroy()
+    b.busy = True
+    r_busy = BK.press_mega(b)
+    b.busy = False
+    chk("5 키 · 숫자판 5 로 메가진화를 켜고 끈다 (단추가 보일 때)", b.win.bind("<KeyPress-5>") and b.win.bind("<KeyPress-KP_5>")
+        and r_on == r_off == "break" and on1 and not on2, (r_on, on1, r_off, on2))
+    chk("  단추가 없을 때 · 글 칸에 적는 숫자 · 바쁠 때는 안 쓴다", r_hidden is None and r_typing is None and r_busy is None
+        and not b.mega.on, (r_hidden, r_typing, r_busy))
+    BK.press_mega(b)
+    chk("  켜 두면 다음 기술에 실린다 (한 번 꺼내면 꺼진다)", b.mega.take() is True and not b.mega.on)
+    b.mega.show(b.view.get("canMega"))
     turn0 = b.view["turn"]
     b.use_move("PSYSTRIKE")
     chk("한 턴이 돈다", pump(root, lambda: not b.busy and b.view["turn"] > turn0, 30), b.view["turn"])
