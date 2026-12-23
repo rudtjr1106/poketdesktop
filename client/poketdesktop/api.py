@@ -701,6 +701,10 @@ class Api(object):
             body["mode"] = mode
         return self._call("POST", "/api/guild/settings", body)
 
+    def guild_notice(self, text):
+        """길드 공지를 올린다 (마스터 · 부마스터). 빈 글이면 내린다."""
+        return self._call("POST", "/api/guild/notice", {"text": text})
+
     def guild_profile(self, uid):
         """길드원 프로필: 마이페이지에 보이는 것 (같은 길드원만 볼 수 있다)."""
         return self._call("GET", "/api/guild/members/%d/profile" % uid)

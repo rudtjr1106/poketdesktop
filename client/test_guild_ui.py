@@ -63,6 +63,7 @@ class FakeServer(object):
         self.coin = {1: 0, 2: 0, 3: 0}
         self.balls = {1: 10, 2: 10, 3: 10}
         self.cool = {}
+        self.knows_notice = True      # 길드 공지를 아는 서버인가 (12/22)
         self.g = None                 # {"name","intro","mode","master","points"}
         self.roles = {}               # {uid: role}
         self.reqs = []                # [(uid, message)]
@@ -108,8 +109,8 @@ class FakeServer(object):
         return sum(pts[k] for u in self.done for k in self.done[u])
 
     def stamp(self):
-        return "%d.%d.%d.%s" % (len(self.roles), len(self.reqs), self.points(),
-                                (self.g or {}).get("intro", ""))
+        return "%d.%d.%d.%s.%s" % (len(self.roles), len(self.reqs), self.points(),
+                                   (self.g or {}).get("intro", ""), (self.g or {}).get("notice", ""))
 
 
 class Api(object):
@@ -167,6 +168,9 @@ class Api(object):
                           for i, (need, b, c) in enumerate(TIERS)]},
             "chatLast": len(s.chat), "stamp": s.stamp(),
             "can": {"manage": role != "member", "master": role == "master"}})
+        if s.knows_notice:                        # 길드 공지 (12/22) - 옛 서버는 열쇠째로 없다
+            base["notice"] = {"text": s.g["notice"], "by": s.names[s.g["master"]], "ago": 7200} \
+                if s.g.get("notice") else None
         return base
 
     def guild_list(self, q="", page=1):
@@ -244,6 +248,12 @@ class Api(object):
         if mode is not None:
             s.g["mode"] = mode
         return {"ok": True, "message": "바꿨습니다."}
+
+    def guild_notice(self, text):
+        s = self.s
+        s.calls.append(("notice", text))
+        s.g["notice"] = text.strip() or None
+        return {"ok": True, "message": "길드 공지를 올렸습니다."}
 
     def guild_leave(self):
         s = self.s
@@ -1080,14 +1090,35 @@ def main():
     tx = texts(top)
     chk("가입 신청·소개·가입 방식·나가기·해산이 다 있다",
         all(x in tx for x in ("가입 신청", "소개", "가입 방식", "길드 나가기", "길드 해산")), tx[:14])
-    chk("  공지 칸은 없다", "공지" not in tx and not any(x.startswith("공지") for x in tx)
-        and not hasattr(w, "v_notice"))
+    chk("  길드 공지 칸이 있고, 아직 공지가 없으면 머리에 자리를 안 둔다 (12/22 게시판 #1336)",
+        "길드 공지" in tx and "공지" not in tx and w.v_notice.get() == "", tx[:14])
     chk("사람이 남아 있으면 '나가기' 대신 까닭을 적는다", any("그냥 나갈 수 없습니다" in x for x in tx)
         and len(labels(top, "길드 나가기")) == 1)                                          # 제목뿐
     bad = squeezed(top)
     chk("눌린 위젯 없음", not bad, bad[:3])
-    w.v_intro.set("새 소개")
+    long_notice = "오늘 21시에 길드전 모여 주세요. " * 8
+    w.v_notice.set(long_notice)
     press(top, "저장", 0)
+    wait(root, lambda: srv.g.get("notice"), 4)
+    settle(root, 0.3)
+    tx = texts(top)
+    chk("공지를 저장하면 머리에 뜬다 (누가 · 언제)", long_notice.strip() in tx and "공지" in tx
+        and any("님 · 2시간 전" in x for x in tx), [x for x in tx if "길드전" in x or "님 ·" in x][:3])
+    bad = squeezed(top)
+    chk("  긴 공지에도 눌린 위젯 없음", not bad, bad[:3])
+    w.show_tab("chat")
+    settle(root, 0.3)
+    chk("  채팅 칸에서도 보인다", long_notice.strip() in texts(top) and not squeezed(top), squeezed(top)[:3])
+    w.show_tab("manage")
+    settle(root, 0.3)
+    chk("  쓰는 칸에 지금 공지가 들어 있다", w.v_notice.get() == long_notice.strip(), w.v_notice.get()[:20])
+    w.v_notice.set("")
+    press(top, "저장", 0)
+    wait(root, lambda: not srv.g.get("notice"), 4)
+    settle(root, 0.3)
+    chk("비우고 저장하면 내려간다", "공지" not in texts(top))
+    w.v_intro.set("새 소개")
+    press(top, "저장", 1)
     wait(root, lambda: srv.g["intro"] == "새 소개", 4)
     settle(root, 0.3)
     # 작업 스레드에서 입력칸을 읽으면 'main thread is not in main loop' 로 죽는다 (실제로 그랬다)
@@ -1141,7 +1172,7 @@ def main():
     w3.show_tab("manage")
     settle(root)
     tx = texts(top3)
-    chk("길드원: 관리 칸에는 나가기만 있다", "가입 신청" not in tx and "공지" not in tx
+    chk("길드원: 관리 칸에는 나가기만 있다", "가입 신청" not in tx and "길드 공지" not in tx
         and len(labels(top3, "길드 나가기")) == 2, tx[:8])
     bad = squeezed(top3)
     chk("눌린 위젯 없음 (길드원의 관리 칸)", not bad, bad[:3])
@@ -1331,11 +1362,13 @@ def main():
     w4.show_tab("manage")
     settle(root, 0.3)
     w4.v_intro.set("쓰는 중인 소개")
+    w4.v_notice.set("쓰는 중인 공지")
     srv2.done.setdefault(2, set()).add("catch")
     sock.push({"t": "changed"})
     wait(root, lambda: w4.data["mission"]["guildPoints"] >= 3, 3)
     settle(root, 0.4)
     chk("관리 칸에서 쓰던 글은 다시 그려도 남는다", w4.v_intro.get() == "쓰는 중인 소개", w4.v_intro.get())
+    chk("  쓰던 공지도 남는다", w4.v_notice.get() == "쓰는 중인 공지", w4.v_notice.get())
     w4.show_tab("chat")
     wait(root, lambda: w4.chat_ready, 3)
 

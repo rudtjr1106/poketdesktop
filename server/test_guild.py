@@ -293,6 +293,34 @@ def main():
     del got[:]
     r = guild.update(a, intro="밀리는 소개", now=T0)
     chk("  같은 소개면 아무것도 안 보낸다", got == [] and "바뀐 것이 없습니다" in r["message"], got)
+    print("\n=== 길드 공지 (12/22 게시판 #1336) ===")
+    chk("처음에는 공지가 없다 (열쇠는 있다)", "notice" in guild.state(a, T0) and guild.state(a, T0)["notice"] is None)
+    before = guild._stamp(gid)
+    del got[:]                           # (위에서 화면을 연 것 = 출석도 '바뀌었다' 를 보낸다)
+    guild.set_notice(a, "  오늘 21시에   길드전 모여 주세요  ", now=T0)
+    chk("올리면 화면에 '바뀌었다' 가 가고 stamp 도 달라진다", [(k, p2["t"]) for k, _t, p2 in got] == [("guild", "changed")]
+        and guild._stamp(gid) != before, got)
+    chk("마스터가 올리면 길드원에게 보인다 (공백은 정리)", all(
+        guild.state(u, T0)["notice"]["text"] == "오늘 21시에 길드전 모여 주세요" for u in (a, b)), guild.state(b, T0)["notice"])
+    chk("  누가 썼는지도", guild.state(b, T0)["notice"]["by"] == "가", guild.state(b, T0)["notice"])
+    seen = guild.listing(c, "", 1)
+    chk("  남에게는 안 보인다 (길드 찾기 목록에는 길드만 나오고 공지는 없다)",
+        any(x["id"] == gid for x in seen["guilds"]) and "길드전 모여" not in repr(seen), seen)
+    del got[:]
+    r = guild.set_notice(a, "오늘 21시에 길드전 모여 주세요", now=T0)
+    chk("  같은 글이면 아무것도 안 보낸다", got == [] and "바뀐 것이 없습니다" in r["message"], got)
+    sub_uid = next((x["user_id"] for x in db.q("SELECT user_id FROM guild_member WHERE guild_id=? AND role='sub'", (gid,))), None)
+    if sub_uid:
+        chk("부마스터도 쓴다", guild.set_notice(sub_uid, "부마스터 공지", now=T0)["ok"]
+            and guild.state(a, T0)["notice"]["text"] == "부마스터 공지")
+    plain = mkuser("공지못씀")
+    guild.join(plain, gid, now=later(29))
+    chk("일반 길드원은 못 쓴다", guild.member(plain) is not None and (err(guild.set_notice, plain, "장난") or (0,))[0] == 403)
+    guild.leave(plain)
+    guild.set_notice(a, "가" * 500, now=T0)
+    chk("너무 길면 자른다", len(guild.state(a, T0)["notice"]["text"]) == guild.NOTICE_MAX)
+    guild.set_notice(a, "   ", now=T0)
+    chk("비우면 내린다", guild.state(a, T0)["notice"] is None)
     del got[:]
     z = mkuser("자")
     guild.join(z, gid, now=later(30))

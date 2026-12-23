@@ -441,10 +441,11 @@ class GuildWindow(object):
             self.shop = None
         if keep_chat and was == "guild" and self.tab == "manage":
             # 소개를 쓰는 도중에 누가 미션을 끝냈다고 쓰던 글이 날아가면 안 된다
-            for key in ("intro",):
+            now = {"intro": g.get("intro") or "", "notice": self._notice_text()}
+            for key in ("intro", "notice"):
                 var = getattr(self, "v_" + key, None)
                 try:
-                    if var is not None and var.get() != (g.get(key) or ""):
+                    if var is not None and var.get() != now[key]:
                         self._keep[key] = var.get()
                 except tk.TclError:
                     pass
@@ -771,6 +772,30 @@ class GuildWindow(object):
         self.content.pack(fill="both", expand=True)
         self._draw_tab()
 
+    # ---------------- 길드 공지 (12/22 게시판 #1336) ----------------
+    def _notice_text(self):
+        """지금 길드 공지의 글. 없으면 빈 글 (옛 서버도)."""
+        return ((self.data or {}).get("notice") or {}).get("text") or ""
+
+    def _can_notice(self):
+        """관리 칸에 공지 쓰는 자리를 둘까: 마스터 · 부마스터, 그리고 공지를 아는 서버일 때."""
+        d = self.data or {}
+        return "notice" in d and bool((d.get("can") or {}).get("manage"))
+
+    def _notice_note(self):
+        """'가 님 · 3시간 전' - 공지 오른쪽의 작은 글."""
+        n = (self.data or {}).get("notice") or {}
+        out = []
+        if n.get("by"):
+            out.append("%s 님" % n["by"])
+        if n.get("ago") is not None:
+            out.append("방금" if int(n["ago"]) < 60 else "%s 전" % span(n["ago"]))
+        return " · ".join(out)
+
+    def save_notice(self):
+        text = self.v_notice.get()                          # (Tk 스레드에서 먼저 읽는다 - save_intro 와 같다)
+        self.act(lambda: self.app.api.guild_notice(text))
+
     def _paint_info(self):
         d = self.data or {}
         g = d.get("guild") or {}
@@ -803,6 +828,22 @@ class GuildWindow(object):
                       fg=U.FG_DIM if intro else U.FG_FAINT, font=U.FONT_S,
                       anchor="w", justify="left")
         lb.pack(fill="x", padx=14, pady=(0, 10))
+        U.wrap_to_width(lb)
+        self._paint_notice(c)
+
+    def _paint_notice(self, card):
+        """소개 아래의 공지 줄 - 길드원만 보고, 없으면 자리를 안 둔다."""
+        text = self._notice_text()
+        if not text:
+            return
+        tk.Frame(card, bg=U.LINE, height=U.h(1)).pack(fill="x", padx=14)
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x", padx=14, pady=(8, 10))
+        U.chip(row, "공지", U.ACCENT, fg=U.ACCENT_DARK, padx=7).pack(side="left", anchor="n")
+        tk.Label(row, text=self._notice_note(), bg=CARD, fg=U.FG_FAINT, font=U.FONT_XS).pack(
+            side="right", anchor="n", padx=(10, 0))
+        lb = tk.Label(row, text=text, bg=CARD, fg=U.FG, font=U.FONT_S, anchor="w", justify="left")
+        lb.pack(side="left", fill="x", expand=True, padx=(8, 0))
         U.wrap_to_width(lb)
 
     def show_tab(self, key):
@@ -2311,6 +2352,11 @@ class GuildWindow(object):
                     tk.Frame(box, bg=U.LINE, height=U.h(1)).pack(fill="x", padx=14)
                 self._request_row(box, r)
 
+        if self._can_notice():
+            self._section(inner, "길드 공지", self.NOTICE_NOTE)
+            self.v_notice = tk.StringVar(value=self._keep.pop("notice", self._notice_text()))
+            self._edit_row(inner, self.v_notice, self.save_notice)
+
         if can.get("master"):
             self._section(inner, "소개", "길드 찾기와 길드 화면 위쪽에 보입니다")
             self.v_intro = tk.StringVar(value=self._keep.pop("intro", g.get("intro") or ""))
@@ -2359,6 +2405,7 @@ class GuildWindow(object):
     FLAG_NOTE = "길드 마스터 · 부마스터가 그립니다."
     FLAG_CAN = "24 x 24 칸에 도트로 그립니다. 다시 그리면 바뀌고, 다 지우고 저장하면 깃발이 내려갑니다."
     FLAG_NONE = "아직 길드 깃발이 없습니다. "
+    NOTICE_NOTE = "길드원에게만 보입니다. 비우고 저장하면 내려갑니다"
     MODE_NOTE = "자유 가입은 누구나 바로 들어오고, 승인 필요는 마스터나 부마스터가 받아 줘야 들어옵니다."
 
     def _flag_data(self):

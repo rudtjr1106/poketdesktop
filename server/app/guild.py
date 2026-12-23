@@ -75,6 +75,7 @@ KST = datetime.timezone(datetime.timedelta(hours=9))
 
 NAME_MIN, NAME_MAX = 2, 12
 INTRO_MAX = 80
+NOTICE_MAX = 150          # 길드 공지 (12/22 게시판 #1336) - 소개보다 길게, 그래도 채팅 위에 두 줄 남짓
 MESSAGE_MAX = 60
 PAGE = 10
 CHAT_FIRST = 50            # 처음 열 때 주는 줄 수
@@ -643,6 +644,30 @@ def update(uid, intro=None, mode=None, now=None):
             else "바뀐 것이 없습니다."}
 
 
+def set_notice(uid, text, now=None):
+    """길드 공지 (12/22 게시판 #1336). 마스터 · 부마스터가 쓰고, 비우면 내린다.
+
+    소개(intro)와 달리 **길드원에게만** 보인다 - 길드 찾기 목록(_guild_public)에는 싣지 않고 state 에만 싣는다.
+    """
+    m = _need_manager(uid)
+    gid = m["guild_id"]
+    g = guild_of(gid)
+    new = _clean_text(text, NOTICE_MAX) or None
+    if new == (g["notice"] or None):
+        return {"ok": True, "message": "바뀐 것이 없습니다."}
+    db.run("UPDATE guild SET notice=?, notice_by=?, notice_at=? WHERE id=?", (new, uid, _iso(now), gid))
+    _changed(gid)
+    return {"ok": True, "message": "길드 공지를 올렸습니다." if new else "길드 공지를 내렸습니다."}
+
+
+def _notice(g, now=None):
+    """화면에 줄 공지: {text, by, ago} 또는 None."""
+    if not g["notice"]:
+        return None
+    return {"text": g["notice"], "by": _name_of(g["notice_by"]) if g["notice_by"] else None,
+            "ago": _ago(g["notice_at"], now)}
+
+
 def on_user_deleted(uid, now=None):
     """회원탈퇴 직전에 부른다. 마스터였다면 자리를 넘기고, 혼자였다면 길드를 없앤다."""
     m = member(uid)
@@ -694,7 +719,8 @@ def _stamp(gid):
     r = db.q1("SELECT COUNT(*) c FROM guild_request WHERE guild_id=?", (gid,))["c"]
     intro = zlib.crc32((g["intro"] or "").encode("utf-8"))
     flag = zlib.crc32((g["flag"] or "").encode("utf-8"))     # 깃발을 새로 그리거나 내리면 폴링하는 화면도 다시 받는다
-    return "%d.%d.%d.%x.%s.%x" % (n, r, g["points"], intro, g["join_mode"], flag)
+    notice = zlib.crc32((g["notice"] or "").encode("utf-8"))
+    return "%d.%d.%d.%x.%s.%x.%x" % (n, r, g["points"], intro, g["join_mode"], flag, notice)
 
 
 def _chat_cut(now=None):
@@ -1475,7 +1501,7 @@ def state(uid, now=None):
     base = {"me": uid, "coin": coin(uid), "money": u["money"] if u else 0,
             "createCost": config.GUILD_CREATE_COST, "max": config.GUILD_MAX_MEMBERS,
             "rejoinHours": config.GUILD_REJOIN_HOURS, "cooldown": cooldown(uid, now),
-            "limits": {"name": [NAME_MIN, NAME_MAX], "intro": INTRO_MAX,
+            "limits": {"name": [NAME_MIN, NAME_MAX], "intro": INTRO_MAX, "notice": NOTICE_MAX,
                        "chat": config.GUILD_CHAT_LEN, "subs": config.GUILD_MAX_SUBS},
             # 길드 깃발 (2.5.0): 지금 그릴 수 있나 (마스터 · 부마스터 - 사는 것 없이)
             "canFlag": False}
@@ -1527,6 +1553,7 @@ def state(uid, now=None):
     last = db.q1("SELECT MAX(id) x FROM guild_chat WHERE guild_id=?", (gid,))
     base.update({
         "guild": _guild_public(g, n=len(rows)), "role": m["role"],
+        "notice": _notice(g, now),               # 길드 공지 (12/22) - 길드원에게만. 이 열쇠가 없으면 옛 서버다
         "roleKr": ROLE_KR.get(m["role"], m["role"]),
         "members": members, "requests": reqs, "mission": ms, "pending": [],
         "chatLast": (last["x"] or 0) if last else 0, "stamp": _stamp(gid),

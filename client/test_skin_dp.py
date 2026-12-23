@@ -885,6 +885,22 @@ def guild(root):
     TBL.settle(root, 0.1)
     w.dpage.redraw()
     chk("다시 그려도 쓰던 소개는 남는다", w.v_intro.get() == "새 소개" and w.intro_box.winfo_exists())
+    # 길드 공지 (12/22 게시판 #1336): 관리 칸에서 쓰면 방 위에 띠로 뜬다
+    chk("공지가 없으면 띠도 없다", not w.notice_bar.winfo_manager() and "길드 공지" in cv_texts(w.dpage.cv))
+    w.v_notice.set("오늘 21시에 길드전 모여 주세요. " * 8)
+    w.save_notice()
+    TBL.wait(root, lambda: w._notice_text(), 5)
+    TBL.settle(root, 0.4)
+
+    def band():
+        return [x.cget("text") for f in w.notice_bar.winfo_children() for x in f.winfo_children()]
+    chk("공지 띠: 방 위에 글 · 누가 · 언제", w.notice_bar.winfo_ismapped() and "공지" in band()
+        and any("길드전 모여" in x for x in band()) and any("2시간 전" in x for x in band())
+        and w.notice_bar.winfo_y() < w.content.winfo_y(), band())
+    lb = next(x for f in w.notice_bar.winfo_children() for x in f.winfo_children() if "길드전" in x.cget("text"))
+    chk("  긴 공지도 안 잘린다", lb.winfo_reqheight() <= lb.winfo_height() and lb.winfo_reqwidth() <= lb.winfo_width() + 1,
+        (lb.winfo_reqwidth(), lb.winfo_width(), lb.winfo_reqheight(), lb.winfo_height()))
+    w.v_intro.set("새 소개")
     click_item(w.dpage.cv, "mode_approve")
     TBL.wait(root, lambda: srv.g["mode"] == "approve", 5)
     chk("가입 방식 칸을 누르면 바뀐다", srv.g["mode"] == "approve", srv.g["mode"])

@@ -1653,6 +1653,10 @@ MIGRATIONS = [
     ("guild", "flag", "ALTER TABLE guild ADD COLUMN flag TEXT"),
     ("guild", "flag_by", "ALTER TABLE guild ADD COLUMN flag_by INTEGER"),
     ("guild", "flag_at", "ALTER TABLE guild ADD COLUMN flag_at TEXT"),
+    # 길드 공지 (12/22 게시판 #1336 - guild.set_notice): 길드원에게만 보이는 한 줄 · 누가 · 언제. 옛 행은 NULL = 공지 없음
+    ("guild", "notice", "ALTER TABLE guild ADD COLUMN notice TEXT"),
+    ("guild", "notice_by", "ALTER TABLE guild ADD COLUMN notice_by INTEGER"),
+    ("guild", "notice_at", "ALTER TABLE guild ADD COLUMN notice_at TEXT"),
     # 이 야생이 어디서 왔나 (시즌 7 낚시): grass = 풀숲 / fish = 낚시로 낚았다. 옛 행은 'grass'.
     # 야생이 끝날 때(deps.end_wild) fish 면 풀숲 다음 시각을 건드리지 않는다
     ("wild", "src", "ALTER TABLE wild ADD COLUMN src TEXT NOT NULL DEFAULT 'grass'"),

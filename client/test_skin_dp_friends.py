@@ -67,7 +67,7 @@ class App(object):
     def check_live(self):
         pass
 
-    def pvp_challenge(self, uid):
+    def pvp_challenge(self, uid, on_done=None):
         self.challenged.append(uid)
 
     def live_invite(self, uid, name):

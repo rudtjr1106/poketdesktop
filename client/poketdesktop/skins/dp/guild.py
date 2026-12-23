@@ -341,13 +341,40 @@ class GuildWindow(G.GuildWindow):
         self.side_cv.bind("<Leave>", self._side_leave)
         self.info = side
         self.seg = _Menu(self, self.tabs(), self.tab)
+        # 길드 공지 띠 (12/22 게시판 #1336) - 기둥은 좁아서(소개도 한 줄로 줄인다) 방 위에 가로로 둔다. 없으면 자리도 없다
+        self.notice_bar = tk.Frame(self.body, bg=BASE_BG)
         self.content = tk.Frame(self.body, bg=BASE_BG)
         self.content.pack(fill="both", expand=True)
         self._draw_tab()
 
+    def _paint_notice_bar(self):
+        bar = getattr(self, "notice_bar", None)
+        if bar is None:
+            return
+        s = U.h
+        try:
+            self._clear(bar)
+            text = self._notice_text()
+            if not text or self._rail:                      # 길드전 지도는 자리가 빠듯하다 - 거기서는 접는다
+                bar.pack_forget()
+                return
+            bar.pack(side="top", fill="x", before=self.content)
+            box = tk.Frame(bar, bg=WHITE, highlightthickness=1, highlightbackground=GLINE, highlightcolor=GLINE, bd=0)
+            box.pack(fill="x", padx=s(12), pady=(s(10), 0))
+            tk.Label(box, text="공지", bg="#e07a28", fg=WHITE, font=font(9), padx=s(6), pady=0).pack(
+                side="left", anchor="n", padx=(s(10), 0), pady=s(8))
+            tk.Label(box, text=self._notice_note(), bg=WHITE, fg=INK2, font=font(9)).pack(
+                side="right", anchor="n", padx=s(10), pady=s(8))
+            lb = tk.Label(box, text=text, bg=WHITE, fg=INK, font=font(10), anchor="w", justify="left")
+            lb.pack(side="left", fill="x", expand=True, padx=(s(8), 0), pady=s(7))
+            U.wrap_to_width(lb)
+        except tk.TclError:
+            pass
+
     def _draw_tab(self):
         self.dpage = None
         self._set_rail(self.tab == "war")
+        self._paint_notice_bar()
         G.GuildWindow._draw_tab(self)
 
     def _set_rail(self, on):
@@ -389,6 +416,7 @@ class GuildWindow(G.GuildWindow):
 
     def _paint_info(self):
         self._paint_side()
+        self._paint_notice_bar()
 
     def _paint_side(self):
         cv = getattr(self, "side_cv", None)
@@ -1197,10 +1225,13 @@ class GuildWindow(G.GuildWindow):
         d = self.data or {}
         g = d.get("guild") or {}
         self.v_intro = tk.StringVar(value=self._keep.pop("intro", g.get("intro") or ""))
+        self.v_notice = tk.StringVar(value=self._keep.pop("notice", self._notice_text()))
         self._page(self.content, self._draw_manage)
         # 입력칸은 목록 캔버스의 자식이다 (create_window). 다시 그려도 칸은 그대로라 쓰던 글이 남는다.
         self.intro_box = K.entry(self.dpage.cv, self.v_intro)
         self.intro_box.entry.bind("<Return>", lambda _e: self.save_intro())
+        self.notice_box = K.entry(self.dpage.cv, self.v_notice)
+        self.notice_box.entry.bind("<Return>", lambda _e: self.save_notice())
 
     def _draw_manage(self, cv, w):
         s = U.h
@@ -1243,6 +1274,12 @@ class GuildWindow(G.GuildWindow):
                                    font=font(9), anchor="w")
                 yy += rh
             y += h + s(14)
+        if self._can_notice():
+            y = section(cv, x1, x2, y, "길드 공지", self.NOTICE_NOTE)
+            bw = button(cv, x2, y + s(16), "저장", self.save_notice, "blue", h=s(32)).w
+            cv.create_window(x1, y + s(1), window=self.notice_box, anchor="nw", width=x2 - x1 - bw - s(8),
+                             height=s(30))
+            y += s(46)
         if can.get("master"):
             y = section(cv, x1, x2, y, "소개", "길드 찾기와 길드 화면에 보입니다")
             bw = button(cv, x2, y + s(16), "저장", self.save_intro, "blue", h=s(32)).w
