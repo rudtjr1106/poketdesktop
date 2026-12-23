@@ -122,6 +122,15 @@ def main():
     order = [n for n in seen if n in (str(mine), str(layer.win), str(foe), str(menu))]
     chk("올리는 차례: 우리 도트 -> 상대 도트 -> 레이어 -> 메뉴 (나중에 올린 것이 위)",
         order == [str(mine), str(foe), str(layer.win), str(menu)], order)
+    # 싸우는 선수는 대기하는 도트들 위로 (12/22 게시판 #1337 - 나중에 만든 상대 도트가 우리 선봉을 덮었다)
+    mine._poket_front = True
+    got = [str(w) for w in OV.top_order(ov, [mine, layer.win, foe, menu])]
+    chk("선봉 표시: 상대 대기 도트 -> 우리 선봉 -> 레이어 -> 메뉴", got == [str(foe), str(mine), str(layer.win), str(menu)], got)
+    got = [str(w) for w in OV.top_order(ov, [mine, foe, menu])]
+    chk("  레이어가 없어도", got == [str(foe), str(mine), str(menu)], got)
+    mine._poket_front = False
+    got = [str(w) for w in OV.top_order(ov, [mine, foe, menu])]
+    chk("  표시를 떼면 만든 차례로 돌아온다", got == [str(mine), str(foe), str(menu)], got)
     ov2 = types.SimpleNamespace(root=root)               # 도트를 모르는 overlay (검사용 가짜) - 예전처럼 만든 차례
     seen = []
     OV.PLAT.keep_on_top = lambda w: seen.append(str(w))

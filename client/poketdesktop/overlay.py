@@ -1010,20 +1010,29 @@ class Pet(object):
 
 
 def top_order(ov, wins):
-    """Overlay.keep_on_top 이 올릴 차례 (나중에 올린 것이 위). 만든 차례 그대로, 다만 연출 레이어(창에
-    _poket_over - fx_layer)는 ov 의 마지막 도트 · 이름표 창 바로 뒤로 옮긴다 (게시판 #1002). 도트가 없으면 맨 앞."""
+    """Overlay.keep_on_top 이 올릴 차례 (나중에 올린 것이 위). 만든 차례 그대로, 다만 둘은 ov 의 마지막 도트 · 이름표
+    창 바로 뒤로 옮긴다:
+      · 투기장에서 싸우는 선수 (창에 _poket_front - arena._front, 12/22 게시판 #1337). 상대 대기 포켓몬은 나중에 만든
+        창이라 그냥 두면 늘 선봉을 덮는다
+      · 그 위에 연출 레이어 (_poket_over - fx_layer, 게시판 #1002)
+    도트가 없으면 맨 앞(= 맨 아래)."""
     layers = [w for w in wins if getattr(w, "_poket_over", False)]
-    if not layers:
+    front = [w for w in wins if getattr(w, "_poket_front", False) and w not in layers]
+    if not layers and not front:
         return list(wins)
-    rest = [w for w in wins if not getattr(w, "_poket_over", False)]
     mine = set()
     for p in (list((getattr(ov, "pets", None) or {}).values()) + list(getattr(ov, "extra", None) or [])
               + list((getattr(ov, "eggs", None) or {}).values())):
         for w in (getattr(p, "win", None), getattr(p, "name_win", None)):
             if w is not None:
                 mine.add(str(w))
-    last = max([i for i, w in enumerate(rest) if str(w) in mine] or [-1])
-    return rest[:last + 1] + layers + rest[last + 1:]
+    out, after = [], []
+    last = max([i for i, w in enumerate(wins) if str(w) in mine] or [-1])
+    for i, w in enumerate(wins):
+        if w in layers or w in front:
+            continue
+        (out if i <= last else after).append(w)
+    return out + front + layers + after
 
 
 class Overlay(object):

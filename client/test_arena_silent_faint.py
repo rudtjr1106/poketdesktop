@@ -97,6 +97,25 @@ def main():
     a._on_ko({"t": "ko", "side": "foe"}, lambda: None)
     chk("   체력이 남은 쪽은 ko 에서 쓰러뜨리지 않는다", a.fainted == [], a.fainted)
 
+    # 5. 링으로 나온 선수의 창에 표시를 단다 (12/22 게시판 #1337) - 교체하면 앞 선수의 표시는 떼고, 끝나면 다 뗀다
+    class Win(object):
+        pass
+    a = arena()
+    raised = []
+    a.app = type("App", (), {"overlay": type("Ov", (), {"keep_on_top": lambda self: raised.append(1)})()})()
+    p1, p2, p3 = Pet("앞"), Pet("뒤"), Pet("상대")
+    for p in (p1, p2, p3):
+        p.win, p.name_win = Win(), None
+    on = lambda: [p.name for p in (p1, p2, p3) if getattr(p.win, "_poket_front", False)]      # noqa: E731
+    a._front("me", p1)
+    a._front("foe", p3)
+    chk("5. 싸우는 두 선수가 앞이고, 바로 다시 쌓는다", on() == ["앞", "상대"] and len(raised) == 2, (on(), raised))
+    a._front("me", p2)
+    chk("   교체하면 앞 선수의 표시는 뗀다", on() == ["뒤", "상대"], on())
+    for key in list(a._fronts):
+        a._front(key, None)
+    chk("   끝나면 다 뗀다", on() == [], on())
+
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))
     return 1 if FAIL else 0
 

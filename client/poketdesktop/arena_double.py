@@ -521,7 +521,8 @@ class ArenaDouble(A.Arena):
         """소집 자리 (물러난 포켓몬이 돌아가는 자리도). 두 사람 판은 주인의 무리 안 (multi_seat), 옛 판은 Arena 그대로."""
         pos = self._group_pos(side, i) if self.trainers else None
         if pos is None:
-            return A.Arena._seat_of(self, side, i)
+            # 가운데 네 자리와 겹치지 않게 (싱글은 두 자리 - arena_layout.push_for)
+            return L.seat_point(self.ring, side, i, max(1, len(self.roster[side])), list(self.spots.values()) or None)
         return multi_seat(self.ring, side, *pos)
 
     def _entry_of(self, side, slot):
@@ -803,6 +804,7 @@ class ArenaDouble(A.Arena):
     def _to_spot(self, key, pet):
         sx, sy = self.spots.get(key) or L.duel_points(self.ring)[0 if side_of(key) == "me" else 1]
         face = self.ring["cx"] + (999 if side_of(key) == "me" else -999)
+        self._front(key, pet)
         self._go(pet, sx, sy, self._step_ms(), lambda: pet.face_towards(face))
 
     def _to_seat(self, key, pet, slot):

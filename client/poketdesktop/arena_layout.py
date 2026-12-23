@@ -19,12 +19,20 @@ ARC_SPREAD = 1.05          # 반원이 벌어지는 기본 각도 (약 ±60도)
 ARC_SPREAD_MAX = 1.48      # 화면이 좁으면 여기까지 벌린다 (약 ±85도)
 STAGE_PAD = 18
 R_MIN, R_MAX = 90, 220
+CLEAR = 0.85               # 대기 자리와 싸우는 자리가 도트 키의 이만큼은 떨어져야 선봉이 안 가린다
 
 
 # 배틀 동안 평소 활동 범위를 이만큼 넓힌다.
 # 크게 넓히면 무대가 화면을 다 차지해서 '구석에서 사는 애들' 이라는
 # 느낌이 없어진다. 열두 마리가 들어갈 만큼만 조금 넓힌다.
 GROW = 1.25
+GROW_SPRITE = 72.0         # 도트 키가 이보다 크면 무대도 그 비율로 넓힌다 (grow_for) - 큰 도트 열둘은 1.25 배로는 겹친다
+GROW_MAX = 2.1
+
+
+def grow_for(sprite_h):
+    """도트 키에 맞춘 무대 넓이. 기본 크기(72)까지는 GROW 그대로 (12/22 게시판 #1337)."""
+    return min(GROW_MAX, GROW * max(1.0, float(sprite_h or 0) / GROW_SPRITE))
 
 
 def work_for(area, screens, works):
@@ -139,12 +147,57 @@ def stagger_for(n, r, sprite_h):
     return math.sqrt(max(0.0, d * d - g * g))
 
 
-def seat_point(ring, side, i, n):
+def push_for(ring, n, spots=None):
+    """가운데서 싸우는 자리(spots, 없으면 duel_points)에 안 가리게 한 편의 자리를 통째로 바깥으로 물릴 거리(px).
+
+    링은 화면이 커도 R_MAX 라, 도트를 96 이상으로 키우면 가운데 선봉이 대기 자리와 겹쳐 안 보였다 (12/22 게시판 #1337).
+    한 자리만 밀면 어긋나게 세운 이웃(stagger_for)과 다시 겹치므로 **모두 같은 만큼** 민다. 무대 밖으로는 안 민다 -
+    모자라는 몫은 선봉을 앞에 그려서 (arena.Arena._front) 보이게 한다.
+    """
+    d = ring["sprite"] * CLEAR
+    near = [(ring["cx"] - abs(x - ring["cx"]), y) for x, y in (spots or duel_points(ring))]     # 왼쪽 편으로 접어서
+    seats = [_seat_raw(ring, i, n) for i in range(n)]
+    want = 0.0
+    for dx, sy in seats:
+        x = ring["cx"] - dx
+        for px, py in near:
+            if abs(sy - py) < d and abs(x - px) < d:
+                want = max(want, x - (px - d))
+    x1, _y1, _x2, _y2 = ring["rect"]
+    room = min(ring["cx"] - dx for dx, _sy in seats) - (x1 + ring["sprite"] / 2.0)
+    push = max(0.0, min(want, room))
+    if push >= want:
+        return push
+
+    # 자리가 모자라 다 못 민다 - 덜 밀면 오히려 싸우는 자리 위로 올라설 수 있어서, 덜 겹칠 때만 민다
+    def hits(p):
+        return sum(1 for dx, sy in seats
+                   if any(abs(sy - py) < d and abs(ring["cx"] - dx - p - px) < d for px, py in near))
+    return push if hits(push) < hits(0.0) else 0.0
+
+
+def seat_point(ring, side, i, n, spots=None):
     """반원 위 i번째 자리의 발밑 좌표. i=0 이 맨 위, i=n-1 이 맨 아래.
 
     각도로 좌우를 뒤집지 않고 dx 부호만 바꾼다. 그래야 양쪽이 정확히
     거울처럼 서고, 자리 순서가 위에서 아래로 똑같이 읽힌다.
+    spots 는 가운데서 싸우는 자리들 (더블은 넷) - 그 자리와 겹치지 않게 물린다 (push_for).
     """
+    dx, sy = _seat_raw(ring, i, n)
+    dx += push_for(ring, n, spots)
+    cx = ring["cx"] + (dx if side == "foe" else -dx)
+
+    # 마지막 안전장치. 여기까지 와서도 화면을 벗어나면 안으로 당긴다.
+    # y 는 양쪽이 같은 값이라 당겨도 거울 관계가 깨지지 않는다.
+    x1, y1, x2, y2 = ring["rect"]
+    sp = ring["sprite"]
+    sy = max(y1 + sp, min(sy, y2))
+    cx = max(x1 + sp / 2.0, min(cx, x2 - sp / 2.0))
+    return cx, sy
+
+
+def _seat_raw(ring, i, n):
+    """(가운데선에서 떨어진 거리, 발밑 y) - 물리거나 화면 안으로 당기기 전의 자리."""
     sp = spread_for(n, ring["r"], ring["h"])
     t = 0.0 if n <= 1 else (i / float(n - 1) - 0.5) * 2.0      # -1(위)~+1(아래)
     # 좁을 때만 홀수 자리를 바깥으로 밀어 앞뒤로 어긋나게 세운다.
@@ -156,17 +209,7 @@ def seat_point(ring, side, i, n):
     # 누가 어느 편인지가 안 보이면 투기장이 성립하지 않는다.
     # 가운데선에서 이만큼은 떨어져 있게 한다.
     keep = min(ring["r"] * 0.5, ring["h"] * 0.45)
-    dx = max(dx, keep)
-    cx = ring["cx"] + (dx if side == "foe" else -dx)
-    sy = ring["cy"] + dy
-
-    # 마지막 안전장치. 여기까지 와서도 화면을 벗어나면 안으로 당긴다.
-    # y 는 양쪽이 같은 값이라 당겨도 거울 관계가 깨지지 않는다.
-    x1, y1, x2, y2 = ring["rect"]
-    sp = ring["sprite"]
-    sy = max(y1 + sp, min(sy, y2))
-    cx = max(x1 + sp / 2.0, min(cx, x2 - sp / 2.0))
-    return cx, sy
+    return max(dx, keep), ring["cy"] + dy
 
 
 def duel_points(ring):

@@ -104,6 +104,20 @@ def main():
                       % (name, ring["r"], L.spread_for(6, ring["r"], sh),
                          L.stagger_for(6, ring["r"], sh), d))
 
+    # 가운데서 싸우는 선봉이 대기 자리에 가리지 않는다 (12/22 게시판 #1337). 무대는 도트가 크면 그만큼 넓어진다
+    from poketdesktop.arena_double import duel_spots
+    chk("기본 크기 도트의 무대 넓이는 예전 그대로", L.grow_for(48) == L.GROW and L.grow_for(72) == L.GROW)
+    for w, h in ((1366, 768), (1920, 1080)):
+        work = (0, 0, w, h - 48)
+        area = (w - 524, h - 412, w - 4, h - 52)
+        for sh in (48, 72, 96, 120):
+            ring = L.ring_of(L.stage_rect(area, work, L.grow_for(sh)), sh)
+            for kr, spots in (("싱글", list(L.duel_points(ring))), ("더블", list(duel_spots(ring).values()))):
+                hid = [(s, i) for s in ("me", "foe") for i in range(6)
+                       for x, y in [L.seat_point(ring, s, i, 6, spots)]
+                       if any(abs(x - px) < sh * 0.8 and abs(y - py) < sh * 0.8 for px, py in spots)]
+                chk("%dx%d 도트 %d %s: 선봉이 대기 자리에 안 가린다" % (w, h, sh, kr), not hid, hid)
+
     print("  (도트가 화면에 비해 너무 커서 겹침을 허용한 조합 %d개 —"
           " 화면 밖으로 나가지 않는 것만 확인했다)" % tight[0])
     print("\n======================================================")

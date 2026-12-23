@@ -357,7 +357,7 @@ class Arena(object):
             self.work = None
         self.work = self.work or work_area(sw, sh)
         # 평소 걸어다니는 자리에서 싸운다. 화면 한가운데로 끌어오지 않는다.
-        rect = L.stage_rect(ov.area(), self.work)
+        rect = L.stage_rect(ov.area(), self.work, L.grow_for(ov.settings["targetHeight"]))
         self.ring = L.ring_of(rect, ov.settings["targetHeight"])
         # 클릭 통과를 못 걸면 레이어 없이 싸운다. 아래는 전부
         # self.layer 가 None 이어도 도는 길이 있다.
@@ -625,9 +625,34 @@ class Arena(object):
         sx, sy = mine_pt if side == "me" else foe_pt
         self.active[side] = pet
         self.slot[side] = i
+        self._front(side, pet)
         self._walk(pet, sx, sy, STEP_IN_MS,
                    lambda: (pet.face_towards(self.ring["cx"] + (
                        999 if side == "me" else -999)), done()))
+
+    def _front(self, key, pet):
+        """링으로 나오는 선수를 대기하는 포켓몬들보다 앞에 그린다 (12/22 게시판 #1337 - 선봉이 겹쳐서 안 보인다).
+
+        도트마다 창이 하나라 나중에 만든 창이 위다 - 그냥 두면 상대 대기 포켓몬이 늘 선봉을 덮는다. 창에 표시
+        (_poket_front)를 달아 두면 쌓는 차례를 정하는 overlay.top_order 가 대기 도트와 연출 레이어 사이에 둔다 (3초마다
+        다시 쌓을 때도). '다른 창 뒤로'(petBehind) 를 켠 사람은 keep_on_top 이 올리지 않는다.
+        key = 자리 (싱글은 편, 더블은 네 자리) - 그 자리에 있던 앞 선수의 표시는 뗀다. pet=None 이면 떼기만.
+        """
+        fronts = self.__dict__.setdefault("_fronts", {})
+        for w in fronts.pop(key, ()):
+            w._poket_front = False
+        if pet is None:
+            return
+        wins = [w for w in (getattr(pet, "win", None), getattr(pet, "name_win", None)) if w is not None]
+        for w in wins:
+            w._poket_front = True
+        fronts[key] = wins
+        ov = getattr(self.app, "overlay", None)
+        try:
+            if ov is not None:
+                ov.keep_on_top()
+        except Exception as e:                              # noqa: BLE001
+            config.log("투기장 선봉 앞으로: %s" % e)
 
     def _step_out(self, side):
         """링에 서 있던 애를 자기 자리로 돌려보낸다."""
@@ -1151,6 +1176,8 @@ class Arena(object):
         # 다시 띄우던 것을 여기로 모았다 - 이름표를 띄울지는 Overlay 한
         # 곳에서 정한다(쓰러져 숨었던 도트는 위에서 창을 먼저 보였다).
         self._release_names()
+        for key in list(self.__dict__.get("_fronts") or ()):
+            self._front(key, None)
         if ov:
             ov.locked = False
         if self.on_done:
