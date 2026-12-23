@@ -224,8 +224,13 @@ class ForgetAsk(object):
         U.install_wheel(self.win)
 
     def _cap(self):
-        """창 높이의 상한. 기술 다섯 개는 한눈에 보이게 화면 높이까지 쓴다."""
-        return self.win.winfo_screenheight() - SCREEN_PAD
+        """창 높이의 상한. 기술 다섯 개는 한눈에 보이게 작업 영역 높이까지 쓴다.
+
+        화면 높이로 재면 안 된다 (12/23 게시판 #1343 '기존 기술 결정이 안 된다'): 1366x768 · 배율 125% 에서 창이
+        작업표시줄 뒤까지 커져서 맨 아래 '결정' 단추가 통째로 가려졌다. 작업표시줄 · 독과 창 제목줄을 뺀다.
+        """
+        x1, y1, x2, y2 = U.work_rect(self.win)
+        return min(self.win.winfo_screenheight() - SCREEN_PAD, (y2 - y1) - U.CHROME_H)
 
     def _resize(self, h):
         """창 높이를 h 로 못 박는다.
@@ -247,7 +252,7 @@ class ForgetAsk(object):
         # 설정 '창을 띄울 화면' 의 가운데 (게시판 #1060, 듀얼 모니터 - 고르지 않았으면 주 화면)
         x1, y1, x2, y2 = U.work_rect(self.win)
         self.win.geometry("%dx%d+%d+%d" % (W, h, x1 + max(0, (x2 - x1 - W) // 2),
-                                           y1 + max(0, (y2 - y1 - h) // 3)))
+                                           y1 + max(0, (y2 - y1 - U.CHROME_H - h) // 3)))
         # **update_idletasks 로는 모자란다.** 창 크기는 창 관리자가
         # 나중에 알려 준다(ConfigureNotify). idle 만 돌리면 그 소식을
         # 못 받아서, 바로 재면 옛 크기가 나온다.

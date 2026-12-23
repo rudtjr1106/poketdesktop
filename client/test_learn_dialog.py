@@ -189,7 +189,8 @@ def main():
     # 같이 들어서 내용보다 190px 쯤 더 든다. 그걸 빼먹고 재는 바람에,
     # 창이 화면 상한에 걸려 줄어든 것을 검사가 버그로 읽었다. 창이
     # 상한에 안 걸렸을 때만 '다 보여야 한다' 고 따진다.
-    cap = root.winfo_screenheight() - ui_learn.SCREEN_PAD
+    x1, y1, x2, y2 = U.work_rect(root)
+    cap = min(root.winfo_screenheight() - ui_learn.SCREEN_PAD, (y2 - y1) - U.CHROME_H)
     print("  화면 %d · 상한 %d · 창 %d · 내용 %d · 보이는 %d"
           % (root.winfo_screenheight(), cap, size[1], need, seen))
     if size[1] < cap:
@@ -197,6 +198,26 @@ def main():
             "보이는 %d < 필요한 %d" % (seen, need))
     else:
         print("  건너뜀 화면이 작아 창이 상한(%d)에 걸렸다. 굴려서 본다." % cap)
+
+    print("\n=== 작업표시줄이 있는 작은 화면 (12/23 게시판 #1343 - '결정' 단추가 작업표시줄 뒤에 숨었다)")
+    # 배율 125% 의 1366x768: 작업 영역은 708 이고 글씨가 커서 내용이 다 안 들어간다. 창 제목줄까지 쳐서 단추 줄이 보여야 한다.
+    real = U.work_rect
+    for work in ((0, 0, 1366, 708), (0, 0, 1280, 560), (0, 40, 1366, 768)):
+        U.work_rect = lambda _w, a=work: a
+        try:
+            d = ui_learn.ForgetAsk(root, "피카츄", longest[0], longest[1:], dex)
+            d.win.update()
+            d._fit()
+            d.win.update()
+            h = d.win.winfo_height()
+            b = getattr(d.ok_btn, "holder", d.ok_btn)
+            low = b.winfo_rooty() - d.win.winfo_rooty() + b.winfo_height()
+            top = work[1] + max(0, (work[3] - work[1] - U.CHROME_H - h) // 3)
+            chk("작업 영역 %d: 창(%d) + 제목줄이 그 안이고 '결정' 단추가 보인다" % (work[3] - work[1], h),
+                top + U.CHROME_H + h <= work[3] and top + U.CHROME_H + low <= work[3] and low <= h, (top, h, low))
+            d.win.destroy()
+        finally:
+            U.work_rect = real
 
     print("\n=== 분류가 보인다 (물리·특수·변화 한 창에)")
     # 분류가 다른 것만 골라 담는다. 셋이 다 나와야 한다.
