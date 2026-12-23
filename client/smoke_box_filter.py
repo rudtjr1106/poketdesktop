@@ -508,7 +508,8 @@ def main():
     rows = win._type_rows()
     chk("첫 줄은 '전체' 이고 지금 골라져 있다",
         rows[0]["text"] == "전체" and rows[0]["checked"] is True, rows[0])
-    chk("구분선 다음에 타입들", rows[1] is None and len(rows) == 2 + len(win.type_choices), len(rows))
+    chk("그 아래 '메가진화 가능' (12/22 게시판 #1326)", rows[1]["text"] == "메가진화 가능" and not rows[1]["checked"], rows[1])
+    chk("구분선 다음에 타입들", rows[2] is None and len(rows) == 3 + len(win.type_choices), len(rows))
     chk("단추 글씨", "전체" in win.btn_type.label.cget("text"), win.btn_type.label.cget("text"))
 
     print("-- 타입 (박스에만 걸린다)")
@@ -523,6 +524,12 @@ def main():
     win._set_type("GRASS")
     settle_rows(root, win)
     chk("풀이면 박스는 이상해씨만", shown(win) == [1, 2, 3, 4], shown(win))
+    win._type_rows()[1]["command"]()
+    settle_rows(root, win)
+    chk("메가진화 가능이면 박스는 리자몽만, 단추 글씨도 바뀐다", shown(win) == [1, 2, 3, 6]
+        and win.btn_type.label.cget("text").startswith("타입: 메가진화"), (shown(win), win.btn_type.label.cget("text")))
+    win._refresh_filter_bar()
+    chk("  목록을 다시 받아도 풀리지 않는다", win.f_type == box_filter.MEGA and win._type_rows()[1]["checked"], win.f_type)
     win._set_type(None)
     settle_rows(root, win)
     chk("전체로 돌리면 여섯", shown(win) == [1, 2, 3, 4, 5, 6], shown(win))

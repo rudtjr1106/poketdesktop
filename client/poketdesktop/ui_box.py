@@ -1671,21 +1671,26 @@ class BoxWindow(object):
         dex = self.app.dex
         _party, box = box_filter.split(self.mons)
         self.type_choices = box_filter.types_present(box, dex)
-        if self.f_type and self.f_type not in self.type_choices:
+        if self.f_type and self.f_type != box_filter.MEGA and self.f_type not in self.type_choices:
             self.f_type = None
         self._show_type()
 
     def _show_type(self):
         dex = self.app.dex
-        name = (dex.type_name(self.f_type) if (dex and self.f_type)
-                else (self.f_type or "전체"))
+        if self.f_type == box_filter.MEGA:
+            name = "메가진화"                 # (목록의 '메가진화 가능' - 단추는 좁아서 줄여 적는다)
+        else:
+            name = (dex.type_name(self.f_type) if (dex and self.f_type)
+                    else (self.f_type or "전체"))
         self.btn_type.configure(text="타입: %s" % name)
 
     def _type_rows(self):
-        """드롭다운 줄 목록. 맨 위가 '전체', 그 아래 박스에 있는 타입."""
+        """드롭다운 줄 목록. 맨 위가 '전체' · '메가진화 가능'(12/22 게시판 #1326), 그 아래 박스에 있는 타입."""
         dex = self.app.dex
         rows = [{"text": "전체", "checked": self.f_type is None,
-                 "command": lambda: self._set_type(None)}]
+                 "command": lambda: self._set_type(None)},
+                {"text": box_filter.MEGA_KR, "checked": self.f_type == box_filter.MEGA,
+                 "command": lambda: self._set_type(box_filter.MEGA)}]
         if self.type_choices:
             rows.append(None)
         for t in self.type_choices:

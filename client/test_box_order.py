@@ -80,6 +80,7 @@ def main():
     w.app = type("A", (), {"dex": DEX, "settings": {"boxOrder": "num"}})()
     w.mons = BOX0 + OTHER
     w.f_type, w.f_query, w.sort, w.box_no, w.rank_page = None, Q(), None, 0, 0
+    w.f_fav = False
     w._paint_page = lambda total: None
     w.box_size = lambda: 30
     w.box_count = lambda: 2

@@ -78,6 +78,17 @@ def main():
     chk("둘 다 걸면 둘 다 맞아야", [m["num"] for m in F.apply(mons, dex, "FIRE", "리자몽")] == [6])
     chk("타입은 맞는데 이름이 다르면 없음", F.apply(mons, dex, "FIRE", "꼬부기") == [])
 
+    print("-- 메가진화 가능한 것만 (12/22 게시판 #1326)")
+    chk("리자몽만 (진화 전 파이리 · 이상해씨 · 꼬부기는 아니다)",
+        [m["num"] for m in F.apply(mons, dex, type_id=F.MEGA)] == [6], [m["num"] for m in F.apply(mons, dex, type_id=F.MEGA)])
+    chk("이름과 같이 걸 수 있다", F.apply(mons, dex, F.MEGA, "꼬부기") == []
+        and [m["num"] for m in F.apply(mons, dex, F.MEGA, "리자")] == [6])
+    chk("스톤이 없어도 되는 레쿠쟈도 나온다", F.can_mega(mon(dex, 384), dex))
+    chk("메가 폼이 있는 종 모두", all(F.can_mega({"species": k}, dex) for k in dex.mega_of) and len(dex.mega_of) > 40)
+    chk("진짜 타입과 안 겹친다", all(F.MEGA not in (dex.get(n).get("types") or []) for n in (1, 4, 7, 25, 6)))
+    chk("도감이 없거나 알이어도 안 터진다", not F.can_mega(mons[5], None)
+        and F.apply([{"id": -3, "isEgg": True}], dex, F.MEGA) == [])
+
     print("-- 갖고 있는 타입만")
     types = F.types_present(mons, dex)
     chk("불꽃·물·풀·전기·노말·비행·독", set(types) == {"FIRE", "WATER", "GRASS", "POISON", "ELECTRIC", "NORMAL", "FLYING"}, types)

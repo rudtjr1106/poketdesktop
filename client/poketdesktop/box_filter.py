@@ -10,6 +10,17 @@
 """
 
 
+# 타입 목록에 같이 서는 '메가진화 가능' (12/22 게시판 #1326). 진짜 타입 id 와 안 겹치게 @ 를 붙인다.
+# 거르기 줄에는 단추를 더 놓을 자리가 없다 (좁은 창 · 테마들은 '★만' 도 '★' 로 줄인다) - 그래서 타입 목록 안에 둔다.
+MEGA = "@mega"
+MEGA_KR = "메가진화 가능"
+
+
+def can_mega(mon, dex):
+    """메가진화할 수 있는 **종**인가 (메가스톤 · 유대 미션과 상관없이 - 메가스톤을 누구에게 줄지 고르려고 찾는다)."""
+    return bool((getattr(dex, "mega_of", None) or {}).get(_species(mon, dex).get("internal")))
+
+
 def _norm(s):
     """비교용. 빈칸을 없애고 소문자로. 한글은 그대로다."""
     return "".join((s or "").split()).lower()
@@ -34,7 +45,10 @@ def matches(mon, dex, type_id=None, query="", fav=False):
     if fav and not mon.get("favorite"):
         return False
     sp = _species(mon, dex)
-    if type_id:
+    if type_id == MEGA:
+        if not can_mega(mon, dex):
+            return False
+    elif type_id:
         if type_id not in (sp.get("types") or []):
             return False
     q = _norm(query)
