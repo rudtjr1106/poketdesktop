@@ -730,6 +730,16 @@ def team4_checks(root, host, tw):
     if not DP:
         bad = squeezed(tw.win)
         chk("  눌린 위젯 없음 (네 마리 창)", not bad, bad[:3])
+        # 창이 낮으면 줄어드는 것은 목록이다 - 두 줄로 접힌 아래 안내 줄이 눌려 잘리면 안 된다 (윈도우 1024x768 에서 그랬다)
+        geo = tw.win.winfo_geometry()
+        tw.win.geometry("%dx%d" % (U.h(tw.SIZE[2]), U.h(tw.SIZE[3])))
+        tw.say(" ".join([ui_season.MOVE_HINT] * 3))      # 맥은 글꼴이 작아 한 번으로는 안 접힌다
+        settle(root, 0.3)
+        bad = squeezed(tw.win)
+        chk("  눌린 위젯 없음 (네 마리 창 · 가장 작은 크기)", not bad, bad[:3])
+        tw.win.geometry(geo.split("+")[0])
+        tw.say(*tw.team_hint())
+        settle(root, 0.2)
     tw.save()
     pump(root, lambda: host.api.sent2 and tw.registered)
     chk("넷이면 pvp2_set_team 으로 고른 차례 그대로", host.api.sent2 == [[5, 1, 2, 3]] and tw.registered
