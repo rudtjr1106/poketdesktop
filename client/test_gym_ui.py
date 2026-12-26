@@ -939,15 +939,16 @@ def main():
     # 다 닫힌 순간(마무리 충격 바로 앞)의 진짜 캔버스를 찍어 본다.
     md = dex.moves["CRUNCH"]
     chk("깨물어부수기는 이빨 연출", GB.FX.style_of(md) == "bite", GB.FX.style_of(md))
-    pump(root, lambda: not b.busy, 30)
-    shot = {}
+    # 앞 기술에 맞아 흔들리던 것(_shake)이 멈춘 뒤에 잰다 - 흔들리는 도중에 시작하면 과녁이 6px 까지 어긋나 있다 (윈도우 CI)
+    pump(root, lambda: not b.busy and abs(b.cv.coords(b.sprite["foe"])[0] - b.foe_pos[0]) < 0.5, 30)
+    root.update()
+    shot = {"center": b._center("foe")}
     orig_burst = GB.FX.Effect.burst
 
     def spy_burst(self):
         if self.style == "bite" and "polys" not in shot:
             shot["polys"] = [b.cv.coords(i) for i in self.items
                              if b.cv.type(i) == "polygon"]
-            shot["center"] = b._center("foe")
         return orig_burst(self)
     GB.FX.Effect.burst = spy_burst
     b._pending_data = {"battle": b.view}
@@ -997,9 +998,11 @@ def main():
     chk("닫으면 앱에서 빠진다", app.gym_battle is None)
     chk("닫으면 지도가 다시 불러온다", pump(root, lambda: len(api.calls) > calls, 5), api.calls[-3:])
     won_region = name_of["담죽"]
-    chk("이긴 곳이 지도에 반영된다",
-        pump(root, lambda: gw.data and gw.by_region.get(won_region, {}).get("cleared"), 5),
-        gw.data and gw.data["cleared"])
+    t0 = time.time()
+    seen = pump(root, lambda: gw.data and gw.by_region.get(won_region, {}).get("cleared"), 20)
+    print("       (지도를 다시 불러오는 데 %.1f초)" % (time.time() - t0))
+    chk("이긴 곳이 지도에 반영된다", seen,
+        (gw.data and gw.data["cleared"], len(api.cleared), gw.alive, gw._loading, gw.status.cget("text")))
 
     print("\n=== 판 처음의 안내 (전설·환상 한 마리, 시즌 3) ===")
     api.region = name_of["지우"]

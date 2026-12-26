@@ -26,6 +26,7 @@
   6. root 가 없어지면 확인 함수는 False 를 돌려주고 멈춘다 (오류를 안 낸다).
 """
 import os
+import re
 import sys
 import tempfile
 import time
@@ -61,6 +62,12 @@ def chk(name, cond, got=""):
 
 def scaling(root):
     return float(root.tk.call("tk", "scaling"))
+
+
+def near(a, b):
+    """같은 배율인가. Tk 은 scaling 을 화면 폭의 정수 mm 로 들고 있어 2.0 을 넣어도 폭이 좁은 화면(CI 의 맥 1024)에서는 1.996 으로
+    읽힌다 - platform_win.pin_tk_scaling 과 같은 상대 1% 로 본다 (진짜 배율은 25% 씩 바뀐다)."""
+    return abs(a - b) <= abs(b) * 0.01
 
 
 def pump(root, ms):
@@ -161,13 +168,13 @@ def main():
         root.tk.call("tk", "scaling", other)
         pump(root, 150)
         chk("%s 는 아무것도 안 한다 (확인 함수 없음 · 되돌리지 않음)" % PLAT.NAME,
-            got is None and getattr(root, "_pin_tk_scaling", None) is None and abs(scaling(root) - other) < 1e-3,
+            got is None and getattr(root, "_pin_tk_scaling", None) is None and near(scaling(root), other),
             (got, scaling(root)))
         w = tk.Toplevel(root)
         try:
             U.style_window(w, "확인 함수 없는 root", 200, 120)
             chk("  확인 함수가 없어도 style_window 는 그대로 (배율도 안 건드린다)",
-                w.title() == "확인 함수 없는 root" and abs(scaling(root) - other) < 1e-3, scaling(root))
+                w.title() == "확인 함수 없는 root" and near(scaling(root), other), scaling(root))
         except Exception as e:                              # noqa: BLE001
             chk("  확인 함수가 없어도 style_window 는 그대로 (배율도 안 건드린다)", False, repr(e))
         w.destroy()
@@ -222,26 +229,27 @@ def main():
     chk("확인 함수를 돌려주고 root 에 둔다", callable(check) and getattr(root, "_pin_tk_scaling", None) is check)
     chk("두 번 불러도 같은 확인 함수 (고리는 하나)", platform_win.pin_tk_scaling(root, 50) is check)
     root.tk.call("tk", "scaling", other)
-    chk("바꾼 직후에는 %.3f" % other, abs(scaling(root) - other) < 1e-3, scaling(root))
+    chk("바꾼 직후에는 %.3f" % other, near(scaling(root), other), scaling(root))
     if sys.platform == "win32":
         chk("  (윈도우) 이때 새로 만드는 글꼴은 크기가 다르다 - 섞임의 원인", linespace(root, font) != lines0,
             (lines0, linespace(root, font)))
     pump(root, 250)
-    chk("after 뒤 켤 때 값 %.3f 로 돌아온다" % want, abs(scaling(root) - want) < 1e-3, scaling(root))
+    chk("after 뒤 켤 때 값 %.3f 로 돌아온다" % want, near(scaling(root), want), scaling(root))
     log = log_text()
-    chk("로그에 '되돌림' 이 남는다", "tk scaling %.3f -> %.3f 되돌림" % (other, want) in log, log[-200:])
+    said = re.findall(r"tk scaling ([\d.]+) -> ([\d.]+) 되돌림", log)
+    chk("로그에 '되돌림' 이 남는다", bool(said) and near(float(said[-1][0]), other) and near(float(said[-1][1]), want), log[-200:])
     n = log.count("되돌림")
     pump(root, 200)
     chk("같은 값이면 로그를 더 안 남긴다", log_text().count("되돌림") == n, log_text().count("되돌림"))
     root.tk.call("tk", "scaling", other)
     pump(root, 250)
-    chk("또 바뀌어도 또 되돌린다 (고리가 계속 돈다)", abs(scaling(root) - want) < 1e-3, scaling(root))
+    chk("또 바뀌어도 또 되돌린다 (고리가 계속 돈다)", near(scaling(root), want), scaling(root))
 
     print("\n=== 4. 바뀐 직후 여는 창 - style_window 가 먼저 되돌린다 ===")
     root.tk.call("tk", "scaling", other)
     win = tk.Toplevel(root)
     U.style_window(win, "배율 시험", 300, 200)
-    chk("style_window 가 고리를 기다리지 않고 되돌린다", abs(scaling(root) - want) < 1e-3, scaling(root))
+    chk("style_window 가 고리를 기다리지 않고 되돌린다", near(scaling(root), want), scaling(root))
     chk("  그 창의 글꼴은 켤 때 크기 (줄 높이가 같다)", linespace(root, font) == lines0,
         (lines0, linespace(root, font)))
     lab = tk.Label(win, text="리자몽 별명 짓기", font=U.FONT_S)

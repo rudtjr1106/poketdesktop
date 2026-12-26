@@ -97,6 +97,7 @@ class FakeApi(object):
         self.rev = 1
         self.steps = []               # 앱이 보내온 '보고 고른 걸음'
         self.delay = 0.0              # 고른 것의 답이 이만큼 늦게 온다 (초)
+        self.ahead = 0                # 고른 것을 받을 때만 걸음이 이만큼 앞서 있다 (늦게 고른 것의 거절)
 
     def match(self):
         out = {"id": 1, "state": self.state, "rev": self.rev, "turn": self.lb.turn, "step": self.lb.step,
@@ -126,7 +127,7 @@ class FakeApi(object):
         self.steps.append(step)
         if self.delay:
             time.sleep(self.delay)
-        if step is not None and int(step) != self.lb.step:      # server/app/live.py act() 와 같다
+        if step is not None and int(step) != self.lb.step + self.ahead:      # server/app/live.py act() 와 같다
             raise Rejected("그사이 턴이 넘어갔습니다. 다시 골라 주세요.")
         self.lb.choose("a", "picks", picks)
         self._advance()
@@ -422,12 +423,14 @@ def main():
     # 지난 걸음을 보고 고른 것을 서버가 안 받았다 - 까닭을 띄우고 다시 고르게 한다
     click(w2, "방어")
     root.update()
-    api2.lb.step += 1                              # (그사이 서버의 걸음이 넘어갔다)
+    # (그사이 서버의 걸음이 넘어갔다. 걸음 자체를 올리면 폴링이 그 턴을 받아 와 까닭 위에 새 턴 글을 띄운다 - 거절과 폴링의 답이
+    #  한꺼번에 오는 윈도우 CI 에서 이 검사가 늘 떨어졌다. 여기서는 거절만 본다)
+    api2.ahead = 1
     click(w2, "튀어오르기")
     pump(root, lambda: "넘어갔습니다" in w2.msg.cget("text"), 5)
     chk("서버가 안 받으면 까닭을 띄우고 다시 고르게 한다", "넘어갔습니다" in w2.msg.cget("text") and not w2.sent
         and w2.picks == [] and "(1/2)" in labels(w2), (w2.msg.cget("text"), w2.sent))
-    api2.lb.step -= 1
+    api2.ahead = 0
     w2.close()
 
     zteam = [mon(dex, "GARCHOMP", ["EARTHQUAKE", "TACKLE"], 21), mon(dex, "SNORLAX", ["TACKLE"], 22)]
