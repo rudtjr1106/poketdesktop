@@ -1139,6 +1139,7 @@ jobs:
           exit ${bad:-0}
 
       - name: 서버 띄우기
+        if: ${{ !cancelled() }}
         env:
           POKET_DB: /tmp/poket-test.db
           POKET_POKEDEX: ${{ github.workspace }}/server/data/pokedex.json

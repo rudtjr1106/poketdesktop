@@ -337,7 +337,7 @@ class FakeBox(object):
         self.root, self.app = root, app
         self.done = []
 
-    def _after(self, msg):
+    def _after(self, msg, ids=None):
         return lambda r, err: self.done.append((msg, err))
 
 

@@ -337,8 +337,8 @@ def main():
     old_chance = config.RAID_EGG_CHANCE
     config.RAID_EGG_CHANCE = 1.0
     try:
-        wrow = raid.tick(wrow, at(win_day, 11, 0, 2) + datetime.timedelta(
-            seconds=config.RAID_ROUND_SEC + 2))
+        # 기술은 서버가 대신 고른다 - 셋이 다 빗나가거나 안 통하는 라운드가 가끔 있어 (CI 12/26) 쓰러질 때까지 몇 번 돈다
+        wrow, _t = play(wrow, w, at(win_day, 11, 0, 3), limit=12)
     finally:
         config.RAID_EGG_CHANCE = old_chance
     chk("보스를 쓰러뜨린다", wrow["result"] == "won", wrow["result"])
