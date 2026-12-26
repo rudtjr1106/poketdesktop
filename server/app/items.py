@@ -425,16 +425,23 @@ def give_desk_tools(uid, now=None):
     if not new:
         return []
     title, msg = tool_gift_text(new)
+    given = []
     for k, iid in enumerate(new):
         try:
-            db.run("INSERT INTO gift (user_id, kind, item_id, count, title, message, created_at)"
-                   " VALUES (?,?,?,?,?,?,?)", (uid, "item", iid, 1, title, msg, now))
+            # 표시(user_reward)를 쓰고 선물을 넣기까지 사이에 들어온 다른 요청은 '표시만 있고 도구가 없다' 를 보고
+            # 잃은 줄 알고 또 넣었다 (운영에서 다섯 사람이 둘 · 셋씩, 12/26). 없을 때만 넣는 것을 한 문장으로 한다.
+            cur = db.run("INSERT INTO gift (user_id, kind, item_id, count, title, message, created_at)"
+                         " SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS"
+                         " (SELECT 1 FROM gift WHERE user_id=? AND kind='item' AND item_id=?)",
+                         (uid, "item", iid, 1, title, msg, now, uid, iid))
         except Exception:
             for back in new[k:]:            # 이것과 아직 못 넣은 것의 표시를 지운다 (다음 카드에서 다시)
                 db.run("DELETE FROM user_reward WHERE user_id=? AND kind=? AND rid=?", (uid, TOOL_KIND, back))
             raise
         _tools_seen.add((uid, iid))
-    return new
+        if getattr(cur, "rowcount", 1) > 0:
+            given.append(iid)
+    return given
 
 
 def mark_seen(uid, species, caught, now):
