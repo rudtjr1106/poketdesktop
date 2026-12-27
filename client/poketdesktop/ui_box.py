@@ -139,17 +139,7 @@ def _text_width(widget, text, font):
     return f.measure(text)
 
 
-def _pad_x(w):
-    """pack 으로 담긴 위젯의 좌우 여백 합 (padx=6 은 양쪽 12, padx=(0, 6) 은 6)."""
-    try:
-        p = w.pack_info().get("padx", 0)
-    except tk.TclError:
-        return 0
-    try:
-        bits = [int(float(x)) for x in (p if isinstance(p, (tuple, list)) else str(p).split())]
-    except (TypeError, ValueError):
-        return 0
-    return 2 * bits[0] if len(bits) == 1 else sum(bits)
+_pad_x = U.pad_x
 
 
 def _species_of(dex, mon):
@@ -1294,7 +1284,7 @@ class BoxWindow(object):
                 b.pack(in_=mh, side="right", padx=(0, 6))
             else:
                 self._mh2.pack(fill="x", after=mh, pady=(0, 5))
-                b.pack(in_=self._mh2, side="right")
+                b.pack(in_=self._mh2, side="right", padx=0)      # padx 를 안 주면 한 줄일 때의 (0, 6) 이 남아 6px 들어간다
         except tk.TclError:
             pass
 

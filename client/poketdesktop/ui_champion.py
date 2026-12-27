@@ -616,7 +616,8 @@ class LeagueWindow(object):
         note = ("더블배틀: 두 마리씩 내보내고, 전적과 순위는 싱글과 따로 셉니다." if double else
                 "" if has2 else "더블배틀은 서버가 준비되면 열립니다.")
         if note:
-            tk.Label(tabs, text=note, bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w").pack(side="left", padx=(6, 0))
+            wrap(tk.Label(tabs, text=note, bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w", justify="left",
+                          wraplength=wl - U.h(150))).pack(side="left", fill="x", expand=True, padx=(6, 0))
 
         # [상대 찾기]
         row = tk.Frame(self.body, bg=U.BG)

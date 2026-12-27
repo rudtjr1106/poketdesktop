@@ -214,31 +214,57 @@ class TmWindow(object):
         self.shop_note = tk.Label(bar, text="상점에서 살 수 없습니다.",
                                   bg=U.BG2, fg=U.FG_FAINT, font=U.FONT_XS)
         self.shop_note.pack(side="right", padx=(0, 12))
-        self._note_need = None
+        self._head_need = {}
         # 배치가 끝난 뒤에 본다 - 머리줄 크기가 바뀌는 순간에는 안쪽 위젯 폭이 아직 옛 값이다
-        later = lambda _e=None: bar.after_idle(lambda: self._fit_shop_note(bar))   # noqa: E731
-        bar.bind("<Configure>", later, add="+")
-        self.shop_note.bind("<Configure>", later, add="+")
+        self._head_later = lambda _e=None: bar.after_idle(lambda: self._fit_head(bar))
+        bar.bind("<Configure>", self._head_later, add="+")
+        for w in (self.shop_note, self.count_lbl, self.type_btn.holder):       # 글이 바뀌면 옆으로 밀리거나 폭이 바뀐다
+            w.bind("<Configure>", self._head_later, add="+")
         tk.Frame(self.win, bg=U.LINE2, height=U.h(2)).pack(fill="x")
 
-    def _fit_shop_note(self, bar):
-        """머리줄이 모자라면 '상점에서 살 수 없습니다.' 를 숨긴다 (2.2.1). 글자를 '아주 크게' 하고 창이 작으면
-        (윈도우 CI 에서 잼: 188px 이 177px 로) 이 글이 잘렸다 - 글꼴은 줄이지 않는다. 맨 나중에 담겨 자리가
-        모자라면 먼저 눌리므로, 눌린 만큼을 기억했다가 머리줄이 그만큼 넓어지면 다시 보인다."""
-        lbl = getattr(self, "shop_note", None)
-        if lbl is None:
-            return
+    # 머리줄이 모자랄 때 차례로 줄인다 (_fit_head): 0 그대로 · 1 '상점에서 살 수 없습니다.' 를 뺀다 ·
+    # 2 '타입: 전체' -> '타입' · 3 모은 수를 뺀다. 테마(skins)는 제 판에 그리므로 늘 0 이다.
+    _head_lv = 0
+
+    def _head_later(self, _e=None):
+        """머리줄을 다시 재라고 걸어 둔다 (기본 창만 - _build 가 갈아 끼운다)."""
+
+    def _fit_head(self, bar):
+        """머리줄에 다 안 들어가면 덜 급한 것부터 줄인다 (2.2.1 에는 '상점에서 …' 글만 뺐다). 글자를 '아주 크게' 하고 창이
+        작으면 윈도우에서 그 글을 빼고도 '타입' 단추가 84px 에서 14px 로 눌렸다 (12/26 CI - 12/17 에 줄 세우기 단추가
+        늘었다). pack 은 모자라면 나중에 담은 것부터 누른다. 글꼴은 줄이지 않는다. 줄이기 전의 폭을 기억했다가
+        머리줄이 그만큼 넓어지면 한 칸씩 되돌린다."""
         try:
             w = bar.winfo_width()
-            if self._note_need is None:
-                if lbl.winfo_ismapped() and 1 < lbl.winfo_width() < lbl.winfo_reqwidth():
-                    self._note_need = w + lbl.winfo_reqwidth() - lbl.winfo_width()
-                    lbl.pack_forget()
-            elif w >= self._note_need:
-                self._note_need = None
-                lbl.pack(side="right", padx=(0, 12))
+            if w <= 1:
+                return
+            lv = self._head_lv
+            need = self._head_need[lv] = sum(s.winfo_reqwidth() + U.pad_x(s) for s in bar.pack_slaves())
+            if need > w and lv < 3:
+                lv += 1
+            elif lv and w >= self._head_need.get(lv - 1, 0):
+                lv -= 1
+            else:
+                return
+            self._head_lv = lv
+            if lv >= 1:
+                self.shop_note.pack_forget()
+            else:
+                self.shop_note.pack(side="right", padx=(0, 12))
+            if lv >= 3:
+                self.count_lbl.pack_forget()
+            elif not self.count_lbl.winfo_manager():
+                self.count_lbl.pack(side="left", padx=(10 if not self._switch else 0, 0))
+            self._paint_filters()                   # 끝에 _head_later 로 다시 잰다
         except tk.TclError:
             pass
+
+    def _paint_filters(self):
+        """타입 · 분류 단추의 글. 머리줄이 좁으면 앞말을 뺀다 ('타입' · '불꽃')."""
+        for b, what, v in ((self.type_btn, "타입", TYPE_KR.get(self.f_type, self.f_type)),
+                           (self.cat_btn, "분류", CAT_KR.get(self.f_cat, self.f_cat))):
+            b.configure(text=(v or what) if self._head_lv >= 2 else "%s: %s" % (what, v or "전체"))
+        self._head_later()
 
     def _bottom(self):
         f = tk.Frame(self.win, bg=U.BG2, height=U.h(44))
@@ -519,12 +545,12 @@ class TmWindow(object):
 
     def _set_type(self, t):
         self.f_type = t
-        self.type_btn.configure(text="타입: %s" % (TYPE_KR.get(t, t) if t else "전체"))
+        self._paint_filters()
         self._show_rows()
 
     def _set_cat(self, c):
         self.f_cat = c
-        self.cat_btn.configure(text="분류: %s" % (CAT_KR.get(c, c) if c else "전체"))
+        self._paint_filters()
         self._show_rows()
 
     def _paint_list(self):
