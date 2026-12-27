@@ -99,7 +99,7 @@ def scroll_part(root):
 
     hcv = tk.Canvas(top, width=200, height=40, highlightthickness=0)
     hsb = K.Scroll(top, hcv, "#ffffff", orient="horizontal")
-    hsb.pack(side="bottom", fill="x")
+    hsb.pack(side="bottom", fill="x", before=fr)      # 목록(expand)보다 먼저 자리를 받는다 - 아니면 윈도우에서 폭이 1 이다
     hcv.configure(scrollregion=(0, 0, 2000, 40), xscrollcommand=hsb.set)
     top.update()
     hsb._press(ev(x=hsb.winfo_width() // 2))

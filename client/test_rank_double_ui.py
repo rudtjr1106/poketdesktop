@@ -728,6 +728,7 @@ def team4_checks(root, host, tw):
     tw.toggle(6)
     tw.toggle(3)
     if not DP:
+        settle(root, 0.3)                           # 안내 글이 방금 바뀌었다 - 접힌 높이로 다시 놓인 뒤에 잰다
         bad = squeezed(tw.win)
         chk("  눌린 위젯 없음 (네 마리 창)", not bad, bad[:3])
         # 창이 낮으면 줄어드는 것은 목록이다 - 두 줄로 접힌 아래 안내 줄이 눌려 잘리면 안 된다 (윈도우 1024x768 에서 그랬다)

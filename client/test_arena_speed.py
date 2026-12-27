@@ -82,6 +82,11 @@ def main():
         chk("'1배속' 으로 시작", sp.speed_lbl is not None and sp.speed_lbl.cget("text") == "1배속",
             sp.speed_lbl and sp.speed_lbl.cget("text"))
         seq = []
+        end = time.time() + 5                           # 떠서 그려진 뒤에 누른다 (안 뜬 창에 보낸 첫 클릭은 윈도우가 버린다)
+        while time.time() < end and not sp.speed_lbl.winfo_viewable():
+            root.update()
+            time.sleep(0.01)
+        root.update()
         for _ in range(3):
             sp.speed_lbl.event_generate("<Button-1>")
             root.update()
