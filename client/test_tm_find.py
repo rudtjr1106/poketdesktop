@@ -109,12 +109,14 @@ def head_fit(root, top, tm):
     """머리줄이 모자라면 덜 급한 것부터 줄이고, 넓어지면 되돌린다 (글꼴이 넓은 윈도우의 '아주 크게' 를 창 폭으로 흉내 낸다)."""
     bar = tm.count_lbl.master
     w0, h0 = top.winfo_width(), top.winfo_height()
-    low = top.minsize()
+    low, high = top.minsize(), top.maxsize()
     top.minsize(1, 1)
-    need = sum(s.winfo_reqwidth() + U.pad_x(s) for s in bar.pack_slaves())
-    if not tm.shop_note.winfo_manager():
-        need += tm.shop_note.winfo_reqwidth() + 12
+    top.maxsize(4000, 3000)
     out = w0 - bar.winfo_width()
+    top.geometry("%dx%d" % (w0 + 900, h0))          # 윈도우의 '아주 크게' 는 처음부터 줄어 있다 - 다 편 폭부터 잰다
+    settle(root, 0.6)
+    chk("머리줄이 넓으면 다 편다", tm._head_lv == 0 and tm.shop_note.winfo_ismapped(), (tm._head_lv, bar.winfo_width()))
+    need = sum(s.winfo_reqwidth() + U.pad_x(s) for s in bar.pack_slaves())
     seen = []
     for cut in (tm.shop_note.winfo_reqwidth() // 2, tm.shop_note.winfo_reqwidth() + 12 + 8):     # 글과 그 여백을 빼고도 8px 모자라게
         top.geometry("%dx%d" % (need - cut + out, h0))
@@ -128,6 +130,7 @@ def head_fit(root, top, tm):
         and tm.shop_note.winfo_ismapped(), (tm._head_lv, tm.type_btn.label.cget("text")))
     top.geometry("%dx%d" % (w0, h0))
     top.minsize(*low)
+    top.maxsize(*high)
     settle(root, 0.3)
 
 
