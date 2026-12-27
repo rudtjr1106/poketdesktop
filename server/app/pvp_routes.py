@@ -157,7 +157,8 @@ def ranking(limit: int = 50, ctx=Depends(deps.current)):
             "rules": dict(season.rules_public(),
                           restrictedMax=pvp.RESTRICTED_MAX, sameSpeciesMax=pvp.SAME_SPECIES_MAX,
                           # 하루 20판 뒤의 연습판 (점수 없음, 이기면 100원). 옛 앱은 모르는 칸이라 안 그린다
-                          practice={"after": pvp.DAILY_BATTLES, "win": pvp.PRACTICE_REWARD["win"]},
+                          practice={"after": pvp.DAILY_BATTLES, "win": pvp.PRACTICE_REWARD["win"],
+                                    "cap": pvp.DAILY_CAP},
                           # 같은 지닌 도구는 한 마리 (시즌 5 만 싣는다 - 시즌 4 는 칸 자체가 없다)
                           **({"sameHeldMax": pvp.SAME_HELD_MAX} if pvp.held_rule_on() else {})),
             # 지난 시즌 명예의 전당. 시즌 1 은 티어가 없던 시즌이라 순위만 있다.

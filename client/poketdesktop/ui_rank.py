@@ -669,6 +669,10 @@ class RankWindow(object):
             # 하루 20판 뒤의 랜덤 배틀 (새 서버만 싣는다)
             text.append("하루 %d판 뒤의 랜덤 배틀은 연습판 - 점수 변화 없음, 이기면 %s원"
                         % (pr["after"], format(int(pr.get("win") or 0), ",")))
+            if pr.get("cap"):
+                # 2.7.6 (게시판 #1380 '연습판에서 이겨도 100원이 안 들어온다'): 하루 상금 한도를 이미 채운 것이었다
+                text.append("배틀 상금은 랜덤 배틀(1:1 · 2:2) · 친구 배틀 · 연습판을 합쳐 하루 %s원까지"
+                            % format(int(pr["cap"]), ","))
         text.append("RP 는 버튼을 누른 사람만 바뀝니다 (상대로 불려 간 판은 점수에 안 들어감)" if solo
                     else "RP 는 버튼을 누른 사람만 바뀝니다 (같은 편이나 상대로 불려 간 판은 점수에 안 들어감)" if double
                     else "내가 건 랜덤 배틀만 점수에 들어갑니다")

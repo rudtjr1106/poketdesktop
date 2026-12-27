@@ -42,7 +42,7 @@ def chk(name, cond, got=""):
 
 
 RULES = {"season": 4, "endsAt": "2026-11-27", "levelCap": 50,
-         "practice": {"after": 20, "win": 100}}
+         "practice": {"after": 20, "win": 100, "cap": 10000}}
 
 
 class FakeApi(object):
@@ -123,6 +123,7 @@ def ui_checks(root):
     rules = rw._rules_data() or {}
     rtext = str(rules.get("text") or "")
     chk("  규칙에 연습판 한 줄 (이기면 100원)", "연습판 - 점수 변화 없음, 이기면 100원" in rtext, rtext[:300])
+    chk("  하루 상금 한도도 적는다 (#1380)", "합쳐 하루 10,000원까지" in rtext, rtext[:400])
     if hasattr(rw, "sub"):
         rw.sub.update_idletasks()
         chk("  머리줄 글이 잘리지 않는다 (단추 글이 길어져도)", rw.sub.winfo_width() >= rw.sub.winfo_reqwidth(),
