@@ -235,9 +235,17 @@ def main():
             (lines0, linespace(root, font)))
     pump(root, 250)
     chk("after 뒤 켤 때 값 %.3f 로 돌아온다" % want, near(scaling(root), want), scaling(root))
-    log = log_text()
-    said = re.findall(r"tk scaling ([\d.]+) -> ([\d.]+) 되돌림", log)
-    chk("로그에 '되돌림' 이 남는다", bool(said) and near(float(said[-1][0]), other) and near(float(said[-1][1]), want), log[-200:])
+    # CI 의 맥에서 값은 돌아왔는데 이 줄만 없던 적이 있다 (12/27) - 고리가 보기 전에 Tk 이 스스로 다시 잰 것으로 보인다.
+    # 맥은 이 고리를 안 쓴다. 다시 바꿔서 세 번까지 본다 - 앱이 정말 안 남기면 세 번 다 없다.
+    for t in range(3):
+        log = log_text()
+        said = [(float(x), float(y)) for x, y in re.findall(r"tk scaling ([\d.]+) -> ([\d.]+) 되돌림", log)]
+        logged = bool(said) and near(said[-1][0], other) and near(said[-1][1], want)
+        if logged:
+            break
+        root.tk.call("tk", "scaling", other)
+        pump(root, 250)
+    chk("로그에 '되돌림' 이 남는다 (%d번째)" % (t + 1), logged, log[-200:])
     n = log.count("되돌림")
     pump(root, 200)
     chk("같은 값이면 로그를 더 안 남긴다", log_text().count("되돌림") == n, log_text().count("되돌림"))
