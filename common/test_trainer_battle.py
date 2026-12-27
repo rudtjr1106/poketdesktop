@@ -1311,6 +1311,43 @@ def t_넘기기(dex):
     chk("넘기기: 교체를 골라야 할 때는 안 된다", ok)
 
 
+def t_숨은_상대(dex):
+    """고스트다이브 · 구멍파기로 숨은 상대 앞의 AI (12/27 게시판 #1359): 먼저 나가는 기술은 안 닿는다."""
+    print("== 숨은 상대 ==")
+
+    def tb_of(seed, ai_kind, ai_moves, bench, foe, hide, spot):
+        ai = [mon(dex, ai_kind, 50, moves=ai_moves, seed=2)] + [mon(dex, b, 50, seed=3) for b in bench]
+        me = [mon(dex, foe, 50, moves=[hide, "DRAGONDARTS"], seed=4), mon(dex, "BLISSEY", 50, seed=5)]
+        tb = war_tb(dex, ai, me, seed)
+        tb.me.cond["invuln"] = spot
+        tb.me.cond["charge2"] = {"move": hide}
+        return tb
+
+    ghost = ("DRAGAPULT", "PHANTOMFORCE", "vanish")
+    mim = ("MIMIKYU", ["SHADOWSNEAK", "PLAYROUGH", "SHADOWCLAW", "SWORDSDANCE"], ["SNORLAX"])
+    tb = tb_of(1, *(mim + ghost))
+    wh = [k for k in mim[1] if tb.bt.whiffs(tb.foe, tb.me, tb.bt.move_of(k))]
+    chk("느린 따라큐: 선공기 야습만 안 닿는다 (느린 공격은 나온 뒤에 맞고, 칼춤은 내게 쓰는 것)", wh == ["SHADOWSNEAK"], wh)
+    picks = [tb_of(s, *(mim + ghost))._foe_move() for s in range(8)]
+    chk("관장 AI 가 야습을 안 쓴다", "SHADOWSNEAK" not in picks, picks)
+    picks = [tb_of(s, *(mim + ghost))._war_choice() for s in range(4)]
+    chk("랭크 · 길드전 AI 도 안 쓴다", all(k != "SHADOWSNEAK" for _s, k in picks), picks)
+    picks = [tb_of(s, "SCIZOR", ["BULLETPUNCH", "QUICKATTACK"], ["SNORLAX"], *ghost)._war_choice() for s in range(4)]
+    chk("닿는 기술이 없으면 고스트다이브가 안 통하는 잠만보로 바꾼다", all(sl == 1 for sl, _k in picks), picks)
+    dig = ("EXCADRILL", "DIG", "dig")
+    tb = tb_of(1, "GARCHOMP", ["EARTHQUAKE", "DRAGONCLAW"], ["SNORLAX"], *dig)
+    chk("빠른 한카리아스: 땅속에는 지진만 닿는다", [tb.bt.whiffs(tb.foe, tb.me, tb.bt.move_of(k))
+        for k in ("EARTHQUAKE", "DRAGONCLAW")] == [False, True])
+    tb.bt.field.rooms["trickroom"] = 3
+    chk("  트릭룸이면 내가 나중이라 다 닿는다", not tb.bt.whiffs(tb.foe, tb.me, tb.bt.move_of("DRAGONCLAW")))
+    tb = tb_of(1, "MACHAMP", ["BULLETPUNCH"], ["SNORLAX"], *ghost)
+    tb.foe.ability = "NOGUARD"
+    chk("  노가드는 숨어 있어도 맞힌다", not tb.bt.whiffs(tb.foe, tb.me, tb.bt.move_of("BULLETPUNCH")))
+    tb = tb_of(1, *(mim + ghost))
+    tb.me.cond.pop("invuln")
+    chk("  안 숨었으면 아무것도 안 바뀐다", not any(tb.bt.whiffs(tb.foe, tb.me, tb.bt.move_of(k)) for k in mim[1]))
+
+
 def main():
     dex = load_dex()
     with open(os.path.join(ROOT, "server", "data", "gyms.json"), encoding="utf-8") as f:
@@ -1330,6 +1367,7 @@ def main():
     t_길드전_셈(dex, gyms)
     t_턴_끝(dex)
     t_넘기기(dex)
+    t_숨은_상대(dex)
     print()
     print("======================================================")
     print("  합계  OK %d   FAIL %d" % (OK, FAIL))

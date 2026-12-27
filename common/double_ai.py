@@ -216,6 +216,7 @@ class _Ctx(object):
         self.moves, self.pri, self.dmg, self.acc, self.multi = {}, {}, {}, {}, {}
         self.pref, self.fpri, self.danger, self.fbest, self.incoming = {}, {}, {}, {}, {}
         self.best_att = {}
+        self.whiff = set()                      # (나, 숨은 상대, 기술) - 이번 턴에 먼저 움직여 안 닿는 것
         self.inc_hits, self.dead = {}, {}       # 내 자리 -> 상대들의 수 (hit 목록) · 그것으로 쓰러질 확률
 
     def seat(self, u, t):
@@ -290,6 +291,21 @@ def _read(ctx):
             for k in ctx.moves[u]:
                 if MC.attacks(bt.move_of(k)):
                     ctx.dmg[(u, t, k)] = bt.estimate(fu, ft, k)
+    # 숨은 상대(고스트다이브 · 공중날기 …)에게 먼저 움직이면 안 닿는다 (12/27 게시판 #1359 - Battle.whiffs 와 같은 규칙).
+    # 숨은 자리는 _usable 이 묶인 기술 하나만 준다.
+    for u in every if bt.SEE_HIDDEN else ():
+        fu = ctx.mon[u]
+        for t in (ctx.foes if u[0] == ctx.who else ctx.mine):
+            ft = ctx.mon[t]
+            if not SM.hidden_spot(ft) or ((fu.ability_on or ft.ability_on) and A.always_hit(fu, ft)):
+                continue
+            pt = max([ctx.pri[(t, x)] for x in ctx.moves[t]] or [0])
+            for k in ctx.moves[u]:
+                md = bt.move_of(k)
+                if SM.hidden_from(ft, MC.key(md)) and ctx.first(u, ctx.pri[(u, k)], t, pt):
+                    ctx.whiff.add((u, t, k))
+                    if (u, t, k) in ctx.dmg:
+                        ctx.dmg[(u, t, k)] = 0.0
     # 내 광역기(나 빼고 전부)가 아군에게 주는 것. 텔레파시는 엔진처럼 안 맞는 것으로.
     for u in ctx.mine:
         a = ctx.ally(u)
@@ -559,6 +575,8 @@ def _status_opts(ctx, u, k, md, aim, pri, surv):
     out = []
     targets = ctx.foes if aim == "one" else ctx.foes[:1]
     for t in targets:
+        if (u, t, k) in ctx.whiff and A.aims_at_foe(md):
+            continue                             # 숨은 상대보다 먼저 움직인다
         ft = ctx.mon[t]
         ctx.seat(u, t)
         best_d = max([ctx.dmg.get((u, t, x), 0.0) for x in ctx.moves[u]] or [0.0])

@@ -999,6 +999,34 @@ class Battle(object):
         """
         return self.choose_for(self.me, self.foe, ai)
 
+    # 숨은 상대를 AI 가 알아보나 (12/27 게시판 #1359). 끄면(False) 예전 그대로 - 벤치마크에서 견주려고 둔다.
+    SEE_HIDDEN = True
+
+    def whiffs(self, user, target, move):
+        """상대가 숨어 있는데(공중 · 땅속 · 물속 · 그림자) 이번 턴에 **내가 먼저 움직여서** 이 기술이 안 닿나.
+
+        고르는 쪽(AI)만 본다. 숨은 상대는 이번 턴에 묶인 기술을 쓰며 나온다 - 내가 나중이면 그때는 드러나 있어 맞는다.
+        그걸 몰라서 고스트다이브로 사라진 상대에게 먼저 나가는 야습을 되풀이했다 (게시판 #1359). 순서는 _order 와 같은
+        식이다 (도구의 확률은 빼고, 스피드가 같으면 맞는 것으로 친다). 지금 앞에 나와 있는 둘 사이에서만 센다 -
+        벤치의 포켓몬은 다음 턴에나 때리므로 해당이 없다."""
+        if not self.SEE_HIDDEN or not move or not SM.hidden_spot(target):
+            return False
+        who = "me" if user is self.me else "foe" if user is self.foe else None
+        if who is None or target is not (self.foe if who == "me" else self.me):
+            return False
+        if not SM.hidden_from(target, MC.key(move)) or not (MC.attacks(move) or A.aims_at_foe(move)):
+            return False
+        if (user.ability_on or target.ability_on) and A.always_hit(user, target):
+            return False
+        lock = SM.locked_move(target, self)
+        out = self.move_of(lock) if lock else None
+        mine = SM.priority(self, user, move) + (A.priority_bonus(user, move) if user.ability_on else 0)
+        his = (SM.priority(self, target, out) + (A.priority_bonus(target, out) if target.ability_on else 0)) if out else 0
+        if mine != his:
+            return mine > his
+        a, b = self.speed(who), self.speed("foe" if who == "me" else "me")
+        return a < b if self.field.room("trickroom") else a > b
+
     def choose_for(self, user, target, ai):
         """기술 선택.
 
@@ -1033,6 +1061,9 @@ class Battle(object):
                 if pick <= acc:
                     return m
             return pool[-1]
+
+        seen = [m for m in pool if not self.whiffs(user, target, self.move_of(m))]
+        pool = seen or pool                 # 숨은 상대에게 안 닿을 기술은 다른 것이 있을 때 뺀다
 
         scored = []
         best_dmg = 0
