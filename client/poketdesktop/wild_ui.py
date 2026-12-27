@@ -16,7 +16,7 @@ import tkinter as tk
 
 from common.korean import natural
 
-from . import ball_menu, config, effects, item_icons, sprite_cache, sprites
+from . import ball_menu, chime, config, effects, item_icons, sprite_cache, sprites
 from . import hide as HIDE
 from . import pet_size
 from . import platform_os as PLAT
@@ -700,6 +700,7 @@ class WildController(object):
                     self._start_hide(w)
                 else:
                     self.grass = GrassPatch(self, w)
+                    chime.ring(self.app, "grass", w["id"])
                     self.app.notify("풀숲이 흔들리고 있습니다. 눌러보세요!")
         elif w.get("pokemon") and not self.pet and self._hooking != w["id"]:
             # 낚인 야생(src 'fish')은 연못 옆에 (2026-11-26). 다시 켠 앱이 풀숲 폴링으로 먼저 알 때
@@ -1117,6 +1118,7 @@ class WildController(object):
                     hider = None
             if hider is None:
                 self.grass = GrassPatch(self, w)
+                chime.ring(self.app, "grass", wid)
                 return
             self.grass = hider
             if not self._hints() & HIDE.HINT_BIT_PEEK:

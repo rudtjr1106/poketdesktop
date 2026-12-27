@@ -159,7 +159,7 @@ class SettingsWindow(ST.SettingsWindow):
                                      lambda: self.text_pick != U.TEXT_SIZE)})
         # 낚시터 · 텃밭 보이기 (다음 시즌) - 기본 창과 같은 줄을 '풀숲 띄우기' 아래에 끼운다 (ST._with_pond · _with_garden)
         # 숨바꼭질 (시즌 7) - 그 다음, 풀숲을 끄면 죽는 줄 (ST._with_hide · hide_alive)
-        for var, label, key, note, how in self._with_hide(self._with_garden(self._with_pond((
+        for var, label, key, note, how in self._with_sound(self._with_hide(self._with_garden(self._with_pond((
                 (self.names, "이름표 보이기", "showNames", "포켓몬 위에 이름과 레벨을 띄웁니다.", self._toggle),
                 (self.drag, "포켓몬 들어서 옮기기", "petDrag",
                  "켜면 포켓몬과 알을 마우스로 누른 채 끌어서 원하는 자리에 내려놓을 수 있습니다. 돌아다닐 영역 안에서만 "
@@ -189,7 +189,7 @@ class SettingsWindow(ST.SettingsWindow):
                 (self.cl_ask, "독도 도전 받기", "championAsk",
                  "끄면 다른 참가자가 독도에서 직접 도전해도 묻는 창이 뜨지 않고 저절로 거절합니다. 도전한 사람에게는 "
                  "'상대가 지금 독도 도전을 받지 않습니다' 라고 나옵니다. [상대 찾기] 로 기다리다 붙거나 내가 도전하는 것은 "
-                 "그대로 됩니다.", self._toggle_champion_ask))))):
+                 "그대로 됩니다.", self._toggle_champion_ask)))))):
             self._flag(label, note, var, key, how)
             if key == "hideSeek":
                 self.rows[-1]["disabled"] = lambda: not self.hide_alive()

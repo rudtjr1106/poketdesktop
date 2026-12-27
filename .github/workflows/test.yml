@@ -563,6 +563,10 @@ jobs:
       - name: 배틀 도트 키
         if: ${{ !cancelled() && matrix.shard == 3 }}
         run: python client/test_mon_size.py
+      # 2.7.6 게시판 #1366: 알림 소리 (풀숲 · 입질 · 집결) - 소리는 내지 않는다
+      - name: 알림 소리
+        if: ${{ !cancelled() && matrix.shard == 3 }}
+        run: python client/test_chime.py
       # 2.5.8 게시판 #909 · #858: 마스터볼은 한 번 더 묻는다 · 독도 팀 (앱 - 창 없이)
       - name: 마스터볼 확인 · 독도 팀
         if: ${{ !cancelled() && matrix.shard == 1 }}

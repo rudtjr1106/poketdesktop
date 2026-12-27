@@ -86,3 +86,5 @@ already_running_hint = _M.already_running_hint
 keep_click_through = getattr(_M, "keep_click_through", lambda win: None)
 # win 을 ref 바로 아래로 (꾸미기 효과 창이 제 포켓몬 밑에 깔리게 - 다른 창은 안 올린다)
 order_below = getattr(_M, "order_below", lambda win, ref: False)
+# 전체 화면 앱 · 게임 · 발표 중인가 (맥은 늘 거짓). 알림 소리(chime)가 그동안 조용히 있는다.
+fullscreen_busy = getattr(_M, "fullscreen_busy", lambda: False)

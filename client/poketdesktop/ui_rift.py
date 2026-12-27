@@ -34,7 +34,7 @@ from PIL import ImageTk
 
 from common.korean import natural
 
-from . import ball_menu, config, sprite_cache, sprites
+from . import ball_menu, chime, config, sprite_cache, sprites
 from . import ui_common as U
 from . import ui_rift_battle as RBW
 from .ui_common import run_async
@@ -1344,6 +1344,7 @@ class RiftController(object):
         if self.pillar is None:
             try:
                 self.pillar = _pillar_cls()(self.app, card, self._pillar_clicked)
+                chime.ring(self.app, "rift", card["session"])
             except Exception:                               # noqa: BLE001
                 import traceback
                 config.log("균열 빛기둥을 못 세웠습니다:\n%s" % traceback.format_exc())
