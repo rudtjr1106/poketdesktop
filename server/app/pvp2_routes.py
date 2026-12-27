@@ -117,6 +117,7 @@ def ranking(limit: int = 50, ctx=Depends(deps.current)):
                           # 2:2 는 4마리 · 시즌 8 은 6마리 (rules_public 의 rankMin 은 1:1 의 것이다 - 화면이 그대로 적는다)
                           rankMin={"count": pvp2.team_size(), "level": season.RANK_MIN_LEVEL},
                           practice={"after": pvp2.DAILY_BATTLES, "win": pvp.PRACTICE_REWARD["win"]},
+                          rewards=season.double_rewards_public(),
                           **dict(pvp2.shape(), **({"sameHeldMax": pvp.SAME_HELD_MAX} if pvp.held_rule_on() else {}))),
             # 지난 시즌 2:2 명예의 전당 (season_result2 - 시즌 7 이 처음이다. 그 전 시즌은 빈 줄)
             "hall": {"season": season.SEASON - 1, "rows": season.hall2(season.SEASON - 1)}}

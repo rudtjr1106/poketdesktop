@@ -14,7 +14,7 @@
   · 장부    rank2_stat - 숨은 점수 · RP · 판수 · 연승 · 하루 20판(넘으면 연습판) · 하루 첫 승이 1:1 과 따로다.
             RP 셈은 1:1 과 같은 식 (season.rp_change). 티어는 RP 로만 (챔피언 · 사천왕 자리는 아직 없다).
   · 상금    이긴 판 500원 (연습판 100원) - 1:1 과 **같은 하루 한도**를 쓴다 (rank_stat.earned). 시즌 끝 보상은 시즌 7 에는
-            없다 (순위 · 티어만 남는다 - 사용자 '나중에 추가하면 되니까').
+            없었고, 시즌 8 부터 맨 위 다섯 자리에 칭호만 준다 (season.S8_DOUBLE_REWARDS · migrations._double_close).
   · 여는 때 config.DOUBLE_RANK_FROM (7). 그 전에는 길이 404 를 준다.
 
 전적(battle_record)은 kind='double' 로 남는다. 1:1 전적 · 순위에는 섞이지 않는다 (pvp.records 가 뺀다).

@@ -484,6 +484,10 @@ def _season_titles():
                        % (no, season.TIER_KR.get(tier, tier), tier_rp.get(tier, 0)))
             out.append((title, group, how, no == now))
     tier_rows(8, season.S8_REWARDS)
+    # 2:2 랭크 (시즌 8 부터 맨 위 다섯 자리의 칭호만)
+    for tier, title, _frame, _n, _egg in season.S8_DOUBLE_REWARDS:
+        out.append((title, "랭킹전 시즌 8" if now == 8 else "지난 시즌 (다시 얻을 수 없음)",
+                    "시즌 8 의 2:2 랭크를 %s로 마치기" % _SEAT_HOW[tier], now == 8))
     tier_rows(7, season.S7_REWARDS)
     tier_rows(6, season.S6_REWARDS)
     tier_rows(5, season.S5_REWARDS)

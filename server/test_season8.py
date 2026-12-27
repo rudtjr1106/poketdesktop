@@ -13,6 +13,8 @@
   5. 두 번 돌려도 아무것도 안 한다 (선물 · 순위표 · 숨은 점수 그대로). 중간에 터지면 통째로 되돌린다.
   6. 시즌 8 의 날짜 · 규칙표 · 칭호 목록이 시즌 8 것으로 나온다. 랭크 규칙은 시즌 7 그대로(rules_v5), 길드전은 1:1.
   7. 2:2 랭킹 화면의 명예의 전당이 시즌 7 2:2 순위를 보인다 (season.hall2).
+  8. 시즌 8 의 2:2 칭호 (12/27, #1374): 2:2 화면의 보상표는 칭호 둘뿐(1:1 의 알 · 명패가 안 보인다) · 닫는 몫(_double_close)은
+     맨 위 다섯 자리에 칭호를 선물하고 순위를 보관한다 · 두 번 불러도 그대로 · **아직 손질 목록에 걸리지 않았다**.
 """
 import os
 import sys
@@ -307,6 +309,39 @@ def main():
     chk("선물은 그대로다", count("SELECT COUNT(*) c FROM gift WHERE title=?", (migrations.S7_GIFT_TITLE,)) == n_s7,
         n_s7)
     chk("2:2 순위표도 그대로다", count("SELECT COUNT(*) c FROM season_result2 WHERE season=7") == n_res2)
+
+    print("\n=== 시즌 8 의 2:2 칭호 (#1374) ===")
+    rw = pvp2_routes.ranking(50, {"user": {"id": d1}})["rules"]["rewards"]
+    chk("2:2 화면의 보상표는 2:2 것 (칭호 둘 - 알 · 명패 · 도구 · 관장 등록 없음)",
+        [(x["tier"], x["title"]) for x in rw] == [("champion", "시즌 8 더블 챔피언"), ("elite", "시즌 8 더블 사천왕")]
+        and not any(x["egg"] or x["frame"] or x["shiny"] or x["items"] or x["perks"] for x in rw), rw)
+    chk("1:1 보상표는 그대로 다섯 줄", len(season.rules_public()["rewards"]) == 5)
+    chk("칭호 목록에 얻는 조건이 있다", [howto[t][1] for t in ("s8_dchampion", "s8_delite")] == [True, True])
+    chk("손질의 2:2 칭호가 season 표와 같다", migrations.S8_DOUBLE_TITLES
+        == dict((t, (ti, season.TITLES[ti])) for t, ti, _f, _n, _e in season.S8_DOUBLE_REWARDS))
+    chk("닫는 몫은 아직 어느 손질에도 안 걸렸다 (서버를 올려도 시즌 8 이 안 닫힌다)", season.SEASON == 8
+        and migrations.ONCE[-1][0] == "0400-season8-open")
+    db.run("DELETE FROM rank2_stat")
+    who = [mkuser("d8_%d" % i) for i in range(8)]
+    for i, (rp, ranked) in enumerate(((1500, 1), (1200, 1), (900, 1), (800, 1), (700, 1), (650, 1), (400, 1), (2000, 0))):
+        put2(who[i], 1300 - i, rp, rp, 20, 12, 8, ranked)
+    conn = db.connect()
+    n = [migrations._double_close(conn, 8, "2026-12-30T15:00:00+00:00", migrations.S8_DOUBLE_TITLES,
+                                  migrations.S8_DOUBLE_GIFT_TITLE) for _ in range(2)]
+    conn.commit()
+    chk("배치를 마친 일곱 명 보관 · 칭호 다섯 · 두 번 불러도 더 안 준다", n == [(7, 5), (7, 0)], n)
+    got8 = [gifts_of(u, migrations.S8_DOUBLE_GIFT_TITLE) for u in who]
+    chk("1위 더블 챔피언 · 2~5위 더블 사천왕 · 6위(마스터볼) · 하이퍼볼 · 배치 전은 없음", got8
+        == [[("title", "s8_dchampion", 1)]] + [[("title", "s8_delite", 1)]] * 4 + [[], [], []], got8)
+    h8 = season.hall2(8)
+    chk("2:2 명예의 전당에 자리와 칭호", [(h["tierKr"], h["title"]) for h in h8]
+        == [("챔피언", "시즌 8 더블 챔피언")] + [("사천왕", "시즌 8 더블 사천왕")] * 4 + [("마스터볼", None), ("하이퍼볼", None)], h8)
+    items.gift_claim(who[0])
+    chk("앱을 켜면 칭호를 받는다", [t["name"] for t in season.owned(who[0])[0]] == ["시즌 8 더블 챔피언"], season.owned(who[0]))
+    db.run("DELETE FROM rank2_stat")
+    put2(who[6], 1000, 500, 500, 20, 9, 11, 1)
+    chk("마스터볼이 없으면 자리가 비어 칭호도 없다",
+        migrations._double_close(db.connect(), 99, "x", migrations.S8_DOUBLE_TITLES, "시험")[1] == 0)
 
     print("\n" + "=" * 54)
     print("  합계  OK %d   FAIL %d" % (OK, FAIL))

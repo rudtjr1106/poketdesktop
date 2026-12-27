@@ -254,8 +254,8 @@ def main():
     s8 = by["s8_master"]
     chk("랭킹전(이번 시즌): 티어와 RP 를 적는다", "시즌 8" in s8["how"] and "마스터볼" in s8["how"]
         and "600" in s8["how"] and s8["open"] and s8["group"] == "랭킹전 시즌 8", s8)
-    chk("  이번 시즌의 다섯 칭호가 한 묶음", sorted(c["id"] for c in rows if c["group"] == "랭킹전 시즌 8")
-        == sorted(t for _tier, t, _f, _n, _e in season.S8_REWARDS),
+    chk("  이번 시즌의 칭호가 한 묶음 (1:1 다섯 · 2:2 둘)", sorted(c["id"] for c in rows if c["group"] == "랭킹전 시즌 8")
+        == sorted(t for _tier, t, _f, _n, _e in season.S8_REWARDS + season.S8_DOUBLE_REWARDS),
         [c["id"] for c in rows if c["group"] == "랭킹전 시즌 8"])
     chk("  챔피언·사천왕은 자리로 설명한다", "1위" in by["s8_champion"]["how"]
         and "2~5위" in by["s8_elite"]["how"], (by["s8_champion"]["how"], by["s8_elite"]["how"]))

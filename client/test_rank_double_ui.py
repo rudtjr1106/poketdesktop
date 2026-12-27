@@ -769,6 +769,15 @@ def solo_checks(root):
         rules.startswith("2:2 랭크: 상대 한 명과 각자 2:2 팀 6마리로 싸우는 더블배틀") and "앞의 두 마리가 먼저" in rules
         and "Lv.50 이상 포켓몬 6마리" in rules and "상대로 불려 간 판은 점수에 안 들어감" in rules
         and "같은 편" not in rules and "끝 보상이 없습니다" in rules, rules)
+    # 12/27 서버부터 2:2 의 보상표(칭호 둘)가 따로 온다 (#1374)
+    keep = rw.rules
+    rw.rules = dict(keep, rewards=[{"tier": "champion", "tierKr": "챔피언", "title": "시즌 8 더블 챔피언"},
+                                   {"tier": "elite", "tierKr": "사천왕", "title": "시즌 8 더블 사천왕"}])
+    d = rw._rules_data()
+    chk("  2:2 보상이 오면 칭호를 적고 '보상이 없습니다' 는 뺀다", "끝 보상이 없습니다" not in d["text"]
+        and [x[2] for x in d["rewards"]] == ["칭호 '시즌 8 더블 챔피언'", "칭호 '시즌 8 더블 사천왕'"]
+        and d["rewards_title"].startswith("2:2 시즌 보상"), d)
+    rw.rules = keep
     me = rw._me_data() or {}
     chk("  내 카드: 시즌 7 팀은 못 씀 · 랭크 팀 앞 6마리로 싸움 · 빨간 줄 '6마리로 다시 정해 주세요'",
         "지난 시즌 2:2 팀(4마리)은 못 씀 · 지금은 랭크 팀 앞 6마리로 싸움" in me.get("lines", "")

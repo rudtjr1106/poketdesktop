@@ -690,7 +690,8 @@ class RankWindow(object):
             bits.extend(rw.get("perks") or [])
             rewards.append((rw.get("tier"), rw.get("tierKr"), " · ".join(bits), rw.get("frameColor")))
         return {"tiers": tiers, "text": "\n".join(text), "rewards": rewards,
-                "rewards_title": "시즌 보상 (도달한 최고 티어 · 사천왕과 챔피언은 끝날 때 자리)"}
+                "rewards_title": ("2:2 시즌 보상 (시즌이 끝날 때의 자리)" if double else
+                                  "시즌 보상 (도달한 최고 티어 · 사천왕과 챔피언은 끝날 때 자리)")}
 
     def _hall_data(self):
         """지난 시즌 명예의 전당: (제목, [(등수, 이름, 칭호, 점수 글)]). 없으면 None."""

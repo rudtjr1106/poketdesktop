@@ -182,6 +182,9 @@ TITLES = {
     "s8_master": "시즌 8 마스터볼",
     "s8_hyper": "시즌 8 하이퍼볼",
     "s8_super": "시즌 8 슈퍼볼",
+    # 시즌 8 부터 2:2 랭크(pvp2)도 끝날 때 맨 위 다섯 자리에 칭호를 준다 (12/27 사용자, 게시판 #1374). 칭호만.
+    "s8_dchampion": "시즌 8 더블 챔피언",
+    "s8_delite": "시즌 8 더블 사천왕",
 }
 # 이름 둘레의 색. 랭킹·친구·투기장에서 남에게 보인다.
 FRAMES = {
@@ -294,6 +297,11 @@ S8_REWARDS = [
 ]
 S8_ITEMS = dict(S7_ITEMS)
 S8_PERKS = dict(S7_PERKS)
+# 2:2 랭크의 시즌 8 보상: 끝날 때 RP 1위 · 2~5위의 칭호뿐 (1:1 처럼 마스터볼 안에서). 알 · 명패 · 도구 · 관장 등록은 없다.
+S8_DOUBLE_REWARDS = [
+    ("champion", "s8_dchampion", None, 0, None),
+    ("elite", "s8_delite", None, 0, None),
+]
 
 
 def _now_iso():
@@ -511,6 +519,13 @@ def _rp_public(wb, ws, lb, ls):
             "firstWin": FIRST_WIN_RP, "lossGuard": LOSS_GUARD, "powerK": POWER_K}
 
 
+def double_rewards_public():
+    """2:2 랭킹 화면에 적을 시즌 보상 (rules_public 의 rewards 와 같은 꼴). 전에는 1:1 의 표가 그대로 나갔다."""
+    return [{"tier": t, "tierKr": TIER_KR[t], "title": TITLES[title], "frame": None, "frameColor": None,
+             "shiny": 0, "egg": None, "items": [], "perks": []}
+            for t, title, _frame, _n, _egg in S8_DOUBLE_REWARDS]
+
+
 def rules_public():
     """랭킹 화면에 적을 규칙과 보상. 숫자는 여기 한 곳에만 둔다."""
     wb, ws, lb, ls = rp_bounds()
@@ -554,7 +569,7 @@ def hall(season, limit=10):
 
 
 def hall2(season, limit=10):
-    """지난 시즌 2:2 랭크 순위표 (season_result2 - 시즌 7 부터). 보상이 없어 칭호 칸은 비어 있다."""
+    """지난 시즌 2:2 랭크 순위표 (season_result2 - 시즌 7 부터). 시즌 7 은 보상이 없어 칭호 칸이 비어 있다."""
     rows = db.q("SELECT * FROM season_result2 WHERE season=?"
                 " ORDER BY rank LIMIT ?", (season, limit))
     return _hall_rows(season, rows)

@@ -1278,6 +1278,50 @@ def _season8_open(conn):
                len(rows2), _tally(tiers2), n_all2))
 
 
+# ---- 2:2 랭크를 닫는 몫 (시즌 8 부터 칭호를 준다)
+S8_DOUBLE_TITLES = {"champion": ("s8_dchampion", "시즌 8 더블 챔피언"), "elite": ("s8_delite", "시즌 8 더블 사천왕")}
+S8_DOUBLE_GIFT_TITLE = "시즌 8 2:2 랭크 보상"
+
+
+def _double_close(conn, no, now, titles, gift_title):
+    """끝나는 시즌 no 의 2:2 순위를 season_result2 에 옮기고 맨 위 다섯 자리에 칭호를 선물로 넣는다 (12/27 사용자, #1374).
+
+    **아직 ONCE 에 없다** - 시즌 9 를 여는 손질이 rank2_stat 을 비우기 **전에** 부른다 (미리 걸면 서버를 올리는 순간 시즌이
+    닫힌다). 자리는 1:1 과 같은 규칙: 마스터볼 안에서 RP 순으로 1위 챔피언 · 2~5위 사천왕. 순서는 pvp2.ranking 과 같다.
+    두 번 불러도 순위표 · 선물이 늘지 않는다. (보관한 사람 수, 선물 수) 를 돌려준다."""
+    rows = conn.execute(
+        "SELECT r.user_id, u.username, r.rating, r.rp, r.games, r.wins,"
+        " r.losses, r.draws FROM rank2_stat r JOIN users u ON u.id=r.user_id"
+        " WHERE r.ranked=1 ORDER BY r.rp DESC, r.rating DESC, r.wins DESC").fetchall()
+    seated = gifts = 0
+    for i, r in enumerate(rows, 1):
+        uid = _v(r, "user_id", 0)
+        rp = int(_v(r, "rp", 3) or 0)
+        tier = _s7_tier(rp)
+        if rp >= S7_TIER_RP[-1][1] and seated < S7_SEATS:
+            tier = "champion" if seated == 0 else "elite"
+            seated += 1
+        title, title_kr = titles.get(tier, (None, None))
+        conn.execute(
+            "INSERT INTO season_result2 (season, user_id, rank, name, rating,"
+            " rp, tier, games, wins, losses, draws, title, at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(season, user_id) DO NOTHING",
+            (no, uid, i, _v(r, "username", 1), _v(r, "rating", 2), rp, tier,
+             _v(r, "games", 4), _v(r, "wins", 5), _v(r, "losses", 6),
+             _v(r, "draws", 7), title, now))
+        if title is None or conn.execute("SELECT 1 FROM gift WHERE user_id=? AND title=?",
+                                         (uid, gift_title)).fetchone():
+            continue
+        conn.execute(
+            "INSERT INTO gift (user_id, kind, item_id, count, title, message, created_at) VALUES (?,?,?,?,?,?,?)",
+            (uid, "title", title, 1, gift_title,
+             "시즌 %d 2:2 랭크를 %s 자리로 마쳤습니다 (최종 %d위). 칭호 '%s'을(를) 드립니다. "
+             "칭호는 랭킹 탭에서 바꿀 수 있습니다." % (no, S2_TIER_KR[tier], i, title_kr), now))
+        gifts += 1
+    return len(rows), gifts
+
+
 def _db_bytes():
     return sum(os.path.getsize(config.DB_PATH + s) for s in ("", "-wal")
                if os.path.exists(config.DB_PATH + s))
