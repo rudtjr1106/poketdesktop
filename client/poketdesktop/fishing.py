@@ -500,6 +500,7 @@ class FishingController(object):
         self.app = app
         self.card = None
         self.open = False
+        self.owned = False         # 가방에 낡은낚싯대가 있나 (app 의 동기화가 적는다 - config.pond_used)
         self.phase = "off"
         self.pond = None
         self.paused = False

@@ -689,8 +689,8 @@ class SettingsWindow(object):
             v.set(config.hide_pref(self.app.settings))
         self._paint_hide()
 
-    # 낚시 (시즌 7) - 서버가 낚시를 열었고 이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈을 때만 '풀숲 띄우기' 바로
-    # 아래에 (처음에는 가방의 도구로만 꺼낸다 - config.pond_used)
+    # 낚시 (시즌 7) - 서버가 낚시를 열었고 연못을 꺼내 봤거나 가방에 낡은낚싯대가 있을 때만 '풀숲 띄우기' 바로
+    # 아래에 (config.pond_used)
     POND_LABEL = "낚시터 보이기"
     POND_NOTE = ("가방의 낡은낚싯대로 꺼낸 작은 연못을 바탕화면에 둡니다. 눌러서 찌를 던져 두면 가끔 입질이 오고, 누른 채 "
                  "끌면 옮겨집니다. 끄면 연못을 넣어 두고, 던져 둔 줄은 거둡니다 (단 미끼는 돌려받습니다).")
@@ -714,10 +714,10 @@ class SettingsWindow(object):
             chime.play()
 
     def _with_pond(self, rows):
-        """손잡이 목록에 '낚시터 보이기' 를 끼운다 (낚시가 열렸고 연못을 한 번 꺼낸 뒤에만). 화면 테마도 이것을 쓴다."""
+        """손잡이 목록에 '낚시터 보이기' 를 끼운다 (낚시가 열렸고 config.pond_used 일 때만). 화면 테마도 이것을 쓴다."""
         rows = list(rows)
         fz = getattr(self.app, "fishing", None)
-        if fz is None or not getattr(fz, "open", False) or not config.pond_used(self.app.settings):
+        if fz is None or not getattr(fz, "open", False) or not config.pond_used(self.app.settings, fz):
             return rows
         self.pond = tk.BooleanVar(value=config.show_pond(self.app.settings))
         at = next((i + 1 for i, r in enumerate(rows) if r[2] == "showGrass"), len(rows))
@@ -730,17 +730,17 @@ class SettingsWindow(object):
         if v is not None:
             v.set(config.show_pond(self.app.settings))
 
-    # 열매 텃밭 (시즌 7) - 서버가 텃밭을 열었고 이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈을 때만 '낚시터 보이기'
+    # 열매 텃밭 (시즌 7) - 서버가 텃밭을 열었고 화단을 꺼내 봤거나 가방에 물뿌리개가 있을 때만 '낚시터 보이기'
     # 바로 아래에 (없으면 '풀숲 띄우기' 아래 - config.garden_used)
     GARDEN_LABEL = "텃밭 보이기"
     GARDEN_NOTE = ("가방의 고라파덕물뿌리개로 꺼낸 화단(화분 셋)을 바탕화면에 둡니다. 지닌 열매를 심으면 몇 시간에 걸쳐 "
                    "자라고, 단계마다 물을 주면 더 많이 거둡니다. 누른 채 끌면 옮겨집니다. 꺼도 화분은 그대로 자랍니다.")
 
     def _with_garden(self, rows):
-        """손잡이 목록에 '텃밭 보이기' 를 끼운다 (텃밭이 열렸고 화단을 한 번 꺼낸 뒤에만). 화면 테마도 이것을 쓴다."""
+        """손잡이 목록에 '텃밭 보이기' 를 끼운다 (텃밭이 열렸고 config.garden_used 일 때만). 화면 테마도 이것을 쓴다."""
         rows = list(rows)
         gd = getattr(self.app, "garden", None)
-        if gd is None or not getattr(gd, "open", False) or not config.garden_used(self.app.settings):
+        if gd is None or not getattr(gd, "open", False) or not config.garden_used(self.app.settings, gd):
             return rows
         self.garden = tk.BooleanVar(value=config.show_garden(self.app.settings))
         at = next((i + 1 for i, r in enumerate(rows) if r[2] == "showPond"),
