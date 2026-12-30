@@ -52,6 +52,10 @@ class NoticeIn(BaseModel):
     text: str = ""
 
 
+class RenameIn(BaseModel):
+    name: str = ""
+
+
 class JoinIn(BaseModel):
     message: str = ""
 
@@ -105,6 +109,11 @@ def settings(body: SettingsIn, ctx=Depends(deps.current)):
 @router.post("/api/guild/notice")
 def notice(body: NoticeIn, ctx=Depends(deps.current)):
     return guild.set_notice(_uid(ctx), body.text)
+
+
+@router.post("/api/guild/name")
+def rename(body: RenameIn, ctx=Depends(deps.current)):
+    return guild.rename(_uid(ctx), body.name)
 
 
 @router.post("/api/guild/leave")

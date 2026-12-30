@@ -644,6 +644,34 @@ def update(uid, intro=None, mode=None, now=None):
             else "바뀐 것이 없습니다."}
 
 
+def rename(uid, name, now=None):
+    """길드 이름을 바꾼다 (12/29 게시판 #1413 - 넘겨받은 길드의 이름). 마스터만, GUILD_RENAME_COST 원.
+
+    길드전은 신청할 때의 이름을 적어 두므로(guild_war_entry.name) 이번 시즌 줄도 같이 바꾼다 - 지난 시즌 기록은 그때 이름 그대로."""
+    m = _need_manager(uid, master_only=True)
+    gid = m["guild_id"]
+    old = guild_of(gid)["name"]
+    name = _clean_name(name)
+    if name == old:
+        return {"ok": True, "message": "바뀐 것이 없습니다.", "spent": 0}
+    if db.q1("SELECT 1 x FROM guild WHERE name=? AND id<>?", (name, gid)):
+        raise HTTPException(409, "같은 이름의 길드가 이미 있습니다.")
+    cost = config.GUILD_RENAME_COST
+    if not items.money_take(uid, cost):
+        raise HTTPException(400, "돈이 모자랍니다. 길드 이름을 바꾸려면 %s원이 필요합니다." % format(cost, ","))
+    try:
+        db.run("UPDATE guild SET name=? WHERE id=?", (name, gid))
+    except Exception as e:                                  # noqa: BLE001
+        items.money_add(uid, cost)                          # 그사이 같은 이름이 생겼다 - 돈만 빠지면 안 된다 (create 와 같다)
+        if _dup(e):
+            raise HTTPException(409, "같은 이름의 길드가 이미 있습니다.")
+        raise
+    db.run("UPDATE guild_war_entry SET name=? WHERE season=? AND guild_id=?", (name, season.SEASON, gid))
+    _say(gid, "길드 이름이 바뀌었습니다: %s → %s" % (old, name), now)
+    _changed(gid)
+    return {"ok": True, "message": "길드 이름을 바꿨습니다: %s" % name, "spent": cost}
+
+
 def set_notice(uid, text, now=None):
     """길드 공지 (12/22 게시판 #1336). 마스터 · 부마스터가 쓰고, 비우면 내린다.
 
@@ -1499,7 +1527,7 @@ def state(uid, now=None):
     """길드 탭을 열 때 한 번에 받는 것. 길드가 없으면 만들기·찾기에 쓸 것만."""
     u = db.q1("SELECT money FROM users WHERE id=?", (uid,))
     base = {"me": uid, "coin": coin(uid), "money": u["money"] if u else 0,
-            "createCost": config.GUILD_CREATE_COST, "max": config.GUILD_MAX_MEMBERS,
+            "createCost": config.GUILD_CREATE_COST, "renameCost": config.GUILD_RENAME_COST, "max": config.GUILD_MAX_MEMBERS,
             "rejoinHours": config.GUILD_REJOIN_HOURS, "cooldown": cooldown(uid, now),
             "limits": {"name": [NAME_MIN, NAME_MAX], "intro": INTRO_MAX, "notice": NOTICE_MAX,
                        "chat": config.GUILD_CHAT_LEN, "subs": config.GUILD_MAX_SUBS},
