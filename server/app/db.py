@@ -752,7 +752,7 @@ CREATE TABLE IF NOT EXISTS season_result (
 );
 
 -- 끝난 시즌의 2:2 랭크 순위표 (시즌 7 부터). season_result 와 같은 칸 - rank2_stat 도 시즌이 바뀌면 비운다.
--- 2:2 는 시즌 끝 보상이 없어서 title 은 비어 있다 (migrations._season8_open).
+-- 시즌 7 은 2:2 보상이 없어서 title 이 비어 있고, 시즌 8 부터 맨 위 다섯 자리에 칭호가 적힌다 (migrations._double_close).
 CREATE TABLE IF NOT EXISTS season_result2 (
     season   INTEGER NOT NULL,
     user_id  INTEGER NOT NULL,
