@@ -76,8 +76,10 @@ MAX_DESKTOP = MAX_PARTY
 # 30 x 32 = 960마리로 본가와 같게 잡았다가, 2.5.9 에 48개(1440마리)로 늘렸다 (11/27 게시판 #1015 댕댕킴 - 특성 ·
 # 성격을 고르려면 많이 잡아야 하는데 캡슐 · 민트가 없다. 그때 900마리를 넘긴 사람이 둘). 박스 고르기 · 옮기기
 # 메뉴는 그 앱부터 굴러간다 (ui_common.ScrollMenu) - 앱을 먼저 내고 서버를 올린다.
+# 2.7.6 에 60개(1800마리)로 (12/29 게시판 #1426 오소잉 - 미진화 개체부터 모은다. 그때 1000마리를 넘긴 사람이 열둘,
+# 가장 많은 사람이 1356마리).
 BOX_SIZE = _int("POKET_BOX_SIZE", 30)
-BOX_COUNT = _int("POKET_BOX_COUNT", 48)
+BOX_COUNT = _int("POKET_BOX_COUNT", 60)
 # 보유 상한. 이만큼 가지면 풀숲이 돋지 않는다 (main.wild_state).
 # **박스 용량과 같게 둔다.** 박스가 생기기 전의 300 이 남아 있어서, 300마리를 채운 사람은
 # 박스가 스물두 개 비어 있는데도 풀숲이 돋지 않았다 (제보: 빡 규·WhiteSna, 2026-10-07).
@@ -432,6 +434,8 @@ RIFT_SYNC_SEC = _float("POKET_RIFT_SYNC_SEC", 1.0)              # 이만큼마�
 # ---------------------------------------------------------------- 길드 (1.10.0)
 # 만드는 값. 가볍게 만들었다 버리지 않게 꽤 비싸게 둔다 (관장 Lv.50 을 스무 번 이긴 돈).
 GUILD_CREATE_COST = _int("POKET_GUILD_CREATE_COST", 50000)
+# 이름을 바꾸는 값 (12/29 게시판 #1413). 만드는 값과 같게 - 싸면 이름이 자주 바뀌어 다른 길드가 못 알아본다.
+GUILD_RENAME_COST = _int("POKET_GUILD_RENAME_COST", 50000)
 # 정원. 전체 인원이 200명 안팎이라 크게 잡으면 길드 두셋으로 끝난다.
 GUILD_MAX_MEMBERS = _int("POKET_GUILD_MAX_MEMBERS", 15)
 GUILD_MAX_SUBS = _int("POKET_GUILD_MAX_SUBS", 1)              # 부마스터 수
