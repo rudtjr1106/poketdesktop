@@ -192,6 +192,9 @@ class TrainerBattle(object):
         if trainer.get("entrySprite"):
             self.trainer["entrySprite"] = trainer["entrySprite"]
             self.trainer["entryFoot"] = trainer.get("entryFoot")
+        # 장면 전체에 그리는 등장 연출의 재료 (WhiteSna 시즌 7 개편). 옛 앱은 모르는 칸이라 entrySprite 를 튼다.
+        if trainer.get("entryScene"):
+            self.trainer["entryScene"] = trainer["entryScene"]
         self.me_team = [self._fighter(m) for m in my_mons[:TEAM_MAX]]
         self.foe_team = [self._fighter(trainer_mon(e)) for e in trainer["team"][:TEAM_MAX]]
         self.mi = next(i for i, f in enumerate(self.me_team) if f.alive())
@@ -218,7 +221,7 @@ class TrainerBattle(object):
             if trainer.get("zring"):
                 self.zring["foe"] = True       # Z링을 가진 관장 (시즌 챔피언 관장) - 알아서 Z기술을 쓴다
             if trainer.get("orb"):
-                self.tera_orb["foe"] = True    # 테라오브를 가진 트레이너 (자료에 orb 를 적은 경우만 - 지금은 없다)
+                self.tera_orb["foe"] = True    # 테라오브를 가진 관장 (시즌 7 챔피언 WhiteSna) - 알아서 테라스탈한다
         self._make_duel(FD.Field())
         self.turn = 0
         self.over = False

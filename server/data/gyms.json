@@ -1,5 +1,5 @@
 {
- "digest": "c3ac53507ebc39ec",
+ "digest": "93933a4e9dd12eee",
  "regions": {
   "11110": "cynthia",
   "11140": "rose",
@@ -33237,46 +33237,211 @@
    "why": ""
   },
   {
-   "ace": "DRAGAPULT",
+   "ace": "KINGAMBIT",
    "battleSprite": "whitesna-solo",
    "en": "WhiteSna",
    "entryFoot": [
-    89.5,
+    151.5,
     190
    ],
-   "entrySprite": "whitesna-entry",
+   "entryScene": {
+    "art": "whitesna-s7-scene",
+    "ball": [
+     53,
+     105
+    ],
+    "cells": {
+     "glow": [
+      [
+       416,
+       192,
+       104,
+       192
+      ]
+     ],
+     "idle": [
+      [
+       0,
+       0,
+       104,
+       192
+      ],
+      [
+       104,
+       0,
+       104,
+       192
+      ],
+      [
+       208,
+       0,
+       104,
+       192
+      ],
+      [
+       312,
+       0,
+       104,
+       192
+      ]
+     ],
+     "left": [
+      [
+       520,
+       192,
+       120,
+       161
+      ]
+     ],
+     "right": [
+      [
+       640,
+       192,
+       109,
+       172
+      ]
+     ],
+     "toss": [
+      [
+       416,
+       0,
+       104,
+       192
+      ],
+      [
+       520,
+       0,
+       104,
+       192
+      ],
+      [
+       624,
+       0,
+       104,
+       192
+      ],
+      [
+       728,
+       0,
+       104,
+       192
+      ],
+      [
+       832,
+       0,
+       104,
+       192
+      ],
+      [
+       936,
+       0,
+       104,
+       192
+      ],
+      [
+       0,
+       192,
+       104,
+       192
+      ],
+      [
+       104,
+       192,
+       104,
+       192
+      ],
+      [
+       208,
+       192,
+       104,
+       192
+      ],
+      [
+       312,
+       192,
+       104,
+       192
+      ]
+     ]
+    },
+    "eyes": [
+     [
+      46.5,
+      53.5
+     ],
+     [
+      54.5,
+      53.5
+     ]
+    ],
+    "foot": [
+     51.5,
+     186
+    ],
+    "lines": [
+     "시즌 2 챔피언",
+     "시즌 3 챔피언",
+     "시즌 4 챔피언",
+     "시즌 7 챔피언"
+    ],
+    "name": "WhiteSna",
+    "role": "트레이너의 정점",
+    "style": "abyss"
+   },
+   "entrySprite": "whitesna-s7-entry",
    "id": "whitesna",
    "level": 100,
    "name": "WhiteSna",
+   "orb": true,
    "region": "41271",
    "role": "트레이너의 정점",
-   "sprite": "whitesna",
+   "sprite": "whitesna-s7",
    "team": [
     {
-     "ability": "CLEARBODY",
+     "ability": "SANDSTREAM",
      "evs": {
-      "atk": 252,
-      "spe": 252
+      "def": 252,
+      "hp": 252,
+      "spd": 6
      },
-     "gender": "M",
-     "held": "EXPERTBELT",
+     "gender": "F",
+     "held": "ROCKYHELMET",
      "iv": 31,
      "level": 100,
      "moves": [
-      "DRAGONDARTS",
-      "PHANTOMFORCE",
-      "FLAMETHROWER",
-      "UTURN"
+      "STEALTHROCK",
+      "EARTHQUAKE",
+      "SLACKOFF",
+      "ICEFANG"
      ],
-     "nature": "HASTY",
-     "shiny": true,
-     "species": "DRAGAPULT",
-     "tint": "s180"
+     "nature": "IMPISH",
+     "species": "HIPPOWDON"
     },
     {
-     "ability": "ORICHALCUMPULSE",
+     "ability": "INNERFOCUS",
      "evs": {
-      "atk": 252,
+      "hp": 6,
+      "spa": 252,
+      "spe": 252
+     },
+     "gender": "M",
+     "held": "LUCARIONITEZ",
+     "iv": 31,
+     "level": 100,
+     "moves": [
+      "AURASPHERE",
+      "FLASHCANNON",
+      "SHADOWBALL",
+      "VACUUMWAVE"
+     ],
+     "nature": "HARDY",
+     "species": "LUCARIO"
+    },
+    {
+     "ability": "HADRONENGINE",
+     "evs": {
+      "hp": 6,
+      "spa": 252,
       "spe": 252
      },
      "gender": "N",
@@ -33284,96 +33449,77 @@
      "iv": 31,
      "level": 100,
      "moves": [
-      "COLLISIONCOURSE",
-      "FLAREBLITZ",
-      "OUTRAGE",
-      "IRONHEAD"
+      "DRACOMETEOR",
+      "VOLTSWITCH",
+      "ELECTRODRIFT",
+      "DAZZLINGGLEAM"
      ],
-     "nature": "RELAXED",
-     "shiny": true,
-     "species": "KORAIDON"
+     "nature": "DOCILE",
+     "species": "MIRAIDON"
     },
     {
-     "ability": "PROTOSYNTHESIS",
+     "ability": "TORRENT",
      "evs": {
+      "hp": 252,
       "spa": 252,
-      "spe": 252
-     },
-     "gender": "N",
-     "held": "BOOSTERENERGY",
-     "iv": 31,
-     "level": 100,
-     "moves": [
-      "POWERGEM",
-      "MOONBLAST",
-      "SHADOWBALL",
-      "MYSTICALFIRE"
-     ],
-     "nature": "CAREFUL",
-     "shiny": true,
-     "species": "FLUTTERMANE"
-    },
-    {
-     "ability": "PARENTALBOND",
-     "evs": {
-      "atk": 252,
-      "spe": 252
+      "spd": 6
      },
      "gender": "F",
-     "held": "KANGASKHANITE",
+     "held": "ASSAULTVEST",
      "iv": 31,
      "level": 100,
      "moves": [
-      "DOUBLEEDGE",
+      "SPARKLINGARIA",
+      "MOONBLAST",
+      "FLIPTURN",
+      "ENERGYBALL"
+     ],
+     "nature": "QUIET",
+     "species": "PRIMARINA"
+    },
+    {
+     "ability": "SERENEGRACE",
+     "evs": {
+      "hp": 246,
+      "spa": 252,
+      "spe": 12
+     },
+     "gender": "M",
+     "held": "LEFTOVERS",
+     "iv": 31,
+     "level": 100,
+     "moves": [
+      "FLAMETHROWER",
+      "DAZZLINGGLEAM",
+      "AURASPHERE",
+      "AIRSLASH"
+     ],
+     "nature": "BOLD",
+     "species": "TOGEKISS"
+    },
+    {
+     "ability": "SUPREMEOVERLORD",
+     "evs": {
+      "atk": 252,
+      "hp": 252,
+      "spd": 6
+     },
+     "gender": "M",
+     "held": "DARKTERASHARD",
+     "iv": 31,
+     "level": 100,
+     "moves": [
+      "KOWTOWCLEAVE",
+      "IRONHEAD",
       "SUCKERPUNCH",
-      "EARTHQUAKE",
-      "ICEPUNCH"
+      "LOWKICK"
      ],
      "nature": "NAUGHTY",
-     "species": "KANGASKHAN"
-    },
-    {
-     "ability": "DISGUISE",
-     "evs": {
-      "atk": 252,
-      "spe": 252
-     },
-     "gender": "M",
-     "held": "MIMIKIUMZ",
-     "iv": 31,
-     "level": 100,
-     "moves": [
-      "SHADOWSNEAK",
-      "WOODHAMMER",
-      "PLAYROUGH",
-      "SHADOWCLAW"
-     ],
-     "nature": "ADAMANT",
-     "species": "MIMIKYU"
-    },
-    {
-     "ability": "SANDFORCE",
-     "evs": {
-      "atk": 252,
-      "spe": 252
-     },
-     "gender": "M",
-     "held": "CHOICESCARF",
-     "iv": 31,
-     "level": 100,
-     "moves": [
-      "ROCKSLIDE",
-      "ROCKTOMB",
-      "EARTHQUAKE",
-      "IRONHEAD"
-     ],
-     "nature": "NAIVE",
-     "species": "EXCADRILL"
+     "species": "KINGAMBIT"
     }
    ],
-   "type": "GHOST",
-   "why": "[시즌 2, 3, 4 챔피언] - THREEPEAT 1 DYNASTY",
-   "zring": true
+   "type": "STEEL",
+   "why": "[시즌 2, 3, 4, 7 챔피언] - THREEPEAT 1 DYNASTY"
   },
   {
    "ace": "MIMIKYU",

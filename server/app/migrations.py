@@ -718,6 +718,25 @@ def _gym_move_jiwoo(conn):
     return "클리어 %d줄 옮김 · %d줄 지움 · 하던 판 %d개 접음" % (moved, dropped, fights)
 
 
+# 시즌 7 챔피언 WhiteSna: 이미 관장(안산시 상록구)이라 자리를 더 만들지 않고 그 관장을 시즌 7 우승 파티로 바꿨다
+# (사용자 12/30). 상대가 달라졌으니 지우 때처럼 모두 다시 깬다 - 첫 승리 상금도 다시.
+GYM_REMATCH = ("41271",)
+
+
+def _gym_rematch_whitesna(conn):
+    """파티가 통째로 바뀐 관장 자리를 모두 미클리어로 되돌리고, 그 자리에서 하던 판을 접는다.
+
+    하던 판에는 옛 파티가 통째로 저장돼 있어서 접지 않으면 옛 파티를 이기고 새 관장을 깬 것이 된다.
+    챔피언리그 참가 자격은 한 번 얻으면 그대로다 (champion.qualify).
+    """
+    cleared = fights = 0
+    for region in GYM_REMATCH:
+        cleared += conn.execute("DELETE FROM gym_clear WHERE region=?", (region,)).rowcount
+        fights += conn.execute("UPDATE gym_battle SET state='done', result='expired'"
+                               " WHERE region=? AND state='active'", (region,)).rowcount
+    return "클리어 %d줄 지움 · 하던 판 %d개 접음" % (cleared, fights)
+
+
 # 버전 2 감사의 선물 (게시판 공지 10/30 '업데이트와 동시에 모든 분께 기본 이펙트(발자국)를 하나씩').
 PAW_GIFT = "fx_paw"
 PAW_GIFT_TITLE = "감사의 선물"
@@ -1332,6 +1351,8 @@ ONCE = [
     ("0390-season7-open", _season7_open),
     # 시즌 8 (2026-12-16). **서버가 이 판으로 뜨는 순간 시즌 7 이 닫힌다** - 자정에 맞춰 배포한다. 1:1 은 보상까지, 2:2 는 보관 · 초기화만.
     ("0400-season8-open", _season8_open),
+    # 시즌 7 챔피언 WhiteSna 의 관장이 우승 파티로 바뀌었다 - 상록구는 모두 다시.
+    ("0410-gym-rematch-whitesna", _gym_rematch_whitesna),
 ]
 
 

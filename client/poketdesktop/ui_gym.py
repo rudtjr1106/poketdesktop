@@ -50,6 +50,7 @@ import tkinter.font as tkfont
 from PIL import Image, ImageDraw, ImageSequence, ImageTk
 
 from . import config, skins, sprite_cache, sprites
+from . import entry_scene as ES
 from . import ui_common as U
 from .ui_common import run_async
 
@@ -234,6 +235,16 @@ def trainer_frames(api, key):
     for fr in ImageSequence.Iterator(Image.open(p)):
         out.append((fr.convert("RGBA"), int(fr.info.get("duration") or 66)))
     return out or None
+
+
+def trainer_art(api, key):
+    """장면 연출(entry_scene)의 재료 그림 (PIL). 못 받으면 오류를 낸다 - 부른 쪽이 예전 연출로 돌린다. 작업 스레드에서."""
+    p = _trainer_file(api, key)
+    if not p:
+        raise IOError("등장 연출 그림을 받지 못했습니다: %s" % key)
+    im = Image.open(p)
+    im.load()
+    return im
 
 
 def trainer_photo(api, key, scale=None):
@@ -1556,7 +1567,9 @@ class GymWindow(object):
                 return self.say("불러오지 못했습니다. %s" % getattr(err, "message", err), U.RED)
             self._trainer_card(code, *r)
             # 등장 연출이 있는 관장(시즌 챔피언)은 카드를 보는 동안 연출 그림을 받아 둔다 - 도전하면 바로 나온다
-            prefetch_trainer(self.root, self.app.api, r[0].get("entrySprite"))
+            scene = r[0].get("entryScene")
+            prefetch_trainer(self.root, self.app.api,
+                             scene["art"] if ES.supported(scene) else r[0].get("entrySprite"))
 
         run_async(self.root, work, done)
 

@@ -412,6 +412,30 @@ def t_로스터(dex, gyms):
     chk("지우: 메가는 지가르데, 킬라플로르는 기합의띠 그대로",
         tb.keystone["foe"] and tb.foe_team[0].held == "FOCUSSASH" and tb.foe_team[1].held == "ZYGARDITE",
         (tb.keystone["foe"], tb.foe_team[0].held, tb.foe_team[1].held))
+    # WhiteSna (시즌 7 개편): 테라스탈을 쓰는 첫 관장. 메가는 루카리오, 테라는 대도각참, Z기술은 없다
+    ws = next(t for t in gyms["trainers"] if t["id"] == "whitesna")
+    tb = TB.TrainerBattle(dex, [mon(dex, "PIKACHU", 50, "STATIC", ["THUNDERBOLT"])], dict(ws, ai="gym"), random.Random(1))
+    chk("WhiteSna: 메가는 루카리오, 테라스탈을 알아서 쓰고 Z기술은 안 쓴다",
+        tb.keystone["foe"] and tb.foe_team[1].held == "LUCARIONITEZ" and tb.foe_team[5].held == "DARKTERASHARD"
+        and tb.tera_orb["foe"] and tb.bt.auto_tera["foe"] and not tb.zring["foe"], [f.held for f in tb.foe_team])
+    chk("  장면 연출이 판 자료에 실리고, 저장했다 되살려도 남는다",
+        TB.TrainerBattle.load(dex, json.loads(json.dumps(tb.dump()))).view()["trainer"].get("entryScene") == ws["entryScene"])
+    others = [t["name"] for t in gyms["trainers"] if t.get("orb") and t["id"] != "whitesna"]
+    chk("  다른 관장은 테라스탈하지 않는다", not others, others)
+    seen = set()
+    for seed in range(6):                    # 실제로 쓰는지 - 같은 파티끼리 붙여 본다
+        tb = TB.TrainerBattle(dex, [TB.trainer_mon(e) for e in ws["team"]], dict(ws, ai="gym"), random.Random(seed))
+        tb.start()
+        for _ in range(60):
+            if tb.over or len(seen) == 2:
+                break
+            if tb.need_switch:
+                ev = tb.act("switch", tb.valid_switches()[0])
+            else:
+                ev = tb.act("move", tb._best(tb.me, tb.foe)[1] or tb.bt.usable(tb.me)[0])
+            seen |= {(e["t"], e.get("name")) for e in ev if e.get("who") == "foe" and e.get("t") in ("mega", "tera")}
+    chk("  배틀에서 루카리오가 메가진화하고 대도각참이 테라스탈한다",
+        any(t == "mega" and "루카리오" in n for t, n in seen) and any(t == "tera" and "대도각참" in n for t, n in seen), seen)
     boosted = [t["name"] for t in gyms["trainers"] if t["id"] != "easter-egg"
                and any(m.get("boost") for m in t["team"])]
     chk("다른 트레이너에게는 배율이 없다", not boosted, boosted)
@@ -564,7 +588,7 @@ def t_상대_AI(dex, gyms):
         (max(lo20), min(hi100), max(hi100)))
     champ = [sum(m["evs"].values()) for t in gyms["trainers"] if is_champ(t) for m in t["team"]]
     chk("  시즌 챔피언 관장의 노력치 합은 510 이하", all(n <= 510 for n in champ), champ)
-    natures = collections.Counter(m["nature"] for t in gyms["trainers"] for m in t["team"])
+    natures = collections.Counter(m["nature"] for t in made for m in t["team"])     # (챔피언 관장은 본인 성격 그대로)
     chk("성격을 포켓몬에 맞춘다 (무보정 없음)", "HARDY" not in natures and len(natures) >= 4, natures)
     f = TB.trainer_mon({"species": "PIKACHU", "level": 50, "iv": 31, "evs": {"spe": 126, "spa": 126}})
     chk("능력마다 따로 적은 노력치를 읽는다", f["evs"]["spe"] == 126 and f["evs"]["atk"] == 0, f["evs"])

@@ -31,13 +31,14 @@ from common.korean import natural
 from . import battle_keys as BK
 from . import battle_fx as FX
 from . import battle_trap as TR
+from . import entry_scene as ES
 from . import stage_text as STG
 from . import effects, skins, sprite_cache, sprites
 from . import sendout_fx as SO
 from . import battle_zoom as Z
 from . import platform_os as PLAT
 from .ui_common import run_async
-from .ui_gym import level_color, shade, trainer_frames, trainer_photo
+from .ui_gym import level_color, shade, trainer_art, trainer_frames, trainer_photo
 from . import mon_size as MS
 from . import ui_gimmick
 from . import ui_spectate as SP
@@ -228,7 +229,7 @@ class GymBattleWindow(Z.Resizable):
         self.zoom_watch()                    # 이제부터 창을 끌어 크기를 바꾸면 따라간다
 
         events = data.get("events") or []
-        self._entry = None
+        self._entry = self._entry_scene = None
         if events:
             # 시작 연출: 아직 아무도 안 나와 있다. 등장 연출이 있는 관장(시즌 챔피언)은 그것부터 한 번 (2.0.3)
             self._entry_then(lambda: self.play(events, data))
@@ -944,15 +945,35 @@ class GymBattleWindow(Z.Resizable):
 
     # ---------------- 등장 연출 (2.0.3) ----------------
     def _entry_then(self, cont):
-        """관장에게 등장 연출(entrySprite)이 있으면 한 번 틀고 cont 를 부른다. 없거나 못 받으면 바로 cont.
+        """관장에게 등장 연출(entryScene · entrySprite)이 있으면 한 번 틀고 cont 를 부른다. 없거나 못 받으면 바로 cont.
 
         연출 그림은 틀이 배틀 그림보다 크다 (불꽃 · 볼이 사람 밖으로 나간다). 서버가 그 그림에서 발이 닿는
         자리(entryFoot)를 같이 준다 - 배틀 그림의 발 자리(trainer_item, 아래 가운데)에 그 점을 맞춘다.
         도는 동안 배틀 그림은 숨겨 둔다. 마지막 장이 배틀 그림과 같은 자세라 넘어갈 때 튀지 않는다.
         """
         t = self.view.get("trainer") or {}
+        if ES.supported(t.get("entryScene")):
+            # 장면 전체에 그리는 연출. 재료를 못 받으면 아래의 예전 연출로 (그것도 못 받으면 바로 cont)
+            self.busy = True
+            self.hide_commands()
+            self.cv.itemconfigure(self.trainer_item, state="hidden")
+            scene, api = t["entryScene"], self.app.api
+            self._entry_scene = ES.Player(self, scene, lambda: trainer_art(api, scene["art"]),
+                                          end=lambda: self._scene_end(cont), fail=lambda: self._entry_sprite(cont))
+            return
+        self._entry_sprite(cont)
+
+    def _scene_end(self, cont):
+        """장면 연출이 끝났다 (다 돌았거나 눌러서 건너뛰었다) - 관장을 세우고 판을 시작한다."""
+        self.cv.itemconfigure(self.trainer_item, state="normal")
+        cont()
+
+    def _entry_sprite(self, cont):
+        """관장이 서는 자리에만 도는 연출 (entrySprite, 움직이는 PNG)."""
+        t = self.view.get("trainer") or {}
         key = t.get("entrySprite")
         if not key:
+            self.cv.itemconfigure(self.trainer_item, state="normal")
             return cont()
         self.busy = True
         self.hide_commands()
@@ -1064,6 +1085,10 @@ class GymBattleWindow(Z.Resizable):
                 self.cv.itemconfigure(self.trainer_item, state="hidden")
         for who in ("me", "foe"):
             self.set_mon(who, self.shown.get(who))
+        sc = getattr(self, "_entry_scene", None)
+        if sc is not None and not sc.done:       # 장면 연출 도중 - 새 크기로 다시 얹고 이어 간다
+            self.cv.itemconfigure(self.trainer_item, state="hidden")
+            sc.place()
         self._balls(self.view)
         self._paint_turn()
         if self.busy:
@@ -1456,6 +1481,8 @@ class GymBattleWindow(Z.Resizable):
         self.sendout.close()                 # 볼 연출이 쥔 그림을 여기서(Tk 스레드에서) 놓는다
         if getattr(self, "_entry", None):    # 등장 연출 도중에 닫았다 - 만들어 둔 장도 Tk 스레드에서 놓는다
             self._entry["photos"] = {}
+        if getattr(self, "_entry_scene", None):
+            self._entry_scene.stop()
         for j in self.jobs:
             try:
                 self.root.after_cancel(j)

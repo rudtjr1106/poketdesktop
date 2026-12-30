@@ -272,7 +272,7 @@ SPECIAL = {
 # 시즌 챔피언 관장 - 챔피언이 직접 고른 자리 · 팀 · 그림 그대로 넣는다 (자동으로 짜지 않는다).
 # 그 자리에 있던 트레이너는 빠진다. 노력치 · 성격 · 도구 · 특성 · 이로치 색은 신청서에 적은 그대로다.
 # entrySprite: 판을 시작할 때 한 번 재생하는 등장 연출(움직이는 PNG), entryFoot: 그 그림에서 발이 닿는 자리.
-# zring: 따라큐Z 를 쥐었으니 관장 AI 가 Z기술을 쓴다 (common/trainer_battle).
+# zring: 따라큐Z 를 쥐었으니 관장 AI 가 Z기술을 쓴다 · orb: 테라피스를 쥐었으니 테라스탈을 쓴다 (common/trainer_battle).
 def _fixed_mon(species, ability, nature, held, moves, evs, gender, shiny=False, tint=None):
     m = {"species": species, "level": 100, "ability": ability, "nature": nature, "held": held,
          "moves": moves, "iv": 31, "evs": evs, "gender": gender}
@@ -285,28 +285,43 @@ def _fixed_mon(species, ability, nature, held, moves, evs, gender, shiny=False, 
 
 _ATK = {"atk": 252, "spe": 252}
 FIXED = {
-    # 시즌 2 · 3 · 4 챔피언 WhiteSna (2026-11-01 신청). 드래펄트 색은 그 사람이 쓰는 이로치 색(s180).
+    # 시즌 2 · 3 · 4 챔피언 WhiteSna (2026-11-01 신청). 시즌 7 도 1위를 해서 (2026-12-30) 자리를 더 만들지 않고 이 관장을
+    # 시즌 7 우승 파티로 바꿨다 - 마지막까지 쓴 랭크 팀(123판 106승)의 순서 · 특성 · 성격 · 도구 · 기술 · 노력치 그대로.
+    # orb: 테라피스를 쥔 대도각참이 있으니 관장 AI 가 테라스탈을 쓴다 (Z크리스탈은 이제 없어서 zring 은 뺐다).
+    # 그림은 tools/build_whitesna_art.py 가 만든다. 앱이 이름으로 남겨 두고 다시 안 받으므로 바뀐 그림은 새 이름이다.
+    # entryScene: 배틀 장면 전체에 그리는 등장 연출 (client/poketdesktop/entry_scene.py). 모르는 앱(2.7.5 까지)은 entrySprite.
     "41271": {
         "id": "whitesna", "name": "WhiteSna", "en": "WhiteSna", "role": "트레이너의 정점",
-        "sprite": "whitesna", "battleSprite": "whitesna-solo",
-        "entrySprite": "whitesna-entry", "entryFoot": [89.5, 190],
-        "level": 100, "type": "GHOST", "zring": True,
-        "why": "[시즌 2, 3, 4 챔피언] - THREEPEAT 1 DYNASTY",
-        # 순서는 신청서 그대로(드래펄트가 먼저 나온다). 에이스 표시는 보통 맨 뒤지만 ace 로 따로 정한다.
-        "ace": "DRAGAPULT",
+        "sprite": "whitesna-s7", "battleSprite": "whitesna-solo",
+        "entrySprite": "whitesna-s7-entry", "entryFoot": [151.5, 190],
+        "entryScene": {
+            "style": "abyss", "art": "whitesna-s7-scene",
+            "foot": [51.5, 186], "eyes": [[46.5, 53.5], [54.5, 53.5]], "ball": [53, 105],
+            "cells": {
+                "idle": [[x, 0, 104, 192] for x in range(0, 416, 104)],
+                "toss": [[x, 0, 104, 192] for x in range(416, 1040, 104)]
+                        + [[x, 192, 104, 192] for x in range(0, 416, 104)],
+                "glow": [[416, 192, 104, 192]], "left": [[520, 192, 120, 161]], "right": [[640, 192, 109, 172]]},
+            "name": "WhiteSna", "role": "트레이너의 정점",
+            "lines": ["시즌 2 챔피언", "시즌 3 챔피언", "시즌 4 챔피언", "시즌 7 챔피언"]},
+        "level": 100, "type": "STEEL", "orb": True,
+        "why": "[시즌 2, 3, 4, 7 챔피언] - THREEPEAT 1 DYNASTY",
+        "ace": "KINGAMBIT",
         "team": [
-            _fixed_mon("DRAGAPULT", "CLEARBODY", "HASTY", "EXPERTBELT",
-                       ["DRAGONDARTS", "PHANTOMFORCE", "FLAMETHROWER", "UTURN"], _ATK, "M", True, "s180"),
-            _fixed_mon("KORAIDON", "ORICHALCUMPULSE", "RELAXED", "LIFEORB",
-                       ["COLLISIONCOURSE", "FLAREBLITZ", "OUTRAGE", "IRONHEAD"], _ATK, "N", True),
-            _fixed_mon("FLUTTERMANE", "PROTOSYNTHESIS", "CAREFUL", "BOOSTERENERGY",
-                       ["POWERGEM", "MOONBLAST", "SHADOWBALL", "MYSTICALFIRE"], {"spa": 252, "spe": 252}, "N", True),
-            _fixed_mon("KANGASKHAN", "PARENTALBOND", "NAUGHTY", "KANGASKHANITE",
-                       ["DOUBLEEDGE", "SUCKERPUNCH", "EARTHQUAKE", "ICEPUNCH"], _ATK, "F"),
-            _fixed_mon("MIMIKYU", "DISGUISE", "ADAMANT", "MIMIKIUMZ",
-                       ["SHADOWSNEAK", "WOODHAMMER", "PLAYROUGH", "SHADOWCLAW"], _ATK, "M"),
-            _fixed_mon("EXCADRILL", "SANDFORCE", "NAIVE", "CHOICESCARF",
-                       ["ROCKSLIDE", "ROCKTOMB", "EARTHQUAKE", "IRONHEAD"], _ATK, "M"),
+            _fixed_mon("HIPPOWDON", "SANDSTREAM", "IMPISH", "ROCKYHELMET",
+                       ["STEALTHROCK", "EARTHQUAKE", "SLACKOFF", "ICEFANG"], {"hp": 252, "def": 252, "spd": 6}, "F"),
+            _fixed_mon("LUCARIO", "INNERFOCUS", "HARDY", "LUCARIONITEZ",
+                       ["AURASPHERE", "FLASHCANNON", "SHADOWBALL", "VACUUMWAVE"], {"hp": 6, "spa": 252, "spe": 252}, "M"),
+            _fixed_mon("MIRAIDON", "HADRONENGINE", "DOCILE", "LIFEORB",
+                       ["DRACOMETEOR", "VOLTSWITCH", "ELECTRODRIFT", "DAZZLINGGLEAM"],
+                       {"hp": 6, "spa": 252, "spe": 252}, "N"),
+            _fixed_mon("PRIMARINA", "TORRENT", "QUIET", "ASSAULTVEST",
+                       ["SPARKLINGARIA", "MOONBLAST", "FLIPTURN", "ENERGYBALL"], {"hp": 252, "spa": 252, "spd": 6}, "F"),
+            _fixed_mon("TOGEKISS", "SERENEGRACE", "BOLD", "LEFTOVERS",
+                       ["FLAMETHROWER", "DAZZLINGGLEAM", "AURASPHERE", "AIRSLASH"],
+                       {"hp": 246, "spa": 252, "spe": 12}, "M"),
+            _fixed_mon("KINGAMBIT", "SUPREMEOVERLORD", "NAUGHTY", "DARKTERASHARD",
+                       ["KOWTOWCLEAVE", "IRONHEAD", "SUCKERPUNCH", "LOWKICK"], {"hp": 252, "atk": 252, "spd": 6}, "M"),
         ]},
     # 시즌 5 챔피언 지우 (2026-11-18). 청주시 상당구의 지우(본인 캐릭터, 아래 "Ash Ketchum")가
     # 동대문구로 이사한다 - movedFrom: 그 자리의 옛 지우는 빠지고, 동대문구에 있던 동백이 청주시 상당구로 간다.

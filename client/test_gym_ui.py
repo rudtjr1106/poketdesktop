@@ -107,7 +107,7 @@ class FakeApi(object):
                 "cleared": t["region"] in self.cleared, "wins": 1 if t["region"] in self.cleared else 0,
                 "bestTurns": 9 if t["region"] in self.cleared else None,
                 "today": t["region"] in self.today,
-                **({"entrySprite": t["entrySprite"]} if t.get("entrySprite") else {})}   # 서버 gym.public 과 같게
+                **{k: t[k] for k in ("entrySprite", "entryScene") if t.get(k)}}   # 서버 gym.public 과 같게
 
     def gym(self):
         self.calls.append("gym")

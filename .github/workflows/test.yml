@@ -354,7 +354,9 @@ jobs:
       # 잘려 있었다. 글꼴이 다른 두 OS 에서 다 재 본다.
       - name: 관장 지도·배틀 창 (진짜 Tk)
         if: matrix.shard == 3
-        run: python client/test_gym_ui.py
+        run: |
+          python client/test_gym_ui.py
+          python client/test_entry_scene.py    # 관장 등장 연출 (장면 전체 - WhiteSna)
       # 리눅스 작업에서는 화면이 없어 진짜 Tk 캔버스 확인을 건너뛴다. 여기서 본다.
       - name: 기술 연출 (진짜 Tk 캔버스가 옵션을 다 받는지)
         if: matrix.shard == 1
@@ -834,7 +836,9 @@ jobs:
           python client/test_sell_many.py
           python client/test_auto_throw.py     # 2.1.1: 잡힐 때까지 계속 던지기 (#425)
       - name: 관장 지도·배틀 창 (진짜 Tk)
-        run: python client/test_gym_ui.py
+        run: |
+          python client/test_gym_ui.py
+          python client/test_entry_scene.py    # 관장 등장 연출 (장면 전체 - WhiteSna)
       - name: 낚시터 · 낚시 기록 창 · 열매 텃밭 · 숨바꼭질 (진짜 Tk)
         run: |
           python client/test_fishing_ui.py
@@ -1003,6 +1007,7 @@ jobs:
           python test_season6.py         # 시즌 5 -> 6 손질 0370 (2.5.0, 11/16 - 시즌 5 보상)
           python test_season7.py         # 시즌 6 -> 7 손질 0390 (12/1 - 시즌 6 보상 · 시즌 7 규칙표 · 2:2 장부는 그대로)
           python test_season8.py         # 시즌 7 -> 8 손질 0400 (12/16 - 시즌 7 보상 · 2:2 시즌 7 명예의 전당 · 두 장부 새로)
+          python test_gym_rematch.py     # 관장 WhiteSna 시즌 7 개편 0410 - 그 관장만 다시 도전 · 파티 · 그림
           python test_boss.py
           python test_fishing.py         # 낚시 (시즌 7): 야생 끝내기 한 곳(풀숲 시계) · 던지기 · 입질 · 챔질 · 풀숲 보류 · 떨굼 없음 · 순위 · 주간 정산
           python test_garden.py          # 열매 텃밭 (시즌 7): 심기 · 단계마다 물 · 거두기(하루 20개 · 다시 심기) · 뽑기 · 친구 물(받는 쪽 하루 한 번) · 먹이(+10 · 진화)
