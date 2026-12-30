@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""관장 개편 손질 0410 (WhiteSna: 시즌 7 우승 파티로 바뀌어 모두 다시 도전한다).
+"""관장 개편 손질 0420 (WhiteSna: 시즌 7 우승 파티로 바뀌어 모두 다시 도전한다).
 
     python server/test_gym_rematch.py
 
@@ -62,7 +62,7 @@ def fight(uid, region, trainer, state="active"):
 
 def main():
     db.init()
-    print("=== 관장 개편 0410 ===")
+    print("=== 관장 개편 0420 ===")
     a, b = mkuser("이긴사람"), mkuser("다른곳만")
     clear(a, SPOT, "whitesna")
     clear(a, "11230", "jiwoo")
@@ -82,7 +82,7 @@ def main():
     chk("다른 판 · 끝난 판은 그대로", st[f_else]["state"] == "active" and st[f_done]["result"] is None, st)
     chk("챔피언리그 참가 자격은 그대로", bool(db.q1("SELECT 1 FROM champion_member WHERE user_id=?", (a,))))
     chk("손질 목록에 들어 있다 (서버가 뜰 때 한 번)",
-        ("0410-gym-rematch-whitesna", migrations._gym_rematch_whitesna) in migrations.ONCE)
+        ("0420-gym-rematch-whitesna", migrations._gym_rematch_whitesna) in migrations.ONCE)
 
     print("\n=== 관장 자료 ===")
     g = json.load(open(os.path.join(HERE, "data", "gyms.json"), encoding="utf-8"))

@@ -196,6 +196,8 @@ def kinds_of(spots):
 
 def spots_part():
     print("=== 1. 숨을 자리 고르기 (hide_spots) ===")
+    got = {o: len(many(AREA, SCREENS, WORKS, [], o, n=1500, wh=(50, 50), kinds=("bar",))) for o in ("mac", "win")}
+    chk("맞는 자리가 좁아도 있으면 꼭 찾는다 (맥 Dock 옆에서 가끔 놓쳐 풀숲이 되었다)", got == {"mac": 1500, "win": 1500}, got)
     w, h = 50, 50
     # place: 네 방향 - 보이는 칸이 경계 바로 바깥에 붙는다
     chk("place top: 경계 위로 p 만큼", SP.shown_rect("top", 500, 100, w, h, 22) == (100, 478, 150, 500))

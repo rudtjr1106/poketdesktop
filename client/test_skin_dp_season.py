@@ -127,6 +127,7 @@ def main():
     chk("판에 올리면 주황 테", tw.cv.itemcget(outer, "fill").lower() == DS.PLATE_SEL.lower(),
         tw.cv.itemcget(outer, "fill"))
     tw.cv.event_generate("<Button-1>", x=cx, y=cy)
+    tw.cv.event_generate("<ButtonRelease-1>", x=cx, y=cy)        # 떼는 자리가 같아야 뺀다 (다른 판이면 순서 바꾸기 - #516)
     settle(root, 0.2)
     chk("파티 판을 누르면 팀에서 뺀다 (뮤츠)", tw.picked == [1, 2, 3], tw.picked)
     tw.cv.event_generate("<Motion>", x=2, y=2)

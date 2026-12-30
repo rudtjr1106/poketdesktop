@@ -728,8 +728,19 @@ def team4_checks(root, host, tw):
     tw.toggle(6)
     tw.toggle(3)
     if not DP:
+        settle(root, 0.3)                           # 안내 글이 방금 바뀌었다 - 접힌 높이로 다시 놓인 뒤에 잰다
         bad = squeezed(tw.win)
         chk("  눌린 위젯 없음 (네 마리 창)", not bad, bad[:3])
+        # 창이 낮으면 줄어드는 것은 목록이다 - 두 줄로 접힌 아래 안내 줄이 눌려 잘리면 안 된다 (윈도우 1024x768 에서 그랬다)
+        geo = tw.win.winfo_geometry()
+        tw.win.geometry("%dx%d" % (U.h(tw.SIZE[2]), U.h(tw.SIZE[3])))
+        tw.say(" ".join([ui_season.MOVE_HINT] * 3))      # 맥은 글꼴이 작아 한 번으로는 안 접힌다
+        settle(root, 0.3)
+        bad = squeezed(tw.win)
+        chk("  눌린 위젯 없음 (네 마리 창 · 가장 작은 크기)", not bad, bad[:3])
+        tw.win.geometry(geo.split("+")[0])
+        tw.say(*tw.team_hint())
+        settle(root, 0.2)
     tw.save()
     pump(root, lambda: host.api.sent2 and tw.registered)
     chk("넷이면 pvp2_set_team 으로 고른 차례 그대로", host.api.sent2 == [[5, 1, 2, 3]] and tw.registered
@@ -758,6 +769,15 @@ def solo_checks(root):
         rules.startswith("2:2 랭크: 상대 한 명과 각자 2:2 팀 6마리로 싸우는 더블배틀") and "앞의 두 마리가 먼저" in rules
         and "Lv.50 이상 포켓몬 6마리" in rules and "상대로 불려 간 판은 점수에 안 들어감" in rules
         and "같은 편" not in rules and "끝 보상이 없습니다" in rules, rules)
+    # 12/27 서버부터 2:2 의 보상표(칭호 둘)가 따로 온다 (#1374)
+    keep = rw.rules
+    rw.rules = dict(keep, rewards=[{"tier": "champion", "tierKr": "챔피언", "title": "시즌 8 더블 챔피언"},
+                                   {"tier": "elite", "tierKr": "사천왕", "title": "시즌 8 더블 사천왕"}])
+    d = rw._rules_data()
+    chk("  2:2 보상이 오면 칭호를 적고 '보상이 없습니다' 는 뺀다", "끝 보상이 없습니다" not in d["text"]
+        and [x[2] for x in d["rewards"]] == ["칭호 '시즌 8 더블 챔피언'", "칭호 '시즌 8 더블 사천왕'"]
+        and d["rewards_title"].startswith("2:2 시즌 보상"), d)
+    rw.rules = keep
     me = rw._me_data() or {}
     chk("  내 카드: 시즌 7 팀은 못 씀 · 랭크 팀 앞 6마리로 싸움 · 빨간 줄 '6마리로 다시 정해 주세요'",
         "지난 시즌 2:2 팀(4마리)은 못 씀 · 지금은 랭크 팀 앞 6마리로 싸움" in me.get("lines", "")

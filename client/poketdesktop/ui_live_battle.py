@@ -414,6 +414,7 @@ class LiveBattleWindow(Z.Resizable):
         size = self.dot_fit(who, U.h(MON_H[who]), U.h(MON_W[who]))
         # 도감의 키에 맞춘다 (2.5.5, 게시판 #777) · 비행 · 부유는 바닥에서 띄운다 (2.5.8, #850)
         size, lift = MS.place(getattr(self.app, "dex", None), num, size)
+        cap = MS.swing_cap(self, who, size, lift)
 
         # 내 포켓몬은 뒷모습으로 선다 (2.5.8, 게시판 #850) - 누르면 앞모습과 바뀐다 (MS.flip_me, 설정 battleBack)
         want_back = who == "me" and MS.back_view(self.app)
@@ -432,7 +433,7 @@ class LiveBattleWindow(Z.Resizable):
                 return None
             # 몸 한 장의 높이를 키에 맞추고, 날갯짓으로 오르내리는 폭까지 합친 전체는 칸의 MS.SWING 배까지 (2.5.8, #850)
             anim = sprites.load_animation(path, size, 0.2, 4.0,
-                                          max_size=(U.h(MON_W[who]), int(size * MS.SWING)), body=True)
+                                          max_size=(U.h(MON_W[who]), cap), body=MS.body_share(lift))
             # 쇼다운 앞모습 도트는 왼쪽을 본다 - 내 쪽은 뒤집어 상대를 보게 한다. 뒷모습 도트는 이미 오른쪽 위(상대)를
             # 보므로 그대로 쓴다. 투명색 풀기 · 테라스탈한 결정 모습(2.5.0) · 띄우기(2.5.8)는 여기(작업 스레드)에서 -
             # 화면 스레드에서 하면 연출 도중 잠깐 멈칫한다.

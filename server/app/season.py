@@ -23,10 +23,11 @@ import datetime
 
 from . import db
 
-SEASON = 8
+SEASON = 9
 # 화면에 적는 날짜. 시즌은 운영자가 migrations 로 닫는다 - 이 날짜가 지났다고
 # 저절로 닫히지 않는다. 시즌 2 는 9/15~10/1, 시즌 3 은 10/2~10/16, 시즌 4 는 10/17~10/31, 시즌 5 는 11/1~11/15,
-# 시즌 6 은 11/16~11/30, 시즌 7 은 12/1~12/15, 시즌 8 은 12/16 부터 같은 2주다 (티어 경계 150/350/600 이 2주에 맞춰져 있다).
+# 시즌 6 은 11/16~11/30, 시즌 7 은 12/1~12/15, 시즌 8 은 12/16~12/31 (12/30 까지로 알렸다가 하루 늘었다),
+# 시즌 9 는 2027-01-01~01-15 다. 모두 2주쯤이다 (티어 경계 150/350/600 이 2주에 맞춰져 있다).
 #
 # 시즌 4 에서 바뀐 것: Z기술 (common/zmoves), 점수가 가까운 사람부터 붙는
 # 매칭 (pvp.RP_BANDS), 길드전 (guild_war - 시즌이 시작한 순간부터 센다), 악당 출현 (boss).
@@ -43,9 +44,13 @@ SEASON = 8
 # 시즌 7 의 2:2 순위는 season_result2 에 보관만 했다 (migrations._season8_open).
 #
 # 시즌 8 (2026-12-16): 2:2 랭크가 한 사람 대 한 사람으로 - 자기 포켓몬 6마리가 다 싸운다 (pvp2, config.DOUBLE_SOLO_FROM) ·
-# 전설 레이드 이벤트 «시간의 균열». 랭크 규칙은 시즌 7 그대로 (rules_v5). 보상표도 같은 틀 (S8_*).
-SEASON_STARTS = "2026-12-16"
-SEASON_ENDS = "2026-12-30"   # 다른 시즌과 같은 2주
+# 전설 레이드 이벤트 «시간의 균열». 랭크 규칙은 시즌 7 그대로 (rules_v5). 보상표도 같은 틀 (S8_*). 2:2 랭크도 끝날 때 맨 위
+# 다섯 자리에 칭호를 줬다 (S8_DOUBLE_REWARDS).
+#
+# 시즌 9 (2027-01-01): 랭크 규칙은 시즌 8 그대로 (rules_v5 · 2:2 는 한 사람 대 한 사람). 보상표도 1:1 · 2:2 다 같은 틀
+# (S9_* · S9_DOUBLE_REWARDS).
+SEASON_STARTS = "2027-01-01"
+SEASON_ENDS = "2027-01-15"   # 다른 시즌과 같은 2주
 
 
 def rules_v5():
@@ -182,6 +187,17 @@ TITLES = {
     "s8_master": "시즌 8 마스터볼",
     "s8_hyper": "시즌 8 하이퍼볼",
     "s8_super": "시즌 8 슈퍼볼",
+    # 시즌 8 부터 2:2 랭크(pvp2)도 끝날 때 맨 위 다섯 자리에 칭호를 준다 (12/27 사용자, 게시판 #1374). 칭호만.
+    "s8_dchampion": "시즌 8 더블 챔피언",
+    "s8_delite": "시즌 8 더블 사천왕",
+    # 시즌 9. 1:1 랭크 칭호 다섯과 2:2 랭크 칭호 둘 (시즌 8 과 같은 틀).
+    "s9_champion": "시즌 9 챔피언",
+    "s9_elite": "시즌 9 사천왕",
+    "s9_master": "시즌 9 마스터볼",
+    "s9_hyper": "시즌 9 하이퍼볼",
+    "s9_super": "시즌 9 슈퍼볼",
+    "s9_dchampion": "시즌 9 더블 챔피언",
+    "s9_delite": "시즌 9 더블 사천왕",
 }
 # 이름 둘레의 색. 랭킹·친구·투기장에서 남에게 보인다.
 FRAMES = {
@@ -284,7 +300,8 @@ S7_REWARDS = [
 ]
 S7_ITEMS = dict(S6_ITEMS)
 S7_PERKS = dict(S6_PERKS)
-# 시즌 8 이 끝날 때 줄 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다 (1:1 랭크).
+# 시즌 8 이 끝날 때 준 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다 (1:1 랭크). 실제로 나간 숫자는 migrations 에 있다
+# (_season9_open, 여기는 보여 주기용이다).
 S8_REWARDS = [
     ("champion", "s8_champion", "gold", 1, "legendary"),
     ("elite", "s8_elite", "silver", 1, "mythical"),
@@ -294,6 +311,27 @@ S8_REWARDS = [
 ]
 S8_ITEMS = dict(S7_ITEMS)
 S8_PERKS = dict(S7_PERKS)
+# 2:2 랭크의 시즌 8 보상: 끝날 때 RP 1위 · 2~5위의 칭호뿐 (1:1 처럼 마스터볼 안에서). 알 · 명패 · 도구 · 관장 등록은 없다.
+# 실제로 나간 것은 migrations.S8_DOUBLE_TITLES 다.
+S8_DOUBLE_REWARDS = [
+    ("champion", "s8_dchampion", None, 0, None),
+    ("elite", "s8_delite", None, 0, None),
+]
+# 시즌 9 가 끝날 때 줄 것. 같은 틀 · 같은 도구 · 같은 관장 등록이다 (1:1 랭크).
+S9_REWARDS = [
+    ("champion", "s9_champion", "gold", 1, "legendary"),
+    ("elite", "s9_elite", "silver", 1, "mythical"),
+    ("master", "s9_master", "master", 1, None),
+    ("hyper", "s9_hyper", None, 0, None),
+    ("super", "s9_super", None, 0, None),
+]
+S9_ITEMS = dict(S8_ITEMS)
+S9_PERKS = dict(S8_PERKS)
+# 2:2 랭크의 시즌 9 보상: 시즌 8 처럼 맨 위 다섯 자리의 칭호뿐.
+S9_DOUBLE_REWARDS = [
+    ("champion", "s9_dchampion", None, 0, None),
+    ("elite", "s9_delite", None, 0, None),
+]
 
 
 def _now_iso():
@@ -511,6 +549,13 @@ def _rp_public(wb, ws, lb, ls):
             "firstWin": FIRST_WIN_RP, "lossGuard": LOSS_GUARD, "powerK": POWER_K}
 
 
+def double_rewards_public():
+    """2:2 랭킹 화면에 적을 시즌 보상 (rules_public 의 rewards 와 같은 꼴). 전에는 1:1 의 표가 그대로 나갔다."""
+    return [{"tier": t, "tierKr": TIER_KR[t], "title": TITLES[title], "frame": None, "frameColor": None,
+             "shiny": 0, "egg": None, "items": [], "perks": []}
+            for t, title, _frame, _n, _egg in S9_DOUBLE_REWARDS]
+
+
 def rules_public():
     """랭킹 화면에 적을 규칙과 보상. 숫자는 여기 한 곳에만 둔다."""
     wb, ws, lb, ls = rp_bounds()
@@ -531,16 +576,16 @@ def rules_public():
                      "frameColor": FRAMES[frame][1] if frame else None,
                      "shiny": n, "egg": EGG_KR.get(egg),
                      # 도구와 도구가 아닌 보상 (시즌 4 부터). 옛 클라이언트는 모르는 칸이라 안 그린다.
-                     "items": _reward_items(t), "perks": list(S8_PERKS.get(t, ()))}
-                    for t, title, frame, n, egg in S8_REWARDS],
+                     "items": _reward_items(t), "perks": list(S9_PERKS.get(t, ()))}
+                    for t, title, frame, n, egg in S9_REWARDS],
     }
 
 
 def _reward_items(tier):
-    """그 자리에 더 주는 도구 [{id, kr, count}] (지금 시즌의 표 - S8_ITEMS)."""
+    """그 자리에 더 주는 도구 [{id, kr, count}] (지금 시즌의 표 - S9_ITEMS)."""
     from . import items                 # 늦게 부른다 - items 가 선물을 줄 때 season 을 부른다
     out = []
-    for item_id, n in S8_ITEMS.get(tier, ()):
+    for item_id, n in S9_ITEMS.get(tier, ()):
         it = items.get(item_id) or {}
         out.append({"id": item_id, "kr": it.get("kr") or item_id, "count": int(n)})
     return out
@@ -554,7 +599,7 @@ def hall(season, limit=10):
 
 
 def hall2(season, limit=10):
-    """지난 시즌 2:2 랭크 순위표 (season_result2 - 시즌 7 부터). 보상이 없어 칭호 칸은 비어 있다."""
+    """지난 시즌 2:2 랭크 순위표 (season_result2 - 시즌 7 부터). 시즌 7 은 보상이 없어 칭호 칸이 비어 있다."""
     rows = db.q("SELECT * FROM season_result2 WHERE season=?"
                 " ORDER BY rank LIMIT ?", (season, limit))
     return _hall_rows(season, rows)

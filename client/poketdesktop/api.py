@@ -701,6 +701,10 @@ class Api(object):
             body["mode"] = mode
         return self._call("POST", "/api/guild/settings", body)
 
+    def guild_rename(self, name):
+        """길드 이름을 바꾼다 (마스터만, 돈이 든다 - 길드 화면의 renameCost)."""
+        return self._call("POST", "/api/guild/name", {"name": name})
+
     def guild_notice(self, text):
         """길드 공지를 올린다 (마스터 · 부마스터). 빈 글이면 내린다."""
         return self._call("POST", "/api/guild/notice", {"text": text})

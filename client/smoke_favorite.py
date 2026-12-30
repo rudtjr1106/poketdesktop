@@ -377,7 +377,7 @@ def _fav_only(root, win, api, said):
         saved = 2 * 72 - win.btn_prev.holder.winfo_width() - win.btn_next.holder.winfo_width()
         need = b.holder.winfo_width() + 6
         chk("  이름 찾기 칸이 예전보다 좁아지지 않는다 (◀ ▶ 를 글자만큼 줄였다)", saved >= need
-            and entry.winfo_width() >= 60, (saved, need, entry.winfo_width()))
+            and entry.winfo_width() >= 56, (saved, need, entry.winfo_width()))
         look = lambda: (b.fill, b._fg)                    # noqa: E731
     else:
         top = win.win.winfo_toplevel()

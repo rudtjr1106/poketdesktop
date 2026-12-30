@@ -100,6 +100,13 @@ def main():
     a._sync_fetch()
     chk("3. 500: 이번만 따로", api.calls == ["sync", "desktop", "me"] and a._bundle_ok is None, (api.calls, a._bundle_ok))
     api.error = None
+    # 가방의 바탕화면 도구를 낚시터 · 텃밭에 적어 둔다 (설정 줄 - 게시판 #1392)
+    a.fishing, a.garden = type("C", (), {"owned": False})(), type("C", (), {"owned": False})()
+    a._note_tools({"OLDROD": 1, "POKEBALL": 5})
+    chk("가방에 낡은낚싯대만 있으면 낚시터만", a.fishing.owned is True and a.garden.owned is False)
+    a._note_tools(None)
+    chk("가방이 안 오면 둘 다 없는 것", a.fishing.owned is False and a.garden.owned is False)
+
     api.bundle = {"pokemon": [], "me": None, "friends": None}
     api.calls = []
     mons, me, friends, bundled = a._sync_fetch()

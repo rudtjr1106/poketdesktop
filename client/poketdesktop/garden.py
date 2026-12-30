@@ -248,6 +248,7 @@ class GardenController(object):
         self.app = app
         self.card = None
         self.open = False
+        self.owned = False         # 가방에 고라파덕물뿌리개가 있나 (app 의 동기화가 적는다 - config.garden_used)
         self.paused = False
         self.friend = None         # 놀러 간 친구 화단 view {canWater, why, pots} (visit.py 가 show_friend 로 준다)
         self.mode = None

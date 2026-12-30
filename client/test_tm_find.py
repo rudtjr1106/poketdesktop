@@ -105,6 +105,35 @@ def win_box(tm, key):
     return (x, y, x + float(tm.cv.itemcget(i, "width")), y + float(tm.cv.itemcget(i, "height")))
 
 
+def head_fit(root, top, tm):
+    """머리줄이 모자라면 덜 급한 것부터 줄이고, 넓어지면 되돌린다 (글꼴이 넓은 윈도우의 '아주 크게' 를 창 폭으로 흉내 낸다)."""
+    bar = tm.count_lbl.master
+    w0, h0 = top.winfo_width(), top.winfo_height()
+    low, high = top.minsize(), top.maxsize()
+    top.minsize(1, 1)
+    top.maxsize(4000, 3000)
+    out = w0 - bar.winfo_width()
+    top.geometry("%dx%d" % (w0 + 900, h0))          # 윈도우의 '아주 크게' 는 처음부터 줄어 있다 - 다 편 폭부터 잰다
+    settle(root, 0.6)
+    chk("머리줄이 넓으면 다 편다", tm._head_lv == 0 and tm.shop_note.winfo_ismapped(), (tm._head_lv, bar.winfo_width()))
+    need = sum(s.winfo_reqwidth() + U.pad_x(s) for s in bar.pack_slaves())
+    seen = []
+    for cut in (tm.shop_note.winfo_reqwidth() // 2, tm.shop_note.winfo_reqwidth() + 12 + 8):     # 글과 그 여백을 빼고도 8px 모자라게
+        top.geometry("%dx%d" % (need - cut + out, h0))
+        settle(root, 0.4)
+        seen.append((tm._head_lv, tm.type_btn.label.cget("text"), squeezed(bar)[:3]))
+    chk("머리줄이 모자라면 '상점에서 …' 글을 빼고, 더 모자라면 '타입: 전체' 를 '타입' 으로 - 눌린 것이 없다",
+        [x[:2] for x in seen] == [(1, "타입: 전체"), (2, "타입")] and not seen[0][2] and not seen[1][2], seen)
+    top.geometry("%dx%d" % (need + out + 10, h0))
+    settle(root, 0.5)
+    chk("  넓히면 되돌아온다", tm._head_lv == 0 and tm.type_btn.label.cget("text") == "타입: 전체"
+        and tm.shop_note.winfo_ismapped(), (tm._head_lv, tm.type_btn.label.cget("text")))
+    top.geometry("%dx%d" % (w0, h0))
+    top.minsize(*low)
+    top.maxsize(*high)
+    settle(root, 0.3)
+
+
 def layout(root, tm, ref_h, label):
     """1. 찾기 칸의 자리 (지금 창 크기에서). ref_h = 같은 크기에서 잰 도구 칸 찾기 칸 글의 높이."""
     e = tm.tm_find.entry
@@ -269,6 +298,8 @@ def main():
         bag.show("tms")
         settle(root, 0.3)
         layout(root, tm, ref_h, "%s %dx%d" % (label, w, h))
+    if SKIN == "default":
+        head_fit(root, top, tm)
     behave(root, tm)
     chk("그리는 중에 난 예외가 없다", not errors, errors[:3])
     bag.close()

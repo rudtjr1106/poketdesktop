@@ -390,6 +390,11 @@ def pond_part(root, ov, app):
         (fz.open, fz.pond))
     chk("  안내 말풍선도 없다", int(app.settings.get("pondHints") or 0) == 0)
     chk("  트레이에 '낚시터 보이기' 가 아직 없다 (도구로만 꺼낸다)", TR.pond_items(tray, app) == [])
+    fz.owned = True                              # 다른 컴퓨터에서 쓰던 사람: 가방에 도구가 있다 (게시판 #1392)
+    rows = TR.pond_items(tray, app)
+    chk("  가방에 낡은낚싯대가 있으면 이 PC 에서 안 꺼냈어도 줄이 있다 (꺼짐) · 연못은 저절로 안 뜬다", len(rows) == 1
+        and rows[0].checked() is False and fz.pond is None and config.pond_used(app.settings, fz))
+    fz.owned = False
     chk("  설정에 값을 굳혀 두지 않는다", app.settings.get("pondOut") is None
         and config.load_settings().get("pondOut") is None)
     chk("가방: 바탕화면 도구(place)는 쓸 수 있고 대상이 없다", "place" in BAG.USABLE and "place" in BAG.NO_TARGET)

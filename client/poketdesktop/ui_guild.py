@@ -441,8 +441,8 @@ class GuildWindow(object):
             self.shop = None
         if keep_chat and was == "guild" and self.tab == "manage":
             # 소개를 쓰는 도중에 누가 미션을 끝냈다고 쓰던 글이 날아가면 안 된다
-            now = {"intro": g.get("intro") or "", "notice": self._notice_text()}
-            for key in ("intro", "notice"):
+            now = {"intro": g.get("intro") or "", "notice": self._notice_text(), "name": g.get("name") or ""}
+            for key in ("intro", "notice", "name"):
                 var = getattr(self, "v_" + key, None)
                 try:
                     if var is not None and var.get() != now[key]:
@@ -2361,6 +2361,10 @@ class GuildWindow(object):
             self._section(inner, "소개", "길드 찾기와 길드 화면 위쪽에 보입니다")
             self.v_intro = tk.StringVar(value=self._keep.pop("intro", g.get("intro") or ""))
             self._edit_row(inner, self.v_intro, self.save_intro)
+            if d.get("renameCost") is not None:            # 옛 서버는 이 칸이 없다 (2.7.6 부터)
+                self._section(inner, "길드 이름", "바꾸는 데 %s원이 듭니다" % format(int(d["renameCost"]), ","))
+                self.v_name = tk.StringVar(value=self._keep.pop("name", g.get("name") or ""))
+                self._edit_row(inner, self.v_name, self.save_name)
             self._section(inner, "가입 방식")
             box = U.framed(inner, bg=CARD)
             box.pack(fill="x")
@@ -2496,6 +2500,28 @@ class GuildWindow(object):
     def save_intro(self):
         text = self.v_intro.get()
         self.act(lambda: self.app.api.guild_settings(intro=text))
+
+    def save_name(self):
+        """길드 이름 변경 (게시판 #1413). 돈이 드니 한 번 묻는다."""
+        from .ui_box import confirm
+        d = self.data or {}
+        old, new = (d.get("guild") or {}).get("name", ""), " ".join(self.v_name.get().split())
+        if not new or new == old:
+            return self.say("바뀐 것이 없습니다.")
+        cost = int(d.get("renameCost") or 0)
+        if int(d.get("money") or 0) < cost:
+            return self.say("돈이 모자랍니다. 길드 이름을 바꾸려면 %s원이 필요합니다." % format(cost, ","), U.DANGER)
+        if not confirm(self.win, "길드 이름 변경", "%s → %s\n\n길드 이름을 바꿀까요? %s원이 듭니다."
+                       % (old, new, format(cost, ",")), danger=False, ok_text="변경"):
+            return
+
+        def after(_r):
+            self.load()
+            try:
+                self.app.request_sync()                     # 소지금
+            except Exception:                               # noqa: BLE001
+                pass
+        self.act(lambda: self.app.api.guild_rename(new), after)
 
     def _request_row(self, box, r):
         row = tk.Frame(box, bg=CARD)

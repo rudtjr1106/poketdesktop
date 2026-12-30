@@ -17,7 +17,12 @@ BIG_M 이상은 칸을 다 쓰고 그 사이는 완만하게 커진다:
 떠 있는 포켓몬 (2.5.8, 같은 글 '비행 포켓몬이 바닥에 박혀 있다'): 도트는 발(가장 아래 점)을 바닥에 붙여 세우는데,
 날거나 떠 있는 모습의 도트도 그렇게 세워져 꼬리 · 날개 끝이 받침에 박혔다. 비행 타입이거나 부유 특성이 있는 종은
 칸 높이의 FLOAT_LIFT 만큼 띄우고 발밑에 옅은 그림자를 둔다 (place · lifted). 도트 파일에는 '얼마나 떠 있나' 가 없어
-(823종을 재 보니 바닥 여백이 거의 다 0) 타입 · 특성으로 정한다 - 서 있는 모습의 비행 타입도 살짝 뜬다.
+(823종을 재 보니 바닥 여백이 거의 다 0) 타입 · 특성으로 정한다.
+
+2.7.6 (12/26 게시판 #1380 댕댕킴): 두 발로 서 있는 도트(부우부 · 테일로 · 니로우 …)까지 떠 보였다 - 비행 · 부유 172종의
+앞모습을 다 펴 보고 **서 있는 모습은 STANDING 에 적어** 안 띄운다. 큰 비행 포켓몬(리자몽 · 레쿠쟈)은 띄우는 만큼 도트를
+줄여서 작아 보였다 - 이제 도트를 두고 **덜 띄운다** (place). 날갯짓하는 종은 날개를 든 장까지 키로 쳐서 몸이 작았다 -
+날개를 내린 장의 높이로 잰다 (BODY_Q), 날개 끝이 장면 위로 안 넘치는 만큼까지 (swing_cap).
 
 도트는 지금처럼 발을 바닥에 붙여 세운다 (anchor "s") - 작아져도 떠 보이지 않는다. 메가 · 폼은 그 모습의 키
 (도감 megas · forms 에 있다), 없으면 원래 종의 키. 키를 모르면 예전처럼 칸을 다 쓴다.
@@ -28,8 +33,23 @@ SMALL_M = 0.3           # 이 키(m) 이하는 가장 작게
 BIG_M = 2.0             # 이 키 이상은 칸을 다 쓴다 (2.5.8: 3.5 -> 2.0)
 MIN_RATIO = 0.55        # 가장 작은 포켓몬은 칸 높이의 이만큼 (2.5.8: 0.45 -> 0.55)
 FLOAT_LIFT = 0.12       # 떠 있는 포켓몬을 띄우는 높이 (칸 높이의 몫)
+LIFT_MIN = 0.05         # 칸을 다 쓰는 큰 비행 포켓몬은 이만큼만 띄운다 (2.7.6 - 도트를 줄이지 않으려고)
+BODY_Q = 0.2            # 떠 있는 종의 몸 높이 = 장마다의 높이를 줄 세워 아래에서 이 몫째 (날개를 내린 장, 2.7.6)
 SWING = 1.5             # 날갯짓 · 둥실거림으로 오르내리는 폭까지 합친 전체 높이의 한도 (몸 높이의 몫, 2.5.8 #850)
+SWING_FOE = 1.65        # 상대 쪽은 위가 비어 있어 여기까지 (장면 위로는 안 넘친다 - swing_cap)
 SHADOW = (0, 0, 0, 70)  # 띄운 포켓몬 발밑의 그림자 (옅은 검정)
+
+# 비행 타입 · 부유 특성이지만 도트가 땅에 서 있는 종 (2.7.6, #1380). 도트를 바꾸거나 새 종이 오면 눈으로 보고 고친다.
+STANDING = frozenset((
+    16, 21, 83, 84, 85,                 # 구구 깨비참 파오리 두두 두트리오
+    123, 163, 177, 187, 198, 225,       # 스라크 부우부 네이티 통통코 니로우 딜리버드
+    276, 357, 373, 396, 441,            # 테일로 트로피우스 보만다 찌르꼬 페라페
+    519, 566, 567, 580, 627, 629,       # 콩둘기 아켄 아케오스 꼬지보리 수리둥보 벌차이
+    661, 701, 722, 723, 731, 733, 741,  # 화살꼬빈 루차불 나몰빼미 빼미스로우 콕코구리 왕큰부리 춤추새
+    797, 821, 845, 973,                 # 철화구야 파라꼬 윽우지 꼬이밍고
+    10006, 10021, 10123, 10124, 10125,  # 쉐이미(스카이) 랜드로스(영물) 춤추새 세 폼
+    10249, 10300,                       # 러브로스(영물) 메가루차불
+))
 
 
 def ratio(height_m):
@@ -75,8 +95,8 @@ def fit(dex, num, size):
 
 
 def floats(dex, num):
-    """떠 있는 모습으로 그릴 종인가: 비행 타입이거나 부유 특성이 있다 (그 종이 가질 수 있는 특성 - 상대의 특성은
-    화면이 모를 수 있어 종으로 본다). 메가 · 폼은 그 모습의 타입 · 특성. 모르면 False."""
+    """떠 있는 모습으로 그릴 종인가: 비행 타입이거나 부유 특성이 있고, 도트가 서 있지 않다 (STANDING). 특성은 그 종이
+    가질 수 있는 것 - 상대의 특성은 화면이 모를 수 있어 종으로 본다. 메가 · 폼은 그 모습의 타입 · 특성. 모르면 False."""
     if dex is None or not num:
         return False
     try:
@@ -85,16 +105,40 @@ def floats(dex, num):
         return False
     if not sp:
         return False
+    if int(num) in STANDING:
+        return False
     if "FLYING" in (sp.get("types") or ()):
         return True
     return "LEVITATE" in (sp.get("abil") or ()) or sp.get("hidden") == "LEVITATE"
 
 
 def place(dex, num, box):
-    """칸 높이 box(px) 에 이 포켓몬을 세울 (도트 높이, 띄울 높이). 띄운 만큼은 도트를 줄여 칸을 안 넘는다
-    (칸을 다 쓰는 큰 비행 포켓몬 - 레쿠쟈 · 루기아 - 이 이름표를 가리지 않게)."""
-    lift = max(1, int(round(box * FLOAT_LIFT))) if floats(dex, num) else 0
-    return max(1, min(fit(dex, num, box), int(box) - lift)), lift
+    """칸 높이 box(px) 에 이 포켓몬을 세울 (도트 높이, 띄울 높이). 둘을 합쳐 칸을 안 넘는다 (이름표를 가리지 않게).
+    칸을 다 쓰는 큰 비행 포켓몬(레쿠쟈 · 루기아 · 리자몽)은 도트를 줄이는 대신 덜 띄운다 - LIFT_MIN 까지 (2.7.6)."""
+    size = fit(dex, num, box)
+    if not floats(dex, num):
+        return max(1, min(size, int(box))), 0
+    low = max(1, int(round(box * LIFT_MIN)))
+    lift = max(low, min(int(round(box * FLOAT_LIFT)), int(box) - size))
+    return max(1, min(size, int(box) - lift)), lift
+
+
+def body_share(lift):
+    """sprites.load_animation 의 body 에 줄 값: 떠 있는 종은 날개를 내린 장의 높이(BODY_Q), 아니면 가운데 값(True)."""
+    return BODY_Q if lift else True
+
+
+def swing_cap(win, who, size, lift):
+    """날갯짓까지 합친 전체 높이의 한도(px). 상대 쪽은 발 위로 빈 자리만큼 더 준다 - 창이 낮으면 그만큼 줄어 날개 끝이
+    장면 위로 안 잘린다. 자리를 모르면 예전처럼 SWING 배."""
+    cap = int(size * SWING)
+    if who != "foe" or not lift:
+        return cap
+    try:
+        feet = win.cv.coords(win.sprite["foe"])[1]
+    except Exception:                                       # noqa: BLE001
+        return cap
+    return max(int(size), min(int(size * SWING_FOE), int(feet) - lift - 2))
 
 
 def lifted(frames, lift):

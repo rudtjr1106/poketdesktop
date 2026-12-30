@@ -226,6 +226,9 @@ DEFAULTS = {
     # 새 버전이 나왔을 때와 친구 요청이 왔을 때. 알려주지 않으면 알
     # 길이 없는 것들이라 기본으로 켠다 (patchnotes.TOAST_KINDS).
     "notifyImportant": True,
+    # 알림 소리 (2.7.6, 게시판 #1366): 풀숲이 돋거나 입질이 오거나 균열 집결이 서면 '띠링' 한 번 (chime.py).
+    # **기본은 끈다** - 회사에서 켜 두는 사람이 많다.
+    "alertSound": False,
     # 마지막으로 켰을 때의 버전. 이것과 지금 버전이 다르면 "새로운 기능"
     # 창을 한 번 띄운다. 처음 켠 사람(빈 값)에게는 띄우지 않는다 -
     # 아직 쓰지도 않은 프로그램의 변경 내역은 읽을 이유가 없다.
@@ -253,9 +256,12 @@ def show_pond(settings):
     return (settings or {}).get("pondOut") is True
 
 
-def pond_used(settings):
-    """이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈나 - 그 뒤에야 설정 · 트레이에 '낚시터 보이기' 가 생긴다."""
-    return (settings or {}).get("pondOut") is not None
+def pond_used(settings, fz=None):
+    """설정 · 트레이에 '낚시터 보이기' 를 둘 때인가 - 이 PC 에서 연못을 한 번이라도 꺼냈거나, 가방에 낡은낚싯대가 있다.
+
+    예전에는 '이 PC 에서 꺼냈나' 만 봤다. 그래서 컴퓨터를 하나 더 쓰는 사람은 그 컴퓨터에서 켤 곳을 못 찾았다
+    (12/28 게시판 #1392 - 윈도우에서 쓰던 낚시터가 맥북 설정에는 없다). fz 는 app.fishing (owned = 가방에 도구가 있나)."""
+    return (settings or {}).get("pondOut") is not None or bool(getattr(fz, "owned", False))
 
 
 def show_garden(settings):
@@ -263,9 +269,10 @@ def show_garden(settings):
     return (settings or {}).get("gardenOut") is True
 
 
-def garden_used(settings):
-    """이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈나 - 그 뒤에야 설정 · 트레이에 '텃밭 보이기' 가 생긴다."""
-    return (settings or {}).get("gardenOut") is not None
+def garden_used(settings, gd=None):
+    """설정 · 트레이에 '텃밭 보이기' 를 둘 때인가 - 이 PC 에서 화단을 꺼냈거나, 가방에 고라파덕물뿌리개가 있다 (pond_used 와
+    같은 까닭, #1392). gd 는 app.garden."""
+    return (settings or {}).get("gardenOut") is not None or bool(getattr(gd, "owned", False))
 
 
 def hide_pref(settings):

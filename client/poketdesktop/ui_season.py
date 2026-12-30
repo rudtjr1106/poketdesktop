@@ -276,6 +276,7 @@ class TeamWindow(object):
             self.win, text="", bg=U.BG, fg=U.FG_FAINT, font=U.FONT_XS,
             anchor="w", justify="left", wraplength=520)
         self.note.pack(fill="x", padx=16, pady=(10, 4))
+        U.wrap_to_width(self.note)             # 창을 줄이면 그 폭에서 접는다 (520 으로 박아 두어 오른쪽이 잘렸다, 12/26)
 
         # 고른 여섯 자리
         self.slots = tk.Frame(self.win, bg=U.BG)
@@ -290,7 +291,6 @@ class TeamWindow(object):
         self.found.pack(side="left", padx=(10, 0))
 
         holder = tk.Frame(self.win, bg=U.BG)
-        holder.pack(fill="both", expand=True, padx=16)
         # 목록은 보이는 줄만 짓는다 (U.VirtualList, 게시판 #1094). 줄 높이는 예전 줄과 같게: 이름 글자 + 위아래 6px
         probe = tk.Label(holder, text="가", font=U.FONT_B)
         rh = probe.winfo_reqheight() + 12
@@ -303,7 +303,6 @@ class TeamWindow(object):
         self.nomatch = tk.Label(box, text="", bg=U.INK, fg=U.FG_FAINT, font=U.FONT_S)
 
         bar = tk.Frame(self.win, bg=U.BG)
-        bar.pack(fill="x", padx=16, pady=(10, 4))
         self.save_btn = U.PushButton(bar, "등록", self.save, height=34,
                                      font=U.FONT_B)
         self.save_btn.pack(side="right")
@@ -314,7 +313,11 @@ class TeamWindow(object):
         self.unreg_btn = U.ghost_button(bar, "등록 풀기", self.unregister,
                                         height=34)
         self.status = U.status_line(self.win, "")
-        self.status.pack(fill="x", padx=16, pady=(4, 12))
+        # 아래 줄 · 단추를 먼저 놓고 목록이 남은 높이를 쓴다. 목록을 먼저 놓으면 창이 낮을 때(1024x768) 맨 나중의 아래 줄이
+        # 눌려, 두세 줄로 접힌 안내의 아랫줄이 잘렸다 (12/26)
+        self.status.pack(side="bottom", fill="x", padx=16, pady=(4, 12))
+        bar.pack(side="bottom", fill="x", padx=16, pady=(10, 4))
+        holder.pack(fill="both", expand=True, padx=16)
         # 아래 줄은 창 폭에서 줄을 접는다 (2.7.1). 순서 바꾸기 안내 · '6마리로 다시 정해 주세요' 가 한 줄로는 길어서 윈도우
         # 맑은 고딕에서 오른쪽이 40~170px 잘렸다
         U.wrap_to_width(self.status._label)

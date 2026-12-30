@@ -348,7 +348,7 @@ def main():
     chk("눌린 위젯 없음", not bad, bad[:3])
     tw.q.set("뮤")
     pump(root, lambda: False, 0.3)
-    packed = [pid for pid in order if tw.row_box[pid].winfo_manager()]
+    packed = [pid for _k, pid in tw.vl.entries]        # 목록에 담긴 줄 (보이는 줄만 위젯이 있다 - #1094)
     chk("이름 일부로 찾는다 (뮤츠·뮤)", tw.visible == [5, 6] and packed == [5, 6]
         and tw.found.cget("text") == "6마리 중 2마리", (tw.visible, packed, tw.found.cget("text")))
     chk("  고른 것은 안 보여도 그대로다", tw.picked == [1, 2] and "1. 피카츄" in texts(tw.slots),
@@ -365,10 +365,11 @@ def main():
         tw.nomatch.cget("text"))
     tw.q.set("")
     pump(root, lambda: False, 0.3)
-    packed = [pid for pid in order if tw.row_box[pid].winfo_manager()]
+    packed = [pid for _k, pid in tw.vl.entries]        # 목록에 담긴 줄 (보이는 줄만 위젯이 있다 - #1094)
     chk("지우면 전부 다시, 순서 그대로", tw.visible == order and packed == order
         and not tw.nomatch.winfo_manager(), (tw.visible, packed))
-    ys = [tw.row_box[pid].winfo_y() for pid in order]
+    ys = [tw.vl.canvas.coords(w)[1] for _i, (_k, _row, w) in sorted(tw.vl.live.items())]
+    chk("  여섯 줄이 다 지어져 있다", len(ys) == 6, len(ys))
     chk("  화면에서도 레벨 높은 순", ys == sorted(ys), ys)
     tw.close()
 

@@ -306,6 +306,18 @@ def first_pick(a, b, who="a", seed=3, **gm):
 def crafted():
     print("\n== 정해 둔 판")
     AI.STRICT = True
+    # 고스트다이브로 숨은 상대에게 선공기는 안 닿는다 (12/27 게시판 #1359)
+    got = {}
+    for on in (False, True):
+        AI.B.Battle.SEE_HIDDEN = on
+        db = build([mon("MIMIKYU", ["SHADOWSNEAK", "TACKLE"], evs={"atk": 252}), bulky(moves=["SPLASH"])],
+                   [mon("DRAGAPULT", ["PHANTOMFORCE"]), bulky("SNORLAX", moves=["TACKLE"])], seed=3)
+        db.start()
+        db.mon("b", 0).cond.update(invuln="vanish", charge2={"move": "PHANTOMFORCE"})
+        got[on] = AI.choose(db, "a", random.Random(1), search=False)[0]
+    AI.B.Battle.SEE_HIDDEN = True
+    chk("숨은 상대에게 야습을 안 쓴다 (예전 셈은 썼다)", (got[False]["move"], got[False]["target"]) == ("SHADOWSNEAK", "foe0")
+        and (got[True]["move"], got[True].get("target")) != ("SHADOWSNEAK", "foe0"), got)
     # 지진: 아군(땅에 약한 라이츄)이 맞는다 -> 안 쓴다. 비행 아군이면 쓴다.
     # (상대 둘이 4배라 둘 다 쓰러뜨리는 판이면 아군 하나와 바꾸는 것도 수다 - 여기서는 상대가 지진에 보통)
     a = [mon("GARCHOMP", ["EARTHQUAKE", "DRAGONCLAW"], evs={"atk": 252, "spe": 252}),

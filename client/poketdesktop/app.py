@@ -804,6 +804,13 @@ class App(object):
             pass
         return mons, me, None, False
 
+    def _note_tools(self, bag):
+        """바탕화면 도구가 가방에 있나 - 설정 · 트레이의 '낚시터 · 텃밭 보이기' 줄이 본다 (config.pond_used, 게시판 #1392)."""
+        for ctl, tool in (("fishing", "OLDROD"), ("garden", "SPRAYDUCK")):
+            c = getattr(self, ctl, None)
+            if c is not None:
+                c.owned = bool((bag or {}).get(tool))
+
     def sync(self):
         """바탕화면에 있어야 할 목록을 서버에서 받아 화면을 맞춘다.
 
@@ -879,6 +886,7 @@ class App(object):
                 # 옛 서버는 칸이 없다
                 if "rift" in me and getattr(self, "rift", None) is not None:
                     self.rift.note(me.get("rift"))
+                self._note_tools(me.get("bag"))
                 # 낚시 (다음 시즌): 연못 · 입질 준비(ready) · 낚인 야생. 열리기 전엔 None, 옛 서버는 칸이 없다
                 if "fish" in me and getattr(self, "fishing", None) is not None:
                     self.fishing.note(me.get("fish"))

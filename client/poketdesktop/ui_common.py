@@ -974,6 +974,19 @@ def h(px):
     return int(round(px * (BASE_PT / 10.0)))
 
 
+def pad_x(w):
+    """pack 으로 담긴 위젯의 좌우 여백 합 (padx=6 은 양쪽 12, padx=(0, 6) 은 6)."""
+    try:
+        p = w.pack_info().get("padx", 0)
+    except tk.TclError:
+        return 0
+    try:
+        bits = [int(float(x)) for x in (p if isinstance(p, (tuple, list)) else str(p).split())]
+    except (TypeError, ValueError):
+        return 0
+    return 2 * bits[0] if len(bits) == 1 else sum(bits)
+
+
 def wrap_to_width(label, pad=0):
     """라벨이 **자기 실제 폭**에 맞춰 줄을 접게 한다.
 

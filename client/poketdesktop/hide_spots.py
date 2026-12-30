@@ -34,6 +34,7 @@ BAR_MIN = 24           # 작업 영역이 화면보다 이만큼 넘게 들어�
 MAX_FILL = 0.97        # 작업 영역을 이만큼 넘게 덮은 창은 최대화로 본다 (맥은 '최대화' 표시가 없다)
 DOCK_SPAN = 3          # 맥 Dock 은 화면 가운데에 아이콘 폭만큼만 있다 - 가운데에서 Dock 두께의 이 배수 안만 쓴다
 TRIES = 12             # 한 무리(종류 · 변)에서 자리를 몇 번 뽑아 보나
+STEP = 4               # 뽑아서 못 찾으면 이 간격으로 훑는다
 
 OPPOSITE = {"top": "bottom", "bottom": "top", "left": "right", "right": "left"}
 
@@ -139,6 +140,17 @@ def _span(lo, hi, length):
     return (lo, hi) if hi >= lo else None
 
 
+def _draws(sp, rng):
+    """자리 후보: 아무 데나 TRIES 번 뽑아 보고, 다 안 맞으면 범위를 STEP 픽셀씩 섞은 차례로 훑는다. 맞는 곳이 좁으면
+    (맥 Dock 옆 - 활동 영역이 가까울 때 3% 쯤) 뽑기만으로는 자리가 있는데도 놓쳐서 숨은 포켓몬이 풀숲이 되었다."""
+    for _ in range(TRIES):
+        yield rng.randint(*sp)
+    rest = list(range(sp[0], sp[1] + 1, STEP))
+    rng.shuffle(rest)
+    for along in rest:
+        yield along
+
+
 def _ok_common(spot, area, work, w, h):
     """모든 자리가 지키는 것: 활동 영역과 떨어짐 · 모서리 · 작업 영역 안 (가장 많이 내밀 때까지)."""
     side, line, along = spot["side"], spot["line"], spot["along"]
@@ -175,9 +187,9 @@ def _edge_group(i, scr, work, screens, windows, side_of_screen, os_name, w, h, a
         sp = _span(work[1] + CORNER, work[3] - CORNER, h)
     if sp is None:
         return None
-    for _ in range(TRIES):
+    for along in _draws(sp, rng):
         p = peek_px(L, rng)
-        spot = _make("edge", side, line, rng.randint(*sp), w, h, p, i, side_of_screen)
+        spot = _make("edge", side, line, along, w, h, p, i, side_of_screen)
         if not _ok_common(spot, area, work, w, h):
             continue
         r = shown_rect(side, line, spot["along"], w, h, p)
@@ -206,9 +218,9 @@ def _bar_group(i, scr, work, side_of_screen, os_name, w, h, area, rng):
     sp = _span(lo, hi, w if flat else h)
     if sp is None:
         return None
-    for _ in range(TRIES):
+    for along in _draws(sp, rng):
         p = peek_px(L, rng)
-        spot = _make("bar", side, line, rng.randint(*sp), w, h, p, i, side_of_screen)
+        spot = _make("bar", side, line, along, w, h, p, i, side_of_screen)
         if _ok_common(spot, area, work, w, h):
             return spot
     return None

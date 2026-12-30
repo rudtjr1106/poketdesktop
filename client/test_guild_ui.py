@@ -81,6 +81,7 @@ class FakeServer(object):
         self.fr_calls = []            # 친선전으로 부른 것들
         self.fr_fail = None           # 다음 받기·신청이 실패할 까닭
         self.paged = False            # 채팅을 마지막 50줄만 주고, before 로 거슬러 받는다
+        self.rename_cost = None       # 길드 이름을 바꾸는 값 (None = 이 칸이 없는 옛 서버)
         self.others = []              # 목록에 같이 나오는 남의 길드들 (다른 길드 둘러보기)
 
     def fail(self, msg, code=400):
@@ -125,6 +126,8 @@ class Api(object):
         base = {"me": me, "coin": s.coin[me], "money": s.money[me], "createCost": COST, "max": MAXN,
                 "rejoinHours": 24, "cooldown": s.cool.get(me, 0),
                 "limits": {"name": [2, 12], "intro": 80, "chat": 200, "subs": 1}}
+        if s.rename_cost is not None:             # 옛 서버는 이 칸이 없다
+            base["renameCost"] = s.rename_cost
         if not s.g or me not in s.roles:
             base.update({"guild": None, "role": None,
                          "pending": [{"guildId": 1, "name": s.g["name"], "ago": 5}]
@@ -248,6 +251,13 @@ class Api(object):
         if mode is not None:
             s.g["mode"] = mode
         return {"ok": True, "message": "바꿨습니다."}
+
+    def guild_rename(self, name):
+        s = self.s
+        s.calls.append(("rename", name))
+        s.g["name"] = name
+        s.money[self.me] -= s.rename_cost
+        return {"ok": True, "message": "길드 이름을 바꿨습니다: %s" % name}
 
     def guild_notice(self, text):
         s = self.s
@@ -1125,6 +1135,33 @@ def main():
     chk("소개를 저장한다 (입력칸은 Tk 스레드에서 읽는다)", srv.g["intro"] == "새 소개"
         and "main thread" not in w.status._label.cget("text"), w.status._label.cget("text"))
     chk("  소개가 위쪽에 뜬다", "새 소개" in texts(top))
+    # 길드 이름 변경 (게시판 #1413)
+    chk("옛 서버(renameCost 없음)에는 이름 칸이 없다", "길드 이름" not in texts(top))
+    was, srv.rename_cost, srv.money[1] = srv.g["name"], 50000, 49999
+    w.refresh()
+    wait(root, lambda: "길드 이름" in texts(top), 4)
+    settle(root, 0.3)
+    chk("새 서버면 값과 지금 이름이 보인다", "바꾸는 데 50,000원이 듭니다" in texts(top) and w.v_name.get() == was)
+    chk("  눌린 위젯 없음", not squeezed(top), squeezed(top)[:3])
+    w.v_name.set("새이름단")
+    press(top, "저장", 2)
+    settle(root, 0.3)
+    chk("  돈이 모자라면 묻지도 보내지도 않는다", not any(c[0] == "rename" for c in srv.calls if isinstance(c, tuple))
+        and "돈이 모자랍니다" in w.status._label.cget("text"), w.status._label.cget("text"))
+    srv.money[1] = 60000
+    w.load(quiet=True)                        # 다른 사람 때문에 다시 그릴 때 (웹소켓의 changed)
+    wait(root, lambda: w.data["money"] == 60000, 4)
+    settle(root, 0.3)
+    chk("  쓰던 이름은 다시 그려도 남는다", w.v_name.get() == "새이름단", w.v_name.get())
+    press(top, "저장", 2)
+    wait(root, lambda: w.data["guild"]["name"] == "새이름단", 4)
+    settle(root, 0.3)
+    chk("돈이 있으면 바꾼다 · 위쪽 이름도 바뀐다", ("rename", "새이름단") in srv.calls and srv.money[1] == 10000
+        and any("새이름단" in x for x in texts(top)))
+    srv.g["name"], srv.rename_cost = was, None
+    w.refresh()
+    wait(root, lambda: w.data["guild"]["name"] == was and "renameCost" not in w.data, 4)
+    settle(root, 0.3)
     w.set_mode("approve")
     wait(root, lambda: w.data["guild"]["joinMode"] == "approve", 4)
     settle(root, 0.3)

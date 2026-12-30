@@ -33,7 +33,7 @@ import tkinter as tk
 from common import held as HELD
 from common.korean import natural
 
-from . import config
+from . import chime, config
 from . import fishing_art as ART
 from . import platform_os as PLAT
 from . import ui_common as U
@@ -500,6 +500,7 @@ class FishingController(object):
         self.app = app
         self.card = None
         self.open = False
+        self.owned = False         # 가방에 낡은낚싯대가 있나 (app 의 동기화가 적는다 - config.pond_used)
         self.phase = "off"
         self.pond = None
         self.paused = False
@@ -918,6 +919,7 @@ class FishingController(object):
             self.phase = "strike"
         self._after("strike", max(nib, stk) * 1000, self._strike_over)
         self._layer()
+        chime.ring(self.app, "bite")
         self._hint(2, HINT_BITE)
 
     def _to_strike(self):

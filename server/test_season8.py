@@ -11,8 +11,9 @@
   3. 2:2 시즌 7 순위(rank2_stat, RP 순)는 season_result2 에 보관만 한다 - 선물은 없다. 티어는 끝날 때의 RP 로.
   4. 그다음에 두 장부 모두 RP 를 0, 숨은 점수를 1000 쪽으로 절반만 남긴다. 친구 전적 · 오늘 상금 · 오늘 판수는 그대로.
   5. 두 번 돌려도 아무것도 안 한다 (선물 · 순위표 · 숨은 점수 그대로). 중간에 터지면 통째로 되돌린다.
-  6. 시즌 8 의 날짜 · 규칙표 · 칭호 목록이 시즌 8 것으로 나온다. 랭크 규칙은 시즌 7 그대로(rules_v5), 길드전은 1:1.
-  7. 2:2 랭킹 화면의 명예의 전당이 시즌 7 2:2 순위를 보인다 (season.hall2).
+  6. 시즌 8 칭호와 보상표가 있다 (지금 시즌의 날짜 · 규칙표 · 2:2 칭호를 주는 몫은 test_season9.py). 랭크 규칙은 시즌 7
+     그대로(rules_v5), 길드전은 1:1.
+  7. 2:2 명예의 전당이 시즌 7 2:2 순위를 보인다 (season.hall2).
 """
 import os
 import sys
@@ -30,7 +31,7 @@ os.environ["POKET_ITEMS"] = os.path.join(HERE, "data", "items.json")
 # 2:2 랭크는 기본값(시즌 7 부터)으로 본다 - 로컬에서 미리 열어 둔 값이 남아 있어도 같은 답이 나오게.
 os.environ.pop("POKET_DOUBLE_RANK_FROM", None)
 
-from app import achievements, db, guild_war as GW, items, migrations, pvp, pvp2_routes, season  # noqa: E402
+from app import achievements, db, guild_war as GW, items, migrations, pvp, season  # noqa: E402
 
 OK = FAIL = 0
 
@@ -73,27 +74,11 @@ def main():
     db.init()
 
     print("=== 시즌 8 ===")
-    chk("시즌 8 은 12/16 ~ 12/30 (2주)", (season.SEASON, season.SEASON_STARTS, season.SEASON_ENDS)
-        == (8, "2026-12-16", "2026-12-30"), (season.SEASON, season.SEASON_STARTS, season.SEASON_ENDS))
+    # 지금 시즌의 날짜 · 규칙표 · 칭호 목록은 test_season9.py 가 본다. 여기는 시즌 8 을 연 손질과 표만.
     chk("랭크 규칙은 시즌 7 그대로 (양쪽 길드전 AI · 같은 도구 한 마리 · 연승 · 연패 ±3)", season.rules_v5()
         and season.rp_bounds() == (20, 3, 15, 3))
     chk("길드전은 1:1 맞대결 그대로", GW.match_mode() is True)
     chk("티어 경계는 그대로", [(k, rp) for k, _n, rp in season.TIERS] == migrations.S7_TIER_RP, season.TIERS)
-    rules = season.rules_public()
-    chk("규칙표가 시즌 8 것 (날짜 · 칭호)", rules["season"] == 8 and rules["startsAt"] == "2026-12-16"
-        and rules["endsAt"] == "2026-12-30"
-        and [r["title"] for r in rules["rewards"]]
-        == ["시즌 8 챔피언", "시즌 8 사천왕", "시즌 8 마스터볼", "시즌 8 하이퍼볼", "시즌 8 슈퍼볼"],
-        [r["title"] for r in rules["rewards"]])
-    chk("보상의 틀은 그대로 (챔피언 전설의 알 + 타입 확정 뽑기권 + 관장 등록, 사천왕 환상의 알 + 랜덤 뽑기권)",
-        rules["rewards"][0]["egg"] == "전설의 포켓몬 알" and rules["rewards"][1]["egg"] == "환상의 포켓몬 알"
-        and [x["id"] for x in rules["rewards"][0]["items"]] == ["RANKTICKETTMTYPE"]
-        and [x["id"] for x in rules["rewards"][1]["items"]] == ["RANKTICKETTM"]
-        and rules["rewards"][0]["perks"] == ["관장 등록"] and rules["rewards"][2]["egg"] is None, rules["rewards"][:2])
-    chk("명패 · 사탕도 그대로 (금빛 · 은빛 · 마스터볼, 사탕은 마스터볼까지 1개)",
-        [(r["frame"], r["shiny"]) for r in rules["rewards"]]
-        == [("금빛 명패", 1), ("은빛 명패", 1), ("마스터볼 명패", 1), (None, 0), (None, 0)],
-        [(r["frame"], r["shiny"]) for r in rules["rewards"]])
     chk("S8 표는 S7 과 같은 틀 (칭호 이름만 s8)", [(t, f, n, e) for t, _ti, f, n, e in season.S8_REWARDS]
         == [(t, f, n, e) for t, _ti, f, n, e in season.S7_REWARDS]
         and season.S8_ITEMS == season.S7_ITEMS and season.S8_PERKS == season.S7_PERKS)
@@ -108,17 +93,13 @@ def main():
         == season.S7_ITEMS
         and all(season.TITLES[k] == v for k, v in migrations.S7_TITLE_KR.items()),
         (migrations.S7_MIG_REWARDS, migrations.S7_MIG_ITEMS))
-    seasonal = [o for o in migrations.ONCE if "season" in o[0]]
-    chk("시즌 손질 가운데 맨 끝이 시즌 8 열기",
-        seasonal[-1] == ("0400-season8-open", migrations._season8_open), seasonal[-1][0])
-    chk("시즌 8 열기는 손질 전체에서도 맨 끝 (0390 다음)",
-        [n for n, _f in migrations.ONCE][-2:] == ["0390-season7-open", "0400-season8-open"],
-        [n for n, _f in migrations.ONCE][-3:])
+    chk("시즌 8 열기 손질이 있다", ("0400-season8-open", migrations._season8_open) in migrations.ONCE)
+    names = [n for n, _f in migrations.ONCE]
+    i = names.index("0400-season8-open")
+    chk("시즌 8 열기는 0390 다음", names[i - 1:i + 1] == ["0390-season7-open", "0400-season8-open"], names[i - 1:i + 1])
     howto = dict((t, (g, can)) for t, g, _how, can in achievements._season_titles())
-    chk("칭호 목록: 시즌 8 은 지금 얻을 수 있고 시즌 7 은 지난 시즌",
-        howto["s8_champion"][1] and howto["s8_champion"][0] == "랭킹전 시즌 8"
-        and not howto["s7_champion"][1] and not howto["s6_champion"][1],
-        dict((k, howto[k]) for k in ("s8_champion", "s7_champion", "s6_champion")))
+    chk("칭호 목록: 시즌 7 · 시즌 6 은 지난 시즌", not howto["s7_champion"][1] and not howto["s6_champion"][1],
+        dict((k, howto[k]) for k in ("s7_champion", "s6_champion")))
     chk("2:2 명예의 전당 표(season_result2)가 있다",
         db.q1("SELECT 1 FROM sqlite_master WHERE type='table' AND name='season_result2'") is not None)
 
@@ -296,10 +277,6 @@ def main():
         == [(1, "d7_top", "마스터볼", 700, None), (2, "s7_m2", "하이퍼볼", 500, None),
             (3, "d7_low", "슈퍼볼", 200, None)], hall2)
     chk("2:2 명예의 전당은 1:1 것과 섞이지 않는다", season.hall2(6) == [] and "d7_top" not in [h["name"] for h in hall])
-    view = pvp2_routes.ranking(50, {"user": {"id": d1}})
-    chk("2:2 랭킹 화면의 명예의 전당이 시즌 7 2:2 순위", view["hall"]["season"] == 7
-        and [h["name"] for h in view["hall"]["rows"]] == ["d7_top", "s7_m2", "d7_low"]
-        and view["ranking"] == [], view["hall"])
 
     print("\n=== 손질을 통째로 돌려도 ===")
     migrations.run()

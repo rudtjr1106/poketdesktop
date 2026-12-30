@@ -618,14 +618,24 @@ def test_desk_tools():
     items.bag_add(uid, "OLDROD", 1)
 
     # 겹친 요청 (이 프로세스의 기억 없이 여덟 갈래) - 그래도 한 번
-    uid2 = angler()
-    items._tools_seen.clear()
-    ths = [threading.Thread(target=fishing.card, args=(uid2,)) for _ in range(8)]
-    for t in ths:
-        t.start()
-    for t in ths:
-        t.join()
-    chk("동시에 여덟 번 읽어도 도구마다 선물 하나", sorted(tool_gifts(uid2)) == ["OLDROD", "SPRAYDUCK"], tool_gifts(uid2))
+    # 표시를 쓰고 선물을 넣기까지의 틈에 걸려야 겹친다 - 한 사람으로는 맥에서 거의 안 걸려 CI 에서만 떨어졌다. 여러 사람으로 본다.
+    twice = []
+    for _ in range(30):
+        uid2 = angler()
+        items._tools_seen.clear()
+        gate = threading.Barrier(8)
+
+        def together():
+            gate.wait()
+            fishing.card(uid2)
+        ths = [threading.Thread(target=together) for _ in range(8)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+        if sorted(tool_gifts(uid2)) != ["OLDROD", "SPRAYDUCK"]:
+            twice.append(tool_gifts(uid2))
+    chk("동시에 여덟 번 읽어도 도구마다 선물 하나 (서른 사람)", not twice, twice[:3])
 
     # 선물을 못 넣었으면 표시를 지워 다음에 다시 (아예 못 받으면 연못을 영영 못 꺼낸다) · 카드는 그대로
     uid3 = angler()

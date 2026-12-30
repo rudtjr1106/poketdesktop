@@ -9,7 +9,8 @@
   1. 몫: 0.3m 이하 0.55 · 2.0m 이상 1.0 · 사이는 커질수록 커진다 · 키를 모르면 1.0 (예전과 같다)
   2. 진짜 도감: 따라큐 < 피카츄 < 리자몽 < 잠만보 = 그란돈 = 고래왕 (칸 다 씀)
   3. 메가 · 폼은 그 모습의 키 · 없으면 원래 종의 키
-  4. 떠 있는 종: 비행 타입 · 부유 특성 (숨겨진 특성도) - 칸의 12% 를 띄우고 그만큼 도트를 줄여 칸을 안 넘는다
+  4. 떠 있는 종: 비행 타입 · 부유 특성 (숨겨진 특성도) - 칸의 12% 를 띄운다. 도트가 서 있는 종(STANDING)은 안 띄우고,
+     칸을 다 쓰는 큰 종은 도트를 줄이지 않고 덜 띄운다 (2.7.6, 게시판 #1380)
   5. 띄운 그림: 아래에 띄운 만큼 띠가 붙고 그 바닥에 그림자 · 몸은 위에 그대로 · 0 이면 받은 그대로
   6. 관장 · 실시간 배틀 창: 키대로 받아 온다 · 비행은 띄운다 · 레이드 우리 쪽도 (보스는 늘 칸 그대로)
   7. 뒷모습: 내 쪽만 뒷모습 도트(그대로) · 없으면 앞모습을 뒤집어 · 상대는 늘 앞모습 · 설정을 끄면 앞모습
@@ -146,19 +147,31 @@ def main():
                 form["height"] = saved
     chk("   모르는 번호는 None", MS.height_of(DEX, 99999) is None)
 
-    # 구구(비행) · 또가스(부유) · 리자몽(비행) 은 뜨고, 피카츄 · 그란돈 · 메가리자몽X(불꽃/드래곤) 는 안 뜬다
+    # 주뱃(비행) · 또가스(부유) · 리자몽(비행) 은 뜨고, 피카츄 · 그란돈 · 메가리자몽X(불꽃/드래곤) 는 안 뜬다
     megax = next(m for m in DEX.megas if m.get("megaOf") == "CHARIZARD" and "FLYING" not in (m.get("types") or ()))
     hidden = next((s for s in DEX.species if s.get("hidden") == "LEVITATE"
                    and "LEVITATE" not in (s.get("abil") or ()) and "FLYING" not in (s.get("types") or ())), None)
-    chk("4. 비행 타입 · 부유 특성은 떠 있는 종", MS.floats(DEX, 16) and MS.floats(DEX, 109) and MS.floats(DEX, 6))
+    chk("4. 비행 타입 · 부유 특성은 떠 있는 종", MS.floats(DEX, 41) and MS.floats(DEX, 109) and MS.floats(DEX, 6))
+    bare = [n for n in MS.STANDING if DEX.get(n) is None or not ("FLYING" in DEX.get(n)["types"]
+            or "LEVITATE" in (DEX.get(n).get("abil") or ()) or DEX.get(n).get("hidden") == "LEVITATE")]
+    chk("   서 있는 도트의 종(부우부 · 테일로 · 니로우 … #1380)은 안 띄운다 · 목록에는 비행 · 부유 종만", not bare
+        and not any(MS.floats(DEX, n) for n in MS.STANDING) and {163, 276, 198} <= MS.STANDING, bare)
     chk("   아닌 종 · 모르는 번호 · 도감 없음은 아니다", not MS.floats(DEX, 25) and not MS.floats(DEX, 383)
         and not MS.floats(DEX, megax["num"]) and not MS.floats(DEX, 99999) and not MS.floats(None, 16))
     if hidden is not None:
         chk("   숨겨진 특성이 부유인 종도", MS.floats(DEX, hidden["num"]), hidden.get("kr"))
-    chk("   칸(132)의 12퍼센트 = 16px 띄운다 · 안 뜨는 종은 0", MS.place(DEX, 16, 132) == (73, 16) and MS.place(DEX, 25, 132) == (82, 0),
-        (MS.place(DEX, 16, 132), MS.place(DEX, 25, 132)))
+    chk("   칸(132)의 12퍼센트 = 16px 띄운다 · 안 뜨는 종은 0", MS.place(DEX, 41, 132)[1] == 16 and MS.place(DEX, 25, 132) == (82, 0)
+        and MS.place(DEX, 16, 132) == (73, 0), (MS.place(DEX, 41, 132), MS.place(DEX, 25, 132), MS.place(DEX, 16, 132)))
     size, lift = MS.place(DEX, 384, 132)                    # 레쿠쟈 7m - 칸을 다 쓰는 비행
-    chk("   큰 비행 포켓몬은 띄운 만큼 줄여 칸을 안 넘는다", size + lift == 132 and lift == 16, (size, lift))
+    chk("   큰 비행 포켓몬은 도트를 두고 덜 띄운다 (칸은 안 넘는다)", size + lift == 132 and lift == 7, (size, lift))
+    chk("   리자몽도 (108 칸에서 95 -> 103)", MS.place(DEX, 6, 108) == (103, 5), MS.place(DEX, 6, 108))
+    both = [n for n in range(1, 1026) if sum(MS.place(DEX, n, 108)) > 108]
+    chk("   어떤 종도 칸을 안 넘는다", not both, both[:5])
+    at = lambda y: type("W", (), {"cv": type("C", (), {"coords": lambda self, _i: (0, y)})(), "sprite": {"foe": 1}})()  # noqa: E731
+    chk("   날갯짓 한도: 상대는 발 위의 빈 자리까지 · 자리를 모르면 1.5배 · 내 쪽은 1.5배 · 안 뜨면 1.5배",
+        (MS.swing_cap(at(156), "foe", 103, 5), MS.swing_cap(at(400), "foe", 103, 5), MS.swing_cap(at(60), "foe", 103, 5),
+         MS.swing_cap(None, "foe", 103, 5), MS.swing_cap(at(156), "me", 103, 5), MS.swing_cap(at(156), "foe", 103, 0))
+        == (149, 169, 103, 154, 154, 154))
 
     red = Image.new("RGBA", (40, 30), (255, 0, 0, 255))
     up = MS.lifted([red, red], 10)
@@ -172,21 +185,21 @@ def main():
     from poketdesktop import ui_live_battle as LB
     from poketdesktop import ui_raid_battle as RB
     full = 132
-    gym, _w, _b = run_window(GB, GB.GymBattleWindow, [778, 383, 16], "foe")
-    chk("6. 관장 배틀: 따라큐는 칸보다 작게 · 그란돈은 칸 그대로 · 구구는 띄운다",
-        [(g["size"], g["lift"]) for g in gym] == [(MS.fit(DEX, 778, 108), 0), (108, 0), MS.place(DEX, 16, 108)],
+    gym, _w, _b = run_window(GB, GB.GymBattleWindow, [778, 383, 41], "foe")
+    chk("6. 관장 배틀: 따라큐는 칸보다 작게 · 그란돈은 칸 그대로 · 주뱃은 띄운다",
+        [(g["size"], g["lift"]) for g in gym] == [(MS.fit(DEX, 778, 108), 0), (108, 0), MS.place(DEX, 41, 108)],
         [(g["size"], g["lift"]) for g in gym])
     live_cls = next(getattr(LB, n) for n in dir(LB) if n.endswith("Window") and hasattr(getattr(LB, n), "set_mon"))
-    live, _w, _b = run_window(LB, live_cls, [778, 383, 16], "me")
+    live, _w, _b = run_window(LB, live_cls, [778, 383, 41], "me")
     box = LB.U.h(LB.MON_H["me"])
     chk("   실시간 배틀도 같다", [(g["size"], g["lift"]) for g in live] == [(MS.fit(DEX, 778, box), 0), (box, 0),
-                                                              MS.place(DEX, 16, box)], live)
+                                                              MS.place(DEX, 41, box)], live)
     raid_cls = next(getattr(RB, n) for n in dir(RB) if n.endswith("Window") and hasattr(getattr(RB, n), "set_mon"))
-    raid, _w, _b = run_window(RB, raid_cls, [778, 16], 0)
-    boss, _w, _b = run_window(RB, raid_cls, [16], 0, boss=True)
+    raid, _w, _b = run_window(RB, raid_cls, [778, 41], 0)
+    boss, _w, _b = run_window(RB, raid_cls, [41], 0, boss=True)
     chk("   레이드: 우리 쪽은 키대로 · 비행은 띄운다", raid[0]["size"] < RB.U.h(RB.MON_H) and raid[0]["lift"] == 0
         and raid[1]["lift"] > 0, raid)
-    chk("   보스는 구구라도 칸 그대로 · 안 띄운다", boss[0]["size"] == RB.U.h(RB.BOSS_H) and boss[0]["lift"] == 0, boss)
+    chk("   보스는 주뱃이라도 칸 그대로 · 안 띄운다", boss[0]["size"] == RB.U.h(RB.BOSS_H) and boss[0]["lift"] == 0, boss)
 
     me, w, binds = run_window(GB, GB.GymBattleWindow, [25, 778], "me", back_have=(25,))
     chk("7. 내 쪽: 뒷모습 도트가 있으면 그것을 그대로 (상대 쪽을 본다)", me[0]["path"] == "25b.gif" and me[0]["facing"] == "원본", me[0])
@@ -278,16 +291,23 @@ def main():
     new = SP.load_animation(gif, 40, 0.2, 4.0, body=True)
     chk("    예전: 겹친 높이를 40 에 맞춰 몸이 20", old.h == 40 and abs(old.scale - 1.0) < 0.01, (old.h, old.scale))
     chk("    지금: 몸을 40 에 맞춘다 (겹친 높이 80)", new.h == 80 and abs(new.scale - 2.0) < 0.01, (new.h, new.scale))
+    tall = Image.new("RGBA", (30, 60), (0, 0, 0, 0))
+    tall.paste((40, 160, 90, 255), (5, 10, 25, 50))         # 날개를 든 장 셋 (40px) · 내린 장 둘 (20px)
+    wing = os.path.join(os.path.dirname(gif), "wing.gif")
+    tall.save(wing, save_all=True, append_images=[frames[0], tall, frames[0], tall], duration=100, loop=0, disposal=2)
+    down = SP.load_animation(wing, 40, 0.2, 4.0, body=MS.BODY_Q)
+    chk("    날개를 든 장이 많아도 내린 장(20)의 높이로 잰다 (가운데 값은 40)", abs(down.scale - 2.0) < 0.01
+        and abs(SP.load_animation(wing, 40, 0.2, 4.0, body=True).scale - 1.0) < 0.01, down.scale)
     capped = SP.load_animation(gif, 40, 0.2, 4.0, max_size=(1000, 60), body=True)
     chk("    오르내리는 폭까지 합친 전체는 한도(60)까지", capped.h == 60, capped.h)
     gyms, _w, _b = run_window(GB, GB.GymBattleWindow, [142], "foe")
-    chk("    관장 배틀: 몸 기준 · 전체 한도는 키 높이의 1.5배", gyms[0]["body"] is True
+    chk("    관장 배틀: 몸 기준 · 전체 한도는 키 높이의 1.5배", gyms[0]["body"] == MS.BODY_Q
         and gyms[0]["cap"] == int(gyms[0]["size"] * MS.SWING), gyms[0])
     lv, _w, _b = run_window(LB, live_cls, [142], "me")
-    chk("    실시간 배틀도", lv[0]["body"] is True and lv[0]["cap"] == int(lv[0]["size"] * MS.SWING), lv[0])
+    chk("    실시간 배틀도", lv[0]["body"] == MS.BODY_Q and lv[0]["cap"] == int(lv[0]["size"] * MS.SWING), lv[0])
     rd, _w, _b = run_window(RB, raid_cls, [142], 0)
     bs, _w, _b = run_window(RB, raid_cls, [142], 0, boss=True)
-    chk("    레이드 우리 쪽은 몸 기준 · 보스는 예전처럼 칸에 다 넣는다", rd[0]["body"] is True and bs[0]["body"] is False
+    chk("    레이드 우리 쪽은 몸 기준 · 보스는 예전처럼 칸에 다 넣는다", rd[0]["body"] == MS.BODY_Q and bs[0]["body"] is False
         and bs[0]["cap"] == bs[0]["size"], (rd[0], bs[0]))
 
     print("\n%d개 통과, %d개 실패" % (OK, FAIL))

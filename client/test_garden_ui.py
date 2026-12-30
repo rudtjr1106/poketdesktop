@@ -537,6 +537,11 @@ def place_part(root, ov, app):
         gd.open and gd.planter is None and gd.rect() is None, (gd.open, gd.planter))
     chk("  트레이에 '텃밭 보이기' 가 아직 없다 · 값을 굳혀 두지 않는다", TR.garden_items(tray, app) == []
         and s.get("gardenOut") is None and config.load_settings().get("gardenOut") is None)
+    gd.owned = True                               # 다른 컴퓨터에서 쓰던 사람 (게시판 #1392)
+    rows = TR.garden_items(tray, app)
+    chk("  가방에 물뿌리개가 있으면 이 PC 에서 안 꺼냈어도 줄이 있다 (꺼짐) · 화단은 저절로 안 뜬다", len(rows) == 1
+        and rows[0].checked() is False and gd.planter is None and config.garden_used(s, gd))
+    gd.owned = False
     chk("config.show_garden 은 gardenOut 만 본다 (낚시터 · 옛 열쇠를 안 따른다)",
         config.show_garden({"showGarden": True, "showPond": True, "pondOut": True}) is False
         and config.show_garden({"gardenOut": True, "pondOut": False}) is True

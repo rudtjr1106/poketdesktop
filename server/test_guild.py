@@ -188,6 +188,39 @@ def main():
     chk("마스터는 소개·가입 방식을 바꾼다", g["intro"] == "새 소개" and g["join_mode"] == "approve")
     guild.join(f, gid, now=T0)
     chk("승인 필요로 바꾸면 신청이 쌓인다", db.q1("SELECT COUNT(*) c FROM guild_request WHERE guild_id=?", (gid,))["c"] == 1)
+
+    # 길드 이름 변경 (게시판 #1413): 마스터만, 돈이 들고, 겹치는 이름은 안 되고, 이번 시즌 길드전 이름도 따라온다
+    old, rc = guild.guild_of(gid)["name"], config.GUILD_RENAME_COST
+    other = db.q1("SELECT name FROM guild WHERE id<>?", (gid,))["name"]
+    db.run("UPDATE users SET money=? WHERE id=?", (rc - 1, a))
+    chk("부마스터 · 길드 없는 사람은 이름을 못 바꾼다", (err(guild.rename, b, "새이름") or (0,))[0] == 403
+        and err(guild.rename, d, "새이름") is not None)
+    chk("  돈이 모자라면 못 바꾸고 돈도 그대로", (err(guild.rename, a, "새이름") or (0,))[0] == 400
+        and guild.guild_of(gid)["name"] == old and money(a) == rc - 1)
+    db.run("UPDATE users SET money=? WHERE id=?", (rc * 2, a))
+    chk("  겹치는 이름 · 못 쓰는 이름은 돈을 안 뺀다", (err(guild.rename, a, other) or (0,))[0] == 409
+        and (err(guild.rename, a, "가") or (0,))[0] == 400 and (err(guild.rename, a, "<길드>") or (0,))[0] == 400
+        and money(a) == rc * 2)
+    chk("  같은 이름이면 아무것도 안 한다", guild.rename(a, " %s " % old)["spent"] == 0 and money(a) == rc * 2)
+    for s in (season.SEASON, season.SEASON - 1):
+        db.run("INSERT INTO guild_war_entry (season, guild_id, name, applied_by, applied_at) VALUES (?,?,?,?,?)",
+               (s, gid, old, a, T0.isoformat()))
+    r = guild.rename(a, "  새  이름 ", now=T0)
+    names = dict((x["season"], x["name"]) for x in db.q("SELECT season, name FROM guild_war_entry WHERE guild_id=?", (gid,)))
+    chk("마스터는 이름을 바꾼다 (공백 정리 · 값 한 번 · 길드 채팅에 한 줄)", guild.guild_of(gid)["name"] == "새 이름"
+        and r["spent"] == rc and money(a) == rc and any("%s → 새 이름" % old in x for x in lines(gid)), (r, money(a)))
+    chk("  길드전은 이번 시즌 이름만 따라온다", names == {season.SEASON: "새 이름", season.SEASON - 1: old}, names)
+    chk("  화면에 값을 준다", guild.state(a, now=T0)["renameCost"] == rc)
+    # 확인과 쓰기 사이에 같은 이름이 생기면 돈을 돌려준다
+    q1 = db.q1
+    db.q1 = lambda sql, *a: None if "FROM guild WHERE name=? AND id<>?" in sql else q1(sql, *a)
+    try:
+        got = err(guild.rename, a, other)
+    finally:
+        db.q1 = q1
+    chk("  그사이 같은 이름이 생기면 409 · 돈은 돌려준다", (got or (0,))[0] == 409 and money(a) == rc, (got, money(a)))
+    guild.rename(a, old, now=T0)
+    db.run("DELETE FROM guild_war_entry WHERE guild_id=?", (gid,))
     guild.update(a, mode="open")
     chk("자유 가입으로 되돌리면 쌓인 신청을 비운다",
         db.q1("SELECT COUNT(*) c FROM guild_request WHERE guild_id=?", (gid,))["c"] == 0)

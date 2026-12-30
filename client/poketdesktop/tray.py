@@ -110,20 +110,20 @@ def rift_items(tray, app):
 
 
 def pond_items(tray, app):
-    """낚시 (시즌 7): 서버가 낚시를 열었고 이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈을 때만 '낚시터 보이기'
-    (그 전엔 가방의 도구로만 꺼낸다 - config.pond_used)."""
+    """낚시 (시즌 7): 서버가 낚시를 열었고 연못을 꺼내 봤거나 가방에 낡은낚싯대가 있을 때만 '낚시터 보이기'
+    (config.pond_used)."""
     fz = getattr(app, "fishing", None)
-    if fz is None or not getattr(fz, "open", False) or not config.pond_used(app.settings):
+    if fz is None or not getattr(fz, "open", False) or not config.pond_used(app.settings, fz):
         return []
     return [Item("낚시터 보이기", lambda: tray.call(app.toggle_pond),
                  checked=lambda: config.show_pond(app.settings))]
 
 
 def garden_items(tray, app):
-    """열매 텃밭 (시즌 7): 서버가 텃밭을 열었고 이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈을 때만 '텃밭 보이기'
+    """열매 텃밭 (시즌 7): 서버가 텃밭을 열었고 화단을 꺼내 봤거나 가방에 물뿌리개가 있을 때만 '텃밭 보이기'
     (config.garden_used)."""
     gd = getattr(app, "garden", None)
-    if gd is None or not getattr(gd, "open", False) or not config.garden_used(app.settings):
+    if gd is None or not getattr(gd, "open", False) or not config.garden_used(app.settings, gd):
         return []
     return [Item("텃밭 보이기", lambda: tray.call(app.toggle_garden),
                  checked=lambda: config.show_garden(app.settings))]

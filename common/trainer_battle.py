@@ -435,10 +435,13 @@ class TrainerBattle(object):
         return True
 
     # ---------------- 상대 AI ----------------
-    def _est(self, user, target, key):
-        """급소·난수 없이 이 기술이 줄 데미지. 명중률은 곱하지 않는다."""
+    def _est(self, user, target, key, now=True):
+        """급소·난수 없이 이 기술이 줄 데미지. 명중률은 곱하지 않는다. now 면 이번 턴에 숨은 상대에게 안 닿는 것은 0
+        (Battle.whiffs, #1359) - 다음 턴부터의 값을 볼 때는 False."""
         md = self.bt.move_of(key)
         if not MC.attacks(md) or A.would_block(user, target, md) or self._evaporates(user, target, md):
+            return 0.0
+        if now and self.bt.whiffs(user, target, md):
             return 0.0
         d, _crit, eff = B.damage(self.dex, md, user, target, B.EST_RNG, crit=False)
         if self.EST_WONDERGUARD and B.wonder_guarded(user, target, eff, md):
@@ -471,19 +474,23 @@ class TrainerBattle(object):
         return self._acc(md)
 
     def _pool(self, f):
+        if self.bt.SEE_HIDDEN and SM.hidden_spot(f):
+            lock = SM.locked_move(f, self.bt)
+            if lock:
+                return [lock]               # 숨어 있으면 이번 턴에 할 일은 하나뿐이다 (#1359 - 통하지 않는 포켓몬으로 바꿀 수 있다)
         pool = self.bt.usable(f)
         if not f.held:
             return pool
         # 구애 도구: 처음 쓴 기술만, 아직 안 묶였으면 변화기는 안 고른다 (게시판 #284)
         return H.choice_pool(f, H.lock_pool(f, pool), lambda k: MC.attacks(self.bt.move_of(k)))
 
-    def _best(self, user, target):
-        """(명중률을 곱한 데미지, 기술) — user 가 target 에게 쓸 가장 아픈 기술."""
+    def _best(self, user, target, now=True):
+        """(명중률을 곱한 데미지, 기술) — user 가 target 에게 쓸 가장 아픈 기술. now 는 _est 와 같다."""
         best, best_k = 0.0, None
         if not user.alive() or not target.alive():
             return best, best_k
         for k in self._pool(user):
-            d = self._est(user, target, k) * self._hit_rate(self.bt.move_of(k), user, target)
+            d = self._est(user, target, k, now) * self._hit_rate(self.bt.move_of(k), user, target)
             if d > best:
                 best, best_k = d, k
         return best, best_k
@@ -646,7 +653,7 @@ class TrainerBattle(object):
 
     def _status_value(self, user, target, md, base, dmg_best, main, their_d, their_md):
         """변화기의 값을 '한 대 때린 것' 과 같은 단위로. 쓸모없으면 0."""
-        if not works(md):
+        if not works(md) or self.bt.whiffs(user, target, md):
             return 0.0
         v = AF.status_value(self.bt, MC.key(md), md, user, target, base)
         if v is None:
@@ -789,6 +796,8 @@ class TrainerBattle(object):
         our_d, our_k = self._best(foe, me)
         if our_k and our_d * KO_ROLL >= me.hp and self._first(foe, me, self.bt.move_of(our_k), their_md):
             return None                                     # 먼저 쓰러뜨리면 된다
+        if SM.hidden_spot(me):
+            our_d = self._best(foe, me, now=False)[0]       # 이번 턴에 안 닿아도 다음 턴부터는 때린다 - 남을 때의 값
         danger = their_d * KO_ROLL >= foe.hp
         walled = our_d < me.maxhp * 0.12 and their_d >= foe.hp * 0.35
         if not (danger or walled):
@@ -1250,7 +1259,7 @@ class TrainerBattle(object):
         if not self.WAR_ALLBLOCK_DROP:
             return opts
         rest = [o for o in opts if o not in bad]
-        if self.WAR_ALLBLOCK_IDLE_BOOST:
+        if self.WAR_ALLBLOCK_IDLE_BOOST and not SM.hidden_spot(self.me):       # 숨은 상대는 곧 나온다 - 올려 두면 쓸 데가 있다
             # 칠 기술이 없으니 공격 쪽 능력을 올려도 쓸 데가 없다 - 다른 쓸모 있는 수가 남을 때만 뺀다
             keep = [o for o in rest if not (o[0] == "move" and self._idle_boost(o[1]))]
             if any(o[0] == "switch" or not self._wasted(o[1]) or self._some_gain(o[1]) for o in keep):
@@ -1308,6 +1317,8 @@ class TrainerBattle(object):
             return False
         if A.would_block(self.foe, self.me, md) or self._evaporates(self.foe, self.me, md):
             return True
+        if self.bt.whiffs(self.foe, self.me, md):
+            return True                     # 숨은 상대보다 먼저 움직인다 (#1359)
         _d, _crit, eff = B.damage(self.dex, md, self.foe, self.me, B.EST_RNG, crit=False)
         if eff == 0:
             return True
@@ -1321,6 +1332,8 @@ class TrainerBattle(object):
         if not md or key == B.STRUGGLE or MC.attacks(md) or not self.me.alive():
             return False
         user, target = self.foe, self.me
+        if self.bt.whiffs(user, target, md):
+            return True
         own, opp = self.bt.field.side("foe"), self.bt.field.side("me")
         if key in SM.HAZARD_MOVES:
             name, most = SM.HAZARD_MOVES[key]

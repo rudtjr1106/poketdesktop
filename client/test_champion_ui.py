@@ -250,7 +250,10 @@ def main():
     gw = ui_gym.GymWindow(root, app)
     gw.win.geometry("1100x720")
     TG.pump(root, lambda: gw.data is not None and gw.map is not None)
-    root.update()
+    end = time.time() + 0.6                     # 1100x720 이 다 먹은 뒤에 그린다 - 바쁠 때는 옛 폭에 그린 지도를 새 폭으로 셈했다
+    while time.time() < end:
+        root.update()
+        time.sleep(0.01)
     gw.redraw()
     root.update()
     items = gw.cv.find_withtag("dokdo")

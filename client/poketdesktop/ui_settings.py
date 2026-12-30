@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import autostart
+from . import chime
 from . import config
 from . import skins
 from common.korean import natural
@@ -323,7 +324,7 @@ class SettingsWindow(object):
         # 손잡이마다 하는 일이 다르다. 이름표는 이름표 창을 붙이거나 떼야
         # 하고, 풀숲은 야생 폴링을 켜고 끄고, 알림은 저장만 하면 된다.
         # 그래서 누를 때 무엇을 부를지도 같이 적는다.
-        for var, label, key, note, how in self._with_hide(self._with_garden(self._with_pond((
+        for var, label, key, note, how in self._with_sound(self._with_hide(self._with_garden(self._with_pond((
                 (self.names, "이름표 보이기", "showNames",
                  "포켓몬 위에 이름과 레벨을 띄웁니다.", self._toggle),
                 # 도트는 누를 때마다 설정을 본다 (overlay.Pet.can_drag). 그래서
@@ -370,7 +371,7 @@ class SettingsWindow(object):
                 (self.arche_title, "브라우저 단서 찾기 (아르케)", "archeTitle",
                  "아르케 이벤트 동안, 윈도우에서 맨 앞에 있는 창의 제목만 3초마다 확인해 이벤트 단서와 "
                  "맞는지 봅니다. 주소 · 방문 기록 · 페이지 내용은 읽지 않고, 제목은 저장하거나 보내지 "
-                 "않습니다 (단서와 맞을 때만 그 말을 서버에 보냅니다).", self._toggle_plain))))):
+                 "않습니다 (단서와 맞을 때만 그 말을 서버에 보냅니다).", self._toggle_plain)))))):
             sub = key == "hideSeek"           # 풀숲 띄우기의 하위 칸 - 들여 쓰고, 풀숲을 끄면 죽는다 (_paint_hide)
             c = tk.Checkbutton(
                 box, text=label, variable=var, bg=U.BG, fg=U.FG,
@@ -688,17 +689,35 @@ class SettingsWindow(object):
             v.set(config.hide_pref(self.app.settings))
         self._paint_hide()
 
-    # 낚시 (시즌 7) - 서버가 낚시를 열었고 이 PC 에서 낡은낚싯대로 연못을 한 번이라도 꺼냈을 때만 '풀숲 띄우기' 바로
-    # 아래에 (처음에는 가방의 도구로만 꺼낸다 - config.pond_used)
+    # 낚시 (시즌 7) - 서버가 낚시를 열었고 연못을 꺼내 봤거나 가방에 낡은낚싯대가 있을 때만 '풀숲 띄우기' 바로
+    # 아래에 (config.pond_used)
     POND_LABEL = "낚시터 보이기"
     POND_NOTE = ("가방의 낡은낚싯대로 꺼낸 작은 연못을 바탕화면에 둡니다. 눌러서 찌를 던져 두면 가끔 입질이 오고, 누른 채 "
                  "끌면 옮겨집니다. 끄면 연못을 넣어 두고, 던져 둔 줄은 거둡니다 (단 미끼는 돌려받습니다).")
 
+    SOUND_LABEL = "알림 소리"
+    SOUND_NOTE = ("켜면 풀숲이 돋거나, 낚시에 입질이 오거나, 시간의 균열 집결이 다가올 때 '띠링' 하고 한 번 울립니다. 소리 크기는 "
+                  "컴퓨터의 소리 크기를 따릅니다. 긴급 숨기기 중에는 울리지 않습니다 (윈도우는 전체 화면 앱 · 발표 중에도).")
+
+    def _with_sound(self, rows):
+        """손잡이 목록에 '알림 소리' 를 끼운다 (2.7.6, 게시판 #1366 - 알림 줄 바로 위). 화면 테마도 이것을 쓴다."""
+        rows = list(rows)
+        self.sound = tk.BooleanVar(value=chime.on(self.app.settings))
+        at = next((i for i, r in enumerate(rows) if r[2] == "notifyImportant"), len(rows))
+        rows.insert(at, (self.sound, self.SOUND_LABEL, "alertSound", self.SOUND_NOTE, self._toggle_sound))
+        return rows
+
+    def _toggle_sound(self, key, var):
+        """켜면 어떤 소리인지 바로 한 번 들려준다."""
+        self._toggle_plain(key, var)
+        if var.get():
+            chime.play()
+
     def _with_pond(self, rows):
-        """손잡이 목록에 '낚시터 보이기' 를 끼운다 (낚시가 열렸고 연못을 한 번 꺼낸 뒤에만). 화면 테마도 이것을 쓴다."""
+        """손잡이 목록에 '낚시터 보이기' 를 끼운다 (낚시가 열렸고 config.pond_used 일 때만). 화면 테마도 이것을 쓴다."""
         rows = list(rows)
         fz = getattr(self.app, "fishing", None)
-        if fz is None or not getattr(fz, "open", False) or not config.pond_used(self.app.settings):
+        if fz is None or not getattr(fz, "open", False) or not config.pond_used(self.app.settings, fz):
             return rows
         self.pond = tk.BooleanVar(value=config.show_pond(self.app.settings))
         at = next((i + 1 for i, r in enumerate(rows) if r[2] == "showGrass"), len(rows))
@@ -711,17 +730,17 @@ class SettingsWindow(object):
         if v is not None:
             v.set(config.show_pond(self.app.settings))
 
-    # 열매 텃밭 (시즌 7) - 서버가 텃밭을 열었고 이 PC 에서 물뿌리개로 화단을 한 번이라도 꺼냈을 때만 '낚시터 보이기'
+    # 열매 텃밭 (시즌 7) - 서버가 텃밭을 열었고 화단을 꺼내 봤거나 가방에 물뿌리개가 있을 때만 '낚시터 보이기'
     # 바로 아래에 (없으면 '풀숲 띄우기' 아래 - config.garden_used)
     GARDEN_LABEL = "텃밭 보이기"
     GARDEN_NOTE = ("가방의 고라파덕물뿌리개로 꺼낸 화단(화분 셋)을 바탕화면에 둡니다. 지닌 열매를 심으면 몇 시간에 걸쳐 "
                    "자라고, 단계마다 물을 주면 더 많이 거둡니다. 누른 채 끌면 옮겨집니다. 꺼도 화분은 그대로 자랍니다.")
 
     def _with_garden(self, rows):
-        """손잡이 목록에 '텃밭 보이기' 를 끼운다 (텃밭이 열렸고 화단을 한 번 꺼낸 뒤에만). 화면 테마도 이것을 쓴다."""
+        """손잡이 목록에 '텃밭 보이기' 를 끼운다 (텃밭이 열렸고 config.garden_used 일 때만). 화면 테마도 이것을 쓴다."""
         rows = list(rows)
         gd = getattr(self.app, "garden", None)
-        if gd is None or not getattr(gd, "open", False) or not config.garden_used(self.app.settings):
+        if gd is None or not getattr(gd, "open", False) or not config.garden_used(self.app.settings, gd):
             return rows
         self.garden = tk.BooleanVar(value=config.show_garden(self.app.settings))
         at = next((i + 1 for i, r in enumerate(rows) if r[2] == "showPond"),
