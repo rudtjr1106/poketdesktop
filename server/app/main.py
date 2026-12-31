@@ -349,6 +349,14 @@ def _sprite_cached(num, shiny):
     return None, None
 
 
+def _keep_file(path, data):
+    """받은 그림을 남긴다. 같은 그림을 두 요청이 한꺼번에 처음 받아도 임시 파일이 겹치지 않게 이름을 가른다."""
+    tmp = "%s.%d.part" % (path, threading.get_ident())
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
 def _sprite_fetch(num, shiny):
     """PokeAPI 에서 한 번만 받아 디스크에 남긴다."""
     import urllib.error
@@ -381,10 +389,7 @@ def _sprite_fetch(num, shiny):
         if not data:
             continue
         p = _sprite_path(num, shiny, ext)
-        tmp = p + ".part"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, p)
+        _keep_file(p, data)
         return p, ext
     return None, None
 
@@ -457,10 +462,7 @@ def _back_fetch(num, shiny):
         if not data:
             continue
         p = _back_path(num, shiny, ext)
-        tmp = p + ".part"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, p)
+        _keep_file(p, data)
         return p, ext
     if gone:
         try:

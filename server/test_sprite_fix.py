@@ -12,6 +12,7 @@ import io
 import os
 import sys
 import tempfile
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -89,6 +90,30 @@ def main():
         del asked[:]
         M._sprite_fetch(25, False)
         chk("쇼다운 도트부터 받는다", asked and asked[0].endswith("/other/showdown/25.gif"), asked[:1])
+
+        print("=== 같은 도트를 두 요청이 한꺼번에 처음 받는다")
+        for what, fetch, path in (("앞모습", M._sprite_fetch, M._sprite_path), ("뒷모습", M._back_fetch, M._back_path)):
+            gate, move, got = threading.Barrier(2), os.replace, []
+
+            def together(src, dst):
+                gate.wait(5)                                # 둘 다 다 쓴 뒤에 옮긴다
+                move(src, dst)
+
+            def one():
+                try:
+                    got.append(fetch(133, False)[1])
+                except Exception as e:                      # noqa: BLE001
+                    got.append(repr(e))
+            os.replace = together
+            try:
+                ts = [threading.Thread(target=one) for _ in range(2)]
+                [t.start() for t in ts]
+                [t.join() for t in ts]
+            finally:
+                os.replace = move
+            p = path(133, False, ".gif")
+            chk("%s: 둘 다 받고 임시 파일이 안 남는다" % what, got == [".gif", ".gif"] and os.path.getsize(p) == 11
+                and not [f for f in os.listdir(M.SPRITE_DIR) if f.endswith(".part")], (got, os.listdir(M.SPRITE_DIR)))
     finally:
         urllib.request.urlopen = real
 
