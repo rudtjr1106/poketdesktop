@@ -144,6 +144,10 @@ jobs:
       - name: 균열 엔진
         if: ${{ !cancelled() }}
         run: python common/test_rift_battle.py
+      # 랜덤 배틀컵 (시즌 9): 570종 세팅 자료 (배울 수 있는 기술 · 도는 기술 · 노력치 · 도구) · 뽑기 · 등급
+      - name: 배틀컵 뽑기 · 세팅 자료
+        if: ${{ !cancelled() }}
+        run: python common/test_cup.py
       # 1.13: 그동안 없던 지닌 도구 110종 + 폼체인지 (지니면·써서·배틀 중·원시회귀)
       - name: 새 지닌 도구·폼
         if: ${{ !cancelled() }}
@@ -454,6 +458,13 @@ jobs:
       - name: 시간의 균열 화면 (진짜 Tk)
         if: ${{ !cancelled() && matrix.shard == 1 }}
         run: python client/test_rift_ui.py
+      # 랜덤 배틀컵 (시즌 9): 탭 · 상대 발견 카드 · 잇기 / 여섯 장을 여는 연출
+      - name: 랜덤 배틀컵 화면 (진짜 Tk)
+        if: ${{ !cancelled() && matrix.shard == 2 }}
+        run: python client/test_cup_ui.py
+      - name: 랜덤 배틀컵 뽑기 연출 (진짜 Tk)
+        if: ${{ !cancelled() && matrix.shard == 2 }}
+        run: python client/test_cup_draw.py
       # 게시판 #664 뒤 (11/19): 붙잡히면 교체 단추를 잠그고 까닭 · 이름표 꼬리표를 띄운다 (관장 · 실시간, 기본 + DP 계열 테마)
       - name: 붙잡힘 표시 · 교체 잠금 (진짜 Tk)
         if: ${{ !cancelled() && matrix.shard == 3 }}
@@ -1229,6 +1240,10 @@ jobs:
           python test_pvp2.py
           # 시간의 균열 (시즌 8): 일정 · 비공개 자료 · 팀 · 대기열 · 코드 방 · 시계 · 결과 · 잡기 · 유예 날 · 칭호 · 관측소 글
           python test_rift.py
+          # 랜덤 배틀컵 (시즌 9): 도전 · 매칭 · 승패 · 보상 · 데려가기 / 컵 판의 규칙 (상대 가리기 · 세 번 시간 초과 · 전적 안 남김)
+          python test_cup.py
+          python test_cup_live.py
+          python test_cup_ws.py         # 처음부터 끝까지 (서버를 따로 띄운다): 뽑기 · 매칭 · 판 · 판 도중 서버 껐다 켜기 · 3승 보상 · 3패
           python test_rank_hidden.py    # 12/01 운영자는 랭크에 안 나온다: 1:1 · 2:2 상대 · 짝으로 안 뽑고, 운영자는 못 건다 (친구 배틀은 그대로)
           python test_held_v5.py        # 시즌 5 랭크 팀 같은 지닌 도구 한 마리 (시즌 4 는 그대로인지도)
           python test_held_all.py       # 2.0.2: 같은 지닌 도구 한 마리를 모든 팀 배틀에 (막기 · 판에서만 빼기 · 시즌 4 그대로)
