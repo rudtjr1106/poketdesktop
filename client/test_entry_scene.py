@@ -253,9 +253,14 @@ def window():
     block.clear()
     forget()
     b = fight(dict(WS, entryScene=dict(SPEC, style="later")))
-    chk("모르는 종류의 연출이면 예전 연출로", b._entry_scene is None
-        and pump(lambda: b._entry is not None and b._entry["item"] is not None, 10))
+    ok = b._entry_scene is None and pump(lambda: b._entry is not None and b._entry["item"] is not None, 10)
+    if not ok:                                        # 어디서 막혔나 - 작업 스레드가 그림을 지우는 중이면 __del__ 이 보인다
+        import faulthandler
+        sys.stdout.flush()
+        faulthandler.dump_traceback(all_threads=True)
+    chk("모르는 종류의 연출이면 예전 연출로", ok, (b._entry and (b._entry["done"], b._entry["src"] is not None), fetched, errs))
     b.close()
+    chk("닫으면 그림을 다 놓는다 (작업 스레드의 GC 가 지우다 막히지 않게)", not b.photos, list(b.photos))
     root.destroy()
 
 

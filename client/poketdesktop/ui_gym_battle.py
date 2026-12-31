@@ -1494,6 +1494,9 @@ class GymBattleWindow(Z.Resizable):
             self.win.destroy()
         except Exception:                                  # noqa: BLE001
             pass
+        # 그림을 지금(Tk 스레드에서) 놓는다. 닫힌 창은 순환 참조로 남았다가 GC 가 푸는데, GC 가 다음 창의 그림을 읽는
+        # 작업 스레드에서 돌면 거기서 한 장씩 지우느라 막힌다 (ui_gacha._drop_images 와 같은 일)
+        self.photos.clear()
         if getattr(self.app, "gym_battle", None) is self:
             self.app.gym_battle = None
         self._after_flow()
