@@ -462,7 +462,10 @@ class CupPane(object):
         def done(img, err):
             if not self.alive or err or img is None:
                 return
-            ph = self.photos[num] = ImageTk.PhotoImage(img)
+            # 같은 종이 두 곳(파티 · 데려가기)에 있으면 답이 두 번 온다 - 새로 만들면 먼저 건 그림이 지워진다
+            ph = self.photos.get(num)
+            if ph is None:
+                ph = self.photos[num] = ImageTk.PhotoImage(img)
             try:
                 label.configure(image=ph, width=U.h(62), height=U.h(48))
             except tk.TclError:

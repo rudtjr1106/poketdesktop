@@ -327,6 +327,8 @@ class DrawWindow(object):
                 y = CY + (i - (len(types) - 1) / 2.0) * 74
                 self._pill(CX, y, kr, U.TYPE_COLOR.get(tid, U.BG3), 1.6 - 0.6 * k, 26)
             return
+        if st == "show":
+            self._rays(t, main, rainbow)     # 글과 타입보다 뒤에
         for i, (kr, tid) in enumerate(types):
             self._pill(CX + (i - (len(types) - 1) / 2.0) * 84, y0 + 56, kr, U.TYPE_COLOR.get(tid, U.BG3), 1.0, 13)
         if st == "sil":
@@ -338,7 +340,6 @@ class DrawWindow(object):
             else:
                 cv.create_text(*self.p(CX, CY), text="?", fill=BG, font=self.font(90), tags=("fx",))
             return
-        self._rays(t, main, rainbow)
         ph = self._photo(c, 0, "show")
         if ph is not None:
             cv.create_image(*self.p(CX, CY + 10), image=ph, tags=("fx",))

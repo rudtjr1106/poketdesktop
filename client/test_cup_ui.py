@@ -103,6 +103,18 @@ def pane(root):
     ui_box.confirm = lambda *_a, **_k: True
     b, t = show(claim={"team": [F.card(i) for i in range(6)], "until": "2027-01-16T00:00:00+09:00"})
     chk("완주하면 데려가기 (못 고르는 종은 단추가 없다)", sorted(p.claim_btns) == [1, 2, 3, 4, 5] and "데려갈 수 없음" in t, p.claim_btns)
+    q = C.CupPane(app)                                      # 새로 연 탭 - 같은 종 여섯을 두 곳에서 한꺼번에 부른다
+    F.pump(root, lambda: len(q.photos) == 6)
+    F.pump(root, lambda: False, 0.4)
+    arts, stack = [], [q.body]
+    while stack:
+        w = stack.pop()
+        stack.extend(w.winfo_children())
+        if isinstance(w, tk.Label) and w.cget("image"):
+            arts.append(str(w.cget("image")))
+    gone = set(arts) - set(root.tk.splitlist(root.tk.call("image", "names")))
+    chk("  파티와 데려가기 칸 둘 다 도트가 살아 있다", len(arts) == 12 and not gone, (len(arts), len(gone)))
+    q.close()
     p.claim(4, F.card(4))
     F.pump(root, lambda: ("claim", 4) in api.calls and not p._busy)
     chk("  고르면 보내고 동기화한다", ("claim", 4) in api.calls and "sync" in app.seen, app.seen)
