@@ -98,6 +98,8 @@ class Player(object):
         self.pending_out = None         # 유턴·배턴터치로 물러나는 중
         self.forfeited = False
         self.auto = 0                   # 서버가 대신 고른 횟수
+        self.idle = 0                   # 그 가운데 **잇달아** 넘긴 수 (고르면 0 - 랜덤 배틀컵의 기권패가 본다)
+        self.seen = {self.slot}         # 한 번이라도 나온 자리 (랜덤 배틀컵은 안 나온 것을 상대에게 안 보여 준다)
         self.mega_req = False           # 이번 턴에 메가진화 (시즌 3)
         self.tera_req = False           # 이번 턴에 테라스탈 (2.5.0)
         self.z_req = False              # 이번 턴에 고른 기술을 Z기술로 (시즌 4)
@@ -144,6 +146,9 @@ class LiveBattle(object):
         self.reason = None              # ko / forfeit / turns
         self.started = False
         self.mid = None                 # 턴 도중에 멈춘 자리 (유턴으로 물러나는 중 - _pause 를 보라)
+        # 랜덤 배틀컵의 규칙 (시즌 9, 서버가 켠다). 친구 · 독도 판은 꺼진 채 전과 같다.
+        self.timeout_max = 0            # 이만큼 잇달아 시간을 넘기면 기권패 (0 = 안 본다)
+        self.mask = False               # 아직 안 나온 상대 포켓몬을 가린다
 
     # ---------------- 만들기 ----------------
     def _fighter(self, mon):
@@ -337,6 +342,9 @@ class LiveBattle(object):
             if self.can_act(w) and self.side(w).choice is None:
                 self.side(w).choice = self.auto_choice(w)
                 self.side(w).auto += 1
+                self.side(w).idle += 1
+            elif self.can_act(w):
+                self.side(w).idle = 0
         # 기권은 어느 단계에서든 그 자리에서 끝난다.
         for w in ("a", "b"):
             c = self.side(w).choice
@@ -346,6 +354,9 @@ class LiveBattle(object):
                 for x in ("a", "b"):
                     self.side(x).choice = None
                 return ev
+        gone = [w for w in ("a", "b") if self.timeout_max and self.side(w).idle >= self.timeout_max]
+        if gone:
+            return self._timed_out(gone)
         if self.phase() == "switch":
             return self._do_switches()
         return self._do_turn()
@@ -553,6 +564,7 @@ class LiveBattle(object):
         old.types_override = None
         IL.swap(p.order, p.slot, slot)          # 파티 순서 (일루전)
         p.slot = slot
+        p.seen.add(slot)
         if seat == "me":
             self.bt.me = p.mon
         else:
@@ -594,6 +606,19 @@ class LiveBattle(object):
         ev.append({"t": "msg", "who": self._seat(who),
                    "text": "%s 님이 승부를 포기했다..." % p.name})
         self._finish(self.other(who), "forfeit", ev)
+
+    def _timed_out(self, gone):
+        """잇달아 시간을 넘긴 사람은 기권패. 둘 다면 무승부 (랜덤 배틀컵 - 자리를 비운 사람을 상대가 몇 분씩 기다리지 않게)."""
+        ev = []
+        for w in gone:
+            p = self.side(w)
+            p.forfeited = True
+            ev.append({"t": "msg", "who": self._seat(w),
+                       "text": "%s 님이 %d번 잇달아 시간을 넘겨 기권했다..." % (p.name, p.idle)})
+        for w in ("a", "b"):
+            self.side(w).choice = None
+        self._finish("draw" if len(gone) > 1 else self.other(gone[0]), "timeout", ev)
+        return ev
 
     def _settle(self, ev):
         if self.over:
@@ -637,7 +662,7 @@ class LiveBattle(object):
         self.reason = reason
         self.a.need_switch = self.b.need_switch = False
         if result == "draw":
-            text = "양쪽 모두 쓰러졌다..."
+            text = "승부가 나지 않았다." if reason == "timeout" else "양쪽 모두 쓰러졌다..."
         else:
             text = "%s 님이 이겼다!" % self.side(result).name
         ev.append({"t": "over", "result": result, "reason": reason, "text": text})
@@ -743,7 +768,9 @@ class LiveBattle(object):
                    "needSwitch": me.need_switch,
                    "left": len(me.alive_slots())},
             "foe": {"name": foe.name, "slot": foe.slot,
-                    "team": [self.view_mon(f, False) for f in foe.team],
+                    # 가리는 판(mask)이면 아직 안 나온 것은 볼 표시뿐이다 - 무엇을 뽑았는지가 곧 정보다
+                    "team": [self.view_mon(f, False) if not self.mask or i in foe.seen
+                             else {"hidden": True, "fainted": not f.alive()} for i, f in enumerate(foe.team)],
                     # 보이는 것만으로 (상대의 아름다운허물 · 특성끼리의 판정은 빼고)
                     "trapped": foe.mon.alive() and SM.trap_kind(self.bt, foe.mon, hidden=False) is not None,
                     "chosen": foe.choice is not None,
@@ -789,7 +816,7 @@ class LiveBattle(object):
                 "team": [self._dump_fighter(f) for f in p.team],
                 "choice": list(p.choice) if p.choice else None,
                 "needSwitch": p.need_switch, "pendingOut": p.pending_out,
-                "forfeited": p.forfeited, "auto": p.auto, "megaReq": p.mega_req,
+                "forfeited": p.forfeited, "auto": p.auto, "idle": p.idle, "seen": sorted(p.seen), "megaReq": p.mega_req,
                 "teraReq": p.tera_req, "zReq": p.z_req}
 
     def _load_side(self, d):
@@ -801,6 +828,8 @@ class LiveBattle(object):
         p.pending_out = d.get("pendingOut")
         p.forfeited = bool(d.get("forfeited"))
         p.auto = int(d.get("auto") or 0)
+        p.idle = int(d.get("idle") or 0)
+        p.seen = set(d.get("seen") or []) | {p.slot}
         p.mega_req = bool(d.get("megaReq"))
         p.tera_req = bool(d.get("teraReq"))
         p.z_req = bool(d.get("zReq"))
@@ -815,6 +844,7 @@ class LiveBattle(object):
                 "field": self.field.dump(),
                 "keystone": dict(self.keystone), "megaDone": sorted(self.mega_done),
                 "gimmick": B.gimmick_dump(self),
+                "timeoutMax": self.timeout_max, "mask": self.mask,
                 "mid": self.mid,
                 "rng": [st[0], list(st[1]), st[2]]}
 
@@ -843,4 +873,6 @@ class LiveBattle(object):
         self.reason = d.get("reason")
         self.started = bool(d.get("started"))
         self.mid = d.get("mid")           # 턴 도중에 멈춘 자리 (유턴으로 물러나는 중)
+        self.timeout_max = int(d.get("timeoutMax") or 0)
+        self.mask = bool(d.get("mask"))
         return self

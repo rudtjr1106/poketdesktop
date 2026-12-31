@@ -232,6 +232,9 @@ def team_of(uid, kind="live"):
     if kind == "champion":
         from . import champion
         return champion.team(uid)
+    if kind == "cup":                        # 랜덤 배틀컵 (시즌 9) - 뽑은 여섯 마리. DB 의 포켓몬이 아니라 id 가 없다
+        from . import cup
+        return cup.team(uid)
     return pvp.ranked_team(uid)
 
 
@@ -239,6 +242,8 @@ def team_label(uid, kind="live"):
     if kind == "champion":
         from . import champion
         return champion.team_label(uid)
+    if kind == "cup":
+        return "뽑은 파티"
     return "랭크 팀" if pvp.team_ids(uid) else "바탕화면 파티"
 
 
@@ -268,16 +273,21 @@ def accept(uid, mid, now=None):
                 (row["a_id"], row["a_name"], a_team),
                 (row["b_id"], row["b_name"], b_team),
                 rng=random.Random(), max_turns=config.LIVE_MAX_TURNS)
-    # 메가진화 (시즌 3): 두 사람 각자 관장 8곳이면 키스톤
-    from . import mega
-    lb.keystone["me"] = mega.has_keystone(row["a_id"])
-    lb.keystone["foe"] = mega.has_keystone(row["b_id"])
-    # Z기술 (시즌 4) · 테라스탈 (2.5.0): 조건은 키스톤과 같다
-    from . import gimmick
-    lb.zring = gimmick.flags(row["a_id"], row["b_id"])
-    lb.bt.zring = lb.zring
-    lb.tera_orb = gimmick.orbs(row["a_id"], row["b_id"])
-    lb.bt.tera_orb = lb.tera_orb
+    if kind_of(row) == "cup":
+        # 랜덤 배틀컵: 전원 같은 조건이라 메가 · Z · 테라가 없다. 자리를 비우면 기권패, 안 나온 상대는 가린다
+        lb.timeout_max = config.CUP_TIMEOUT_MAX
+        lb.mask = True
+    else:
+        # 메가진화 (시즌 3): 두 사람 각자 관장 8곳이면 키스톤
+        from . import mega
+        lb.keystone["me"] = mega.has_keystone(row["a_id"])
+        lb.keystone["foe"] = mega.has_keystone(row["b_id"])
+        # Z기술 (시즌 4) · 테라스탈 (2.5.0): 조건은 키스톤과 같다
+        from . import gimmick
+        lb.zring = gimmick.flags(row["a_id"], row["b_id"])
+        lb.bt.zring = lb.zring
+        lb.tera_orb = gimmick.orbs(row["a_id"], row["b_id"])
+        lb.bt.tera_orb = lb.tera_orb
     ev = lb.start()
     cur = db.run(
         "UPDATE live_match SET state='fighting', data=?, events=?, turn=0,"
@@ -472,6 +482,9 @@ def _record(row, lb, now=None):
     cur = db.run("UPDATE live_match SET recorded=1 WHERE id=? AND recorded=0",
                  (row["id"],))
     if getattr(cur, "rowcount", 1) == 0:
+        return
+    if kind_of(row) == "cup":
+        # 컵의 승패는 cup_game 에만 남는다. 여기 적으면 랭크의 상대 고르기(pvp._last_met)가 최근 만난 사람으로 읽는다
         return
     for who in ("a", "b"):
         uid = row["%s_id" % who]

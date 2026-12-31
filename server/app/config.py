@@ -467,6 +467,17 @@ LIVE_INVITE_SEC = _int("POKET_LIVE_INVITE_SEC", 180)
 LIVE_TTL = _int("POKET_LIVE_TTL", 900)           # 아무도 안 돌아오면 판을 접는다
 LIVE_MAX_TURNS = _int("POKET_LIVE_MAX_TURNS", 150)
 
+# 랜덤 배틀컵 (시즌 9 이벤트, cup.py) - 뽑은 6마리로 겨루는 실시간 1:1.
+# 여는 문은 둘 다: season.SEASON >= CUP_FROM 이고 CUP_START ~ CUP_END 안 (KST, 부를 때마다 본다).
+# **날짜를 아직 안 정했다 - CUP_START 가 비면 닫힘.** 로컬 시험은 POKET_CUP_START · POKET_CUP_END 를 준다.
+CUP_FROM = _int("POKET_CUP_FROM", 9)
+CUP_START = os.environ.get("POKET_CUP_START", "")
+CUP_END = os.environ.get("POKET_CUP_END", "")
+CUP_TIMEOUT_MAX = _int("POKET_CUP_TIMEOUT_MAX", 3)       # 이만큼 잇달아 시간을 넘기면 기권패
+CUP_WAIT_MAX = _int("POKET_CUP_WAIT_MAX", 600)           # 대기열에 이만큼(초) 있으면 빠진다
+CUP_ANSWER_SEC = _int("POKET_CUP_ANSWER_SEC", 20)        # 상대를 찾았을 때 수락하는 시간
+CUP_CLAIM_DAYS = _int("POKET_CUP_CLAIM_DAYS", 1)         # 끝난 뒤에도 이만큼 10승 포켓몬을 데려갈 수 있다
+
 # 새 앱 판이 나오면 붙어 있는 앱에 소켓으로 바로 알린다 (release_watch). 깃허브의 최신 릴리스를 이 초마다 본다
 # (로그인 없이 시간당 60번이고 304 도 세므로 2분 - release_watch.MIN_SEC 밑으로는 안 내려간다).
 # **운영 서버에서만 켠다** (deploy/docker-compose.prod.yml) - 검사 서버가 깃허브를 두드리지 않게.
