@@ -141,6 +141,7 @@ class CupPane(object):
         self.alive = True
         self.data = None
         self.photos = {}
+        self.blank = tk.PhotoImage(master=app.root, width=1, height=1)     # 도트가 오기 전 자리 (글이 안 밀리게)
         self.jobs = []
         self.poll_ms = None
         self._busy = False
@@ -382,7 +383,7 @@ class CupPane(object):
         row = tk.Frame(parent, bg=U.BG3, highlightthickness=1, highlightbackground=U.LINE)
         row.pack(fill="x", pady=(0, 4))
         tk.Label(row, text=str(pos + 1), bg=U.BG3, fg=U.FG_DIM, font=U.FONT_B, width=3).pack(side="left")
-        art = tk.Label(row, bg=U.BG3, width=8, height=3)
+        art = tk.Label(row, image=self.blank, bg=U.BG3, width=U.h(62), height=U.h(48))
         art.pack(side="left", padx=(0, 8), pady=3)
         self._art(art, m.get("num"))
         mid = tk.Frame(row, bg=U.BG3)
@@ -450,7 +451,7 @@ class CupPane(object):
         if not num:
             return
         if num in self.photos:
-            return label.configure(image=self.photos[num], width=0, height=0)
+            return label.configure(image=self.photos[num])
 
         def work():
             path = sprite_cache.ensure(self.app.api, num, False)
@@ -467,7 +468,7 @@ class CupPane(object):
             if ph is None:
                 ph = self.photos[num] = ImageTk.PhotoImage(img)
             try:
-                label.configure(image=ph, width=U.h(62), height=U.h(48))
+                label.configure(image=ph)
             except tk.TclError:
                 pass
         run_async(self.root, work, done)
@@ -486,7 +487,7 @@ class CupPane(object):
                 b.pack(side="right", padx=8, pady=6)
             else:
                 tk.Label(row, text="데려갈 수 없음", bg=U.BG3, fg=U.FG_FAINT, font=U.FONT_XS).pack(side="right", padx=8)
-            art = tk.Label(row, bg=U.BG3, width=8, height=3)
+            art = tk.Label(row, image=self.blank, bg=U.BG3, width=U.h(62), height=U.h(48))
             art.pack(side="left", padx=8, pady=3)
             self._art(art, m.get("num"))
             mid = tk.Frame(row, bg=U.BG3)
@@ -618,6 +619,7 @@ class CupPane(object):
         except tk.TclError:
             pass
         self.photos.clear()                  # 창이 없어진 뒤 여기서(Tk 스레드에서) 놓는다
+        self.blank = None
 
 
 # ---------------------------------------------------------------- 상대 발견 카드
