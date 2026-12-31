@@ -542,6 +542,10 @@ def titles(uid):
     for tid, group, how, is_open in rift.title_rows():
         out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
                     "how": how, "owned": tid in own, "open": is_open})
+    from . import cup                      # 랜덤 배틀컵 (시즌 9): 완주
+    for tid, group, how, is_open in cup.title_rows():
+        out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
+                    "how": how, "owned": tid in own, "open": is_open})
     for tid, group, how, is_open in _season_titles():
         out.append({"id": tid, "name": season.TITLES.get(tid, tid), "group": group,
                     "how": how, "owned": tid in own, "open": is_open})

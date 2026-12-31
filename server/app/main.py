@@ -33,7 +33,7 @@ from common import korean                  # noqa: E402
 from common import pokelogic as P          # noqa: E402
 from common import sprite_fix as SF        # noqa: E402
 from common import tint as TINT            # noqa: E402
-from . import (achievements, airraid, arche, arche_routes, auth, avatar, battle_routes, board, board_routes, boosts, champion, mega, config, db, deco_routes, deps, eggs,  # noqa: E402
+from . import (achievements, airraid, arche, arche_routes, auth, avatar, battle_routes, board, board_routes, boosts, champion, cup, cup_routes, mega, config, db, deco_routes, deps, eggs,  # noqa: E402
                expedition, fishing, fishing_routes, focus, garden, garden_routes, item_routes, olympics, walkpts,
                errors, friendly, halloween, housekeep, items, live, live_routes, migrations, mypage, party, pvp, pvp_routes, pvp2_routes,
                raid, raid_routes, rift, rift_routes, season,
@@ -71,6 +71,7 @@ app.include_router(airraid.router)              # 공습 (2.3.0 - 하루 한 번
 app.include_router(champion.router)             # 챔피언리그 - 독도 (관장 256곳을 다 이긴 사람끼리 실시간 배틀)
 app.include_router(arche_routes.router)         # 아르케의 여섯 봉인 (2.4.0 - 시즌 6 이벤트)
 app.include_router(rift_routes.router)          # 시간의 균열 (시즌 8 - 실시간 게이지 레이드)
+app.include_router(cup_routes.router)           # 랜덤 배틀컵 (시즌 9 - 뽑은 여섯 마리로 실시간 1:1)
 app.include_router(troubles.router)             # 앱이 배틀을 접은 까닭 (1.13.3)
 app.include_router(stats.router)                # 밖에 보여 주는 숫자 셋 - 가입자 · 접속 중 · 최대 동시 접속 (인증 없음)
 
@@ -1518,6 +1519,8 @@ def _me_data(ctx):
         "arche": _arche_card(uid),
         # 시간의 균열 (시즌 8): 이벤트 창 안에서만 (밖이면 None). 앱이 집결 빛기둥 · 트레이 줄 · 끊긴 판 다시 잇기에 쓴다
         "rift": _rift_card(uid),
+        # 랜덤 배틀컵 (시즌 9): 기간 안에서만 (밖이면 None). 앱이 이벤트 탭 · 트레이 줄 · 상대 발견 카드에 쓴다
+        "cup": _cup_card(uid),
         # 낚시 (시즌 7): 연못 카드. 열리기 전이면 None (앱은 연못을 안 띄운다). 입질 시각은 안 싣고 ready 만 -
         # 알림을 못 받은 앱이 여기서 알고 입질을 연다. 재시작한 앱은 hooked 카드의 wild 로 낚인 야생을 되살린다.
         # 카드가 터지면 칸째 뺀다 (_fish_card)
@@ -1577,6 +1580,15 @@ def _rift_card(uid):
         return rift.me_card(uid)
     except Exception as e:                                  # noqa: BLE001
         print("[rift] 카드 실패 %s: %r" % (uid, e))
+        return None
+
+
+def _cup_card(uid):
+    """배틀컵 카드. 여기서 터지면 모든 사람의 동기화가 멈춘다 - 실패하면 없는 것으로."""
+    try:
+        return cup.me_card(uid)
+    except Exception as e:                                  # noqa: BLE001
+        print("[cup] 카드 실패 %s: %r" % (uid, e))
         return None
 
 

@@ -862,6 +862,49 @@ DROP INDEX IF EXISTS idx_live_match_state;
 CREATE INDEX IF NOT EXISTS idx_live_invited ON live_match(created_at) WHERE state='invited';
 CREATE INDEX IF NOT EXISTS idx_live_fighting ON live_match(updated_at) WHERE state='fighting';
 
+-- 랜덤 배틀컵 (시즌 9 이벤트, cup.py). 도전 한 번 = 한 줄. 하루(KST) 한 번이고, 진행 중인 도전은 사람마다 하나다.
+CREATE TABLE IF NOT EXISTS cup_run (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day         TEXT NOT NULL,                  -- 뽑은 날 (KST)
+    state       TEXT NOT NULL DEFAULT 'active', -- active / done
+    why         TEXT,                           -- clear(10승) / loss(3패) / giveup / over(이벤트 끝)
+    wins        INTEGER NOT NULL DEFAULT 0,     -- cup_game 을 센 것 (cup.settle)
+    losses      INTEGER NOT NULL DEFAULT 0,
+    team        TEXT NOT NULL,                  -- 뽑은 여섯 마리 (JSON, 공개하는 차례)
+    ord         TEXT NOT NULL,                  -- 나가는 순서 (team 의 자리 번호 여섯)
+    opened      INTEGER NOT NULL DEFAULT 0,     -- 열어 본 장 수
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT,
+    UNIQUE (user_id, day)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cup_active ON cup_run(user_id) WHERE state='active';
+-- 컵 판 하나에 두 줄 (사람마다). 열릴 때 적고, 끝난 live_match 를 보고 result 를 채운다.
+CREATE TABLE IF NOT EXISTS cup_game (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id      INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    foe_id      INTEGER NOT NULL,
+    match_id    INTEGER NOT NULL,
+    day         TEXT NOT NULL,                  -- 만난 날 (KST) - 같은 두 사람은 하루 한 번
+    result      TEXT,                           -- win / lose / draw / void(접힌 판) / 아직이면 NULL
+    at          TEXT NOT NULL,
+    UNIQUE (match_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cup_game_run ON cup_game(run_id);
+CREATE INDEX IF NOT EXISTS idx_cup_game_day ON cup_game(user_id, day);
+CREATE INDEX IF NOT EXISTS idx_cup_game_open ON cup_game(user_id) WHERE result IS NULL;
+-- 받은 보상. (사람, 열쇠)가 유일하고, given 을 0 에서 1 로 바꾼 쪽만 준다.
+CREATE TABLE IF NOT EXISTS cup_reward (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key         TEXT NOT NULL,
+    run_id      INTEGER NOT NULL,
+    given       INTEGER NOT NULL DEFAULT 0,
+    at          TEXT NOT NULL,
+    UNIQUE (user_id, key)
+);
+
 -- 챔피언리그 (독도, champion.py) 참가 자격. 관장 256곳을 처음 다 이긴 순간 한 줄 - 그 뒤로는 관장이 바뀌어
 -- 이긴 곳이 255곳이 되어도 빠지지 않는다 (관장을 바꾸면 migrations 가 그 지역 기록을 지운다).
 CREATE TABLE IF NOT EXISTS champion_member (

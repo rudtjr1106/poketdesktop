@@ -1,0 +1,376 @@
+# -*- coding: utf-8 -*-
+"""랜덤 배틀컵 (시즌 9 이벤트) 검사 - 도전 · 매칭 · 승패 · 보상.
+
+    python server/test_cup.py
+
+서버를 띄우지 않는다 (임시 DB). 시계는 검사가 넣어 준다 (now = 벽시계, t = 대기열 시계). 판의 규칙은 test_cup_live.py.
+
+무엇을 못 박나:
+  1. 뽑기는 하루(KST) 한 번. 도전이 남아 있으면 다음 날도 못 뽑는다. 동시에 눌러도 하나. 다시 물어도 같은 여섯 마리.
+  2. 순서는 0~5 를 한 번씩. 싸우는 중에는 순서도 포기도 안 된다. 다 열기 전에는 상대를 못 찾는다.
+  3. 매칭: 기다린 시간에 따라 승수 차이 0 → 1 → 3 → 누구나. 후보가 여럿이면 승수, 전력이 가까운 쪽. 같은 두 사람은
+     하루 한 번. 막은 사이 · 앱을 끈 사람 · 10분 지난 사람은 안 붙는다.
+  4. 둘 다 받아야 열린다. 안 받으면 패가 아니라 대기열에서 빠지고, 받은 쪽은 기다린 시간을 지닌 채 돌아간다.
+     상대가 누구인지는 판이 열릴 때까지 안 나간다. 친구 판이 열리면 대기열에서 빠진다.
+  5. 승패는 알림이 없어도 센다. 두 번 안 센다. 무승부 · 접힌 판은 안 센다. 3패 · 10승 · 기간 끝에서 닫힌다.
+  6. 보상: 3 · 5승은 도전마다, 7 · 10승은 한 번. 두 요청이 겹쳐도 한 번, 주다가 터지면 다음에 마저 준다.
+  7. 10승이면 여섯 마리 중 하나를 데려간다 (한 번, 박스가 차 있으면 권리가 남고, 끝난 뒤 하루까지).
+"""
+import datetime
+import json
+import os
+import random
+import sys
+import tempfile
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+TMP = tempfile.mkdtemp(prefix="poket-cup-")
+os.environ["POKET_DB"] = os.path.join(TMP, "t.db")
+os.environ.pop("POKET_TURSO_URL", None)
+os.environ["POKET_POKEDEX"] = os.path.join(HERE, "data", "pokedex.json")
+os.environ["POKET_ITEMS"] = os.path.join(HERE, "data", "items.json")
+os.environ["POKET_CUP_START"], os.environ["POKET_CUP_END"] = "2027-01-04", "2027-01-15"
+
+import test_live as TL                                                    # noqa: E402
+from app import achievements, config, cup, db, deps, eggs, items, live, season, social, visit   # noqa: E402
+from common import cup as C                                               # noqa: E402
+
+OK = FAIL = 0
+KST = cup.KST
+PUSHED, ON = [], set()
+visit.push = lambda uid, p: PUSHED.append((uid, p))
+visit.online = lambda uid: uid in ON
+cup._schedule = lambda: None                    # 짝짓기는 검사가 pair 로 직접 부른다
+CLOCK = [None]                                  # 알림(live.listeners)으로 셀 때의 벽시계
+cup._now = lambda now=None: now or CLOCK[0]
+
+
+def chk(name, cond, got=""):
+    global OK, FAIL
+    if cond:
+        OK += 1
+        print("  OK   %s" % name)
+    else:
+        FAIL += 1
+        print("  FAIL %s   %r" % (name, got))
+
+
+def at(day, hour=12, minute=0):
+    return datetime.datetime(2027, 1, day, hour, minute, tzinfo=KST)
+
+
+def err(fn, *a, **k):
+    try:
+        fn(*a, **k)
+    except (ValueError, LookupError) as e:
+        return str(e) or type(e).__name__
+    return ""
+
+
+N = [0]
+
+
+def player(now, wins=0, losses=0, power=None):
+    """뽑고 다 연 사람. wins · losses 만큼 이미 싸운 것으로 적는다."""
+    N[0] += 1
+    uid = TL.mkuser("컵%d" % N[0], mons=1)
+    ON.add(uid)
+    run = cup.draw(uid, now, random.Random(N[0]))
+    cup.open_card(uid, 6)
+    for i in range(wins + losses):
+        db.run("INSERT INTO cup_game (run_id, user_id, foe_id, match_id, day, result, at) VALUES (?,?,?,?,?,?,?)",
+               (run["id"], uid, -1, -(uid * 100 + i), "2026-01-01", "win" if i < wins else "lose", "x"))
+    cup.settle(uid, now)
+    if power is not None:
+        POWER[uid] = power
+    return uid
+
+
+POWER = {}
+
+
+def seek(uid, now, t):
+    cup.seek(uid, True, now, t)
+    if uid in POWER and uid in cup._wait:
+        cup._wait[uid]["power"] = POWER[uid]
+
+
+def clear():
+    cup.reset()
+    del PUSHED[:]
+
+
+def fight(a, b, now, winner=None, how="forfeit", quiet=False):
+    """둘이 만나 한 판. winner 가 이긴다 (None 이면 열어만 둔다)."""
+    clear()
+    seek(a, now, 0)
+    seek(b, now, 0)
+    assert cup.pair(200, now) == [(a, b)], cup.pair(200, now)
+    cup.answer(a, True, now, 201)
+    row = cup.answer(b, True, now, 201)
+    if winner is not None:
+        lose = b if winner == a else a
+        keep = live.listeners[:]
+        if quiet:
+            live.listeners[:] = []
+        live.act(lose, "forfeit", None)
+        live.listeners[:] = keep
+    return live.get(row["id"])
+
+
+def run_of(uid):
+    return db.q1("SELECT * FROM cup_run WHERE user_id=? ORDER BY id DESC LIMIT 1", (uid,))
+
+
+def bag(uid, item):
+    return items.bag_count(uid, item)
+
+
+def egg_kinds(uid):
+    return sorted(r["kind"] for r in db.q("SELECT kind FROM egg WHERE user_id=?", (uid,)))
+
+
+def draws():
+    print("=== 1. 뽑기 ===")
+    u = TL.mkuser("뽑는이", mons=1)
+    ON.add(u)
+    chk("열리기 전에는 못 뽑고 카드도 없다", "기간이 아닙니다" in err(cup.draw, u, at(3)) and cup.me_card(u, at(3)) is None)
+    st = cup.state(u, at(4))
+    chk("열리면 뽑을 수 있다", st["canDraw"] and st["run"] is None and cup.me_card(u, at(4))["open"], st)
+    chk("  확률의 수를 더하면 후보 수다", sum(v["n"] for v in st["odds"].values()) == len(cup.sets()), st["odds"])
+    got, bad = [], []
+
+    def go():
+        try:
+            got.append(cup.draw(u, at(4)))
+        except Exception as e:                              # noqa: BLE001
+            bad.append(str(e))
+    ts = [threading.Thread(target=go) for _ in range(6)]
+    [x.start() for x in ts]
+    [x.join() for x in ts]
+    chk("동시에 눌러도 도전은 하나다", len(got) == 1 and db.q1("SELECT COUNT(*) c FROM cup_run WHERE user_id=?", (u,))["c"] == 1, bad)
+    a, b = cup._mons(cup.active(u)), cup._mons(cup.active(u))
+    chk("다시 물어도 같은 여섯 마리", a == b and len(set(m["species"] for m in a)) == 6)
+    st = cup.state(u, at(4))
+    chk("안 연 카드는 다음 한 장만 온다", st["run"]["team"] == [] and st["run"]["next"]["species"] == a[0]["species"]
+        and not [m["species"] for m in a[1:] if '"%s"' % m["species"] in json.dumps(st)], st["run"])
+    chk("다 열기 전에는 상대를 못 찾는다", "모두 열어" in err(cup.seek, u, True, at(4), 0))
+    cup.open_card(u, 4)
+    cup.open_card(u, 2)
+    chk("연 장 수는 줄지 않는다", cup.state(u, at(4))["run"]["opened"] == 4)
+    cup.open_card(u, 99)
+    chk("  여섯을 안 넘는다", cup.state(u, at(4))["run"]["opened"] == 6 and cup.state(u, at(4))["run"]["next"] is None)
+    print("=== 2. 순서 · 포기 ===")
+    chk("순서는 여섯 자리를 한 번씩", all(err(cup.reorder, u, o) for o in ([0, 1, 2], [0, 0, 1, 2, 3, 4], [1, 2, 3, 4, 5, 6])))
+    cup.reorder(u, [5, 4, 3, 2, 1, 0])
+    chk("  바꾼 순서로 나간다", [m["species"] for m in cup.team(u)] == [m["species"] for m in reversed(a)])
+    chk("도전이 남아 있으면 다음 날도 못 뽑는다", "끝나지 않은" in err(cup.draw, u, at(5)))
+    cup.give_up(u, at(5, 9))
+    chk("포기한 날에 뽑은 적이 없으면 그날 뽑는다", cup.state(u, at(5, 9))["canDraw"] and cup.draw(u, at(5, 9)))
+    cup.give_up(u, at(5, 10))
+    st = cup.state(u, at(5, 23))
+    chk("같은 날에는 다시 못 뽑는다", "오늘은 이미" in err(cup.draw, u, at(5, 23)) and not st["canDraw"] and st["nextDrawIn"] == 3600,
+        st["nextDrawIn"])
+    chk("  자정이 지나면 뽑는다", cup.state(u, at(6, 0, 1))["canDraw"])
+
+
+def match():
+    print("=== 3. 매칭 ===")
+    n = at(4)
+    p0, p1, p3, p9 = player(n), player(n, 1), player(n, 3), player(n, 9)
+    for gap, other, sec in ((1, p1, 20), (3, p3, 60), (9, p9, 120)):
+        clear()
+        seek(p0, n, 0)
+        seek(other, n, 0)
+        early, late = cup.pair(sec - 1, n), cup.pair(sec, n)
+        chk("승수 차이 %d 은 %d초부터" % (gap, sec), (early, late) == ([], [(p0, other)]), (early, late))
+    clear()
+    twin, near, far = player(n, 0, 0, 105), player(n, 0, 0, 90), player(n, 1, 0, 100)
+    POWER[p0] = 100
+    for u in (p0, far, near, twin):
+        seek(u, n, 0)
+    chk("승수가 같은 쪽, 그다음 전력이 가까운 쪽", cup.pair(30, n)[0] == (p0, twin), cup._found)
+    clear()
+    old = player(n, 3)
+    seek(old, n, 0)
+    seek(p0, n, 59)
+    chk("오래 기다린 쪽의 시간으로 본다", cup.pair(60, n) == [(old, p0)])
+    clear()
+    social_block = social.blocked_between
+    social.blocked_between = lambda x, y: {x, y} == {p0, near}
+    seek(p0, n, 0)
+    seek(near, n, 0)
+    chk("막은 사이는 안 붙는다", cup.pair(300, n) == [])
+    social.blocked_between = social_block
+    ON.discard(near)
+    cup.pair(300, n)
+    chk("앱을 끈 사람은 빠진다", near not in cup._wait and (near, {"t": "cup", "s": "out"}) in PUSHED, PUSHED)
+    ON.add(near)
+    cup.pair(599, n)
+    chk("10분이 되면 빠진다", p0 in cup._wait and cup.pair(600, n) == [] and p0 not in cup._wait)
+
+    print("=== 4. 수락 ===")
+    clear()
+    a, b = player(n), player(n)
+    seek(a, n, 0)
+    seek(b, n, 5)
+    cup.pair(6, n)
+    text = json.dumps([cup.state(a, n, 6), PUSHED], ensure_ascii=False)
+    chk("상대가 누구인지 안 나간다", "컵%d" % N[0] not in text and '"foeId"' not in text and cup.state(a, n, 6)["found"]["left"] == 20, text[:200])
+    chk("한쪽만 받으면 안 열린다", cup.answer(a, True, n, 7) is None and live.my_match(a) is None)
+    cup.pair(26, n)
+    chk("20초가 지나면 안 받은 쪽만 빠진다", a in cup._wait and b not in cup._wait and cup._wait[a]["since"] == 0, cup._wait)
+    chk("  지나간 상대에는 답할 수 없다", bool(err(cup.answer, b, True, n, 27)))
+    chk("  아무도 패가 아니다", run_of(a)["losses"] == run_of(b)["losses"] == 0)
+    seek(b, n, 27)
+    cup.pair(28, n)
+    cup.answer(b, False, n, 29)
+    chk("거절하면 상대는 기다린 시간을 지닌 채 돌아간다", cup._wait.get(a, {}).get("since") == 0 and b not in cup._wait)
+    seek(b, n, 30)
+    cup.pair(31, n)
+    TL.befriend(b, near)
+    m = live.open_direct(b, near)
+    chk("친구 판이 열리면 대기열에서 빠지고 상대는 돌아간다", b not in cup._in and a in cup._wait and (b, {"t": "cup", "s": "out"}) in PUSHED)
+    live.act(b, "forfeit", None)
+    chk("  친구 판은 컵의 승패가 아니다", run_of(b)["losses"] == 0 and not db.q("SELECT 1 FROM cup_game WHERE match_id=?", (m["id"],)))
+
+
+def results():
+    print("=== 5. 승패 ===")
+    n = at(4)
+    a, b = player(n), player(n)
+    row = fight(a, b, n)
+    chk("둘 다 받으면 판이 열린다", row["state"] == "fighting" and live.kind_of(row) == "cup" and row["a_id"] == a)
+    chk("  뽑은 팀이 정한 순서로 나온다", live._load(row).a.team[0].mon["species"] == cup.team(a)[0]["species"])
+    chk("싸우는 중에는 순서도 포기도 안 된다", "배틀 중" in err(cup.reorder, a, range(6)) and "배틀 중" in err(cup.give_up, a, n))
+    chk("  상대도 못 찾는다", bool(err(cup.seek, a, True, n, 0)))
+    live.act(b, "forfeit", None)
+    chk("끝나는 순간 세어진다", (run_of(a)["wins"], run_of(b)["losses"]) == (1, 1), (run_of(a)["wins"], run_of(b)["losses"]))
+    for _ in range(3):
+        cup.settle(a, n)
+        cup._on_live(live.get(row["id"]))
+    chk("  두 번 세지 않는다", run_of(a)["wins"] == 1 and run_of(b)["losses"] == 1)
+    clear()
+    seek(a, n, 0)
+    seek(b, n, 0)
+    chk("같은 두 사람은 오늘 다시 안 만난다", cup.pair(300, n) == [])
+    chk("  다음 날에는 만난다", cup.pair(300, at(5)) == [(a, b)])
+    c = player(n)
+    fight(a, c, n, a, quiet=True)
+    chk("알림이 없어도 상태를 물으면 센다", run_of(c)["losses"] == 0 and cup.state(c, n)["run"]["losses"] == 1
+        and cup.state(a, n)["run"]["wins"] == 2)
+    d = player(n)
+    row = fight(a, d, n)
+    db.run("UPDATE live_match SET state='done', result='expired' WHERE id=?", (row["id"],))
+    chk("접힌 판은 승도 패도 아니다", cup.state(a, n)["run"]["wins"] == 2 and cup.state(d, n)["run"]["losses"] == 0
+        and db.q1("SELECT result FROM cup_game WHERE match_id=? AND user_id=?", (row["id"], a))["result"] == "void")
+    e, f = player(n, 4, 2), player(n)
+    fight(e, f, n, f)
+    chk("3패면 끝난다", (run_of(e)["state"], run_of(e)["why"], run_of(e)["wins"]) == ("done", "loss", 4), dict(run_of(e)))
+    chk("  더는 못 기다린다", "먼저 포켓몬을 뽑아" in err(cup.seek, e, True, n, 0))
+    g, h = player(n), player(n)
+    row = fight(g, h, at(14, 23, 59))
+    st = cup.state(g, at(15, 0, 1))
+    chk("기간이 끝나도 돌던 판은 이어진다", st["run"]["state"] == "active" and not st["open"])
+    chk("  새로 기다릴 수는 없다", "기간이 아닙니다" in err(cup.seek, h, True, at(15), 0))
+    CLOCK[0] = at(15, 0, 5)
+    live.act(h, "forfeit", None)
+    CLOCK[0] = at(4)
+    chk("  끝나면 세고 도전을 닫는다", (run_of(g)["wins"], run_of(g)["why"]) == (1, "over"), dict(run_of(g))["why"])
+
+
+def rewards():
+    print("=== 6. 보상 ===")
+    n = at(4)
+    a = player(n, 2)
+    fight(a, player(n), n, a)
+    chk("3승에 이상한사탕 하나", bag(a, "RARECANDY") == 1, bag(a, "RARECANDY"))
+    ts = [threading.Thread(target=cup.settle, args=(a, n)) for _ in range(6)]
+    [x.start() for x in ts]
+    [x.join() for x in ts]
+    chk("  겹쳐 불러도 하나", bag(a, "RARECANDY") == 1)
+    db.run("UPDATE cup_run SET day='2027-01-01' WHERE user_id=?", (a,))
+    cup.give_up(a, n)
+    cup.draw(a, n, random.Random(1))
+    cup.open_card(a, 6)
+    rid = run_of(a)["id"]
+    for i in range(6):
+        db.run("INSERT INTO cup_game (run_id, user_id, foe_id, match_id, day, result, at) VALUES (?,?,?,?,?,?,?)",
+               (rid, a, -1, -900 - i, "2026-01-01", "win", "x"))
+    cup.settle(a, n)
+    chk("3승 · 5승은 도전마다", bag(a, "RARECANDY") == 2 and bag(a, "BOTTLECAP") == 1, (bag(a, "RARECANDY"), bag(a, "BOTTLECAP")))
+    real, boom = eggs.give, []
+
+    def bad(*x, **k):
+        boom.append(1)
+        raise RuntimeError("검사용 오류")
+    eggs.give = bad
+    b = player(n)
+    fight(a, b, n, a)
+    chk("알을 주다 터져도 나머지는 주고 승수는 남는다", boom and run_of(a)["wins"] == 7 and egg_kinds(a) == []
+        and bag(a, "GOLDBOTTLECAP") == 1 and bag(a, "RANKTICKETTM") == 1, (run_of(a)["wins"], bag(a, "GOLDBOTTLECAP")))
+    eggs.give = real
+    cup.state(a, n)
+    cup.state(a, n)
+    chk("  다음에 알만 마저 준다", egg_kinds(a) == ["mythical"] and bag(a, "GOLDBOTTLECAP") == 1, egg_kinds(a))
+    fight(a, player(n), n, a)
+    fight(a, player(n), n, a)
+    chk("9승까지는 이어진다", run_of(a)["state"] == "active" and cup.state(a, n)["claim"] is None)
+    fight(a, player(n), n, a)
+    chk("10승이면 완주", (run_of(a)["state"], run_of(a)["why"], run_of(a)["wins"]) == ("done", "clear", 10))
+    chk("  전설의 알 · 칭호", egg_kinds(a) == ["legendary", "mythical"]
+        and "cup9_clear" in [t["id"] for t in season.owned(a)[0]], egg_kinds(a))
+    chk("  도감의 칭호 목록에 나온다 (열리기 전에는 없다)", [(r["owned"], r["open"]) for r in book(a, n)] == [(True, True)]
+        and book(a, at(3)) == [], book(a, n))
+
+    print("=== 7. 데려가기 ===")
+    st = cup.state(a, n)
+    chk("고를 여섯 마리가 온다", len(st["claim"]["team"]) == 6)
+    mons = cup._mons(run_of(a))
+    keep = config.EVENT_SPECIES
+    config.EVENT_SPECIES = mons[1]["species"]
+    chk("이벤트 종은 못 고른다", "데려갈 수 없습니다" in err(cup.claim, a, 1, n) and not cup.state(a, n)["claim"]["team"][1]["canClaim"])
+    config.EVENT_SPECIES = keep
+    size, party = config.BOX_COUNT, config.MAX_PARTY
+    config.BOX_COUNT, config.MAX_PARTY = 0, 0
+    chk("자리가 없으면 까닭을 알리고 권리는 남는다", "가득" in err(cup.claim, a, 5, n) and cup.state(a, n)["claim"])
+    config.BOX_COUNT, config.MAX_PARTY = size, party
+    chk("끝나고 하루가 지나면 없다", bool(err(cup.claim, a, 5, at(16))) and cup.me_card(a, at(16)) is None)
+    chk("  하루 안이면 카드가 남는다", cup.me_card(a, at(15, 12)) == {"name": C.NAME, "open": False, "claim": True})
+    pid = cup.claim(a, 5, at(15, 12))
+    m = db.row_to_mon(db.q1("SELECT * FROM pokemon WHERE id=?", (pid,)))
+    src = mons[5]
+    chk("뽑은 그대로 온다", (m["species"], m["level"], m["nature"], m["ability"], m["moves"])
+        == (src["species"], 50, src["nature"], src["ability"], src["moves"]), m)
+    chk("  최고 개체값 셋 이상 · 노력치 0 · 도구 없음", sum(v == 31 for v in m["ivs"].values()) >= 3
+        and not any(m["evs"].values()) and not m.get("held"), (m["ivs"], m["evs"], m.get("held")))
+    chk("  한 번뿐이다", bool(err(cup.claim, a, 4, at(15, 13))) and cup.me_card(a, at(15, 13)) is None)
+
+
+def book(uid, now):
+    """도감의 칭호 목록에서 컵의 줄 (그 시각에 연 것처럼)."""
+    keep = cup.title_rows
+    cup.title_rows = lambda _now=None: keep(now)
+    try:
+        return [r for r in achievements.titles(uid)["titles"] if r["id"] == "cup9_clear"]
+    finally:
+        cup.title_rows = keep
+
+
+def main():
+    db.init()
+    season.SEASON = 9
+    CLOCK[0] = at(4)
+    draws()
+    match()
+    results()
+    rewards()
+    print("\n  합계  OK %d   FAIL %d" % (OK, FAIL))
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
