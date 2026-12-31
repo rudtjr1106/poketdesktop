@@ -366,7 +366,9 @@ class CupPane(object):
         for n, have, color in ((int(d.get("winMax") or 10), int(run.get("wins") or 0), U.ACCENT),
                                (int(d.get("lossMax") or 3), int(run.get("losses") or 0), U.DANGER)):
             for i in range(n):
-                tk.Frame(row, bg=color if i < have else U.BG3, width=U.h(16), height=U.h(16)).pack(side="left", padx=(0, 4))
+                on = i < have                # 테두리: 빈 칸이 바탕과 같은 색인 테마가 있다 (에메랄드 · 금은)
+                tk.Frame(row, bg=color if on else U.BG3, width=U.h(16), height=U.h(16), highlightthickness=1,
+                         highlightbackground=color if on else U.LINE).pack(side="left", padx=(0, 4))
             tk.Frame(row, bg=U.BG2, width=U.h(12)).pack(side="left")
 
     # ---------------- 파티 ----------------
