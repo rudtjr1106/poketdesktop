@@ -100,6 +100,7 @@ GROUP_TABS = dict((g, keys) for g, _label, keys in GROUPS)
 # 떠 있는 허브는 건드리지 않는다 - 켜진 뒤 처음 여는 탭(ui_rift.open_tab)이 허브를 다시 짓는다.
 GATED = [
     ("rift", "시간의 균열", "ui_rift", "RiftPane", "tab_on"),      # 시즌 8 이벤트 (12/16 ~ 12/30)
+    ("cup", "랜덤 배틀컵", "ui_cup", "CupPane", "tab_on"),         # 시즌 9 이벤트
 ]
 
 

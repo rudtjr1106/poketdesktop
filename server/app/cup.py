@@ -158,7 +158,9 @@ def team(uid):
 
 
 def _fighting(uid):
-    return live.my_match(uid)
+    """싸우고 있는 실시간 판 (컵이 아니어도). 걸려 있기만 한 초대는 아니다."""
+    m = live.my_match(uid)
+    return m if m is not None and m["state"] == "fighting" else None
 
 
 def draw(uid, now=None, rng=None):
@@ -474,8 +476,10 @@ def seek(uid, on, now=None, t=None):
         raise ValueError("먼저 포켓몬을 뽑아 주세요.")
     if run["opened"] < 6:
         raise ValueError("뽑은 포켓몬을 모두 열어 주세요.")
-    if _fighting(uid):
-        raise ValueError("이미 진행 중인 실시간 배틀이 있습니다.")
+    m = live.my_match(uid)
+    if m is not None:                        # 걸려 있는 초대가 있어도 판을 못 연다 (live.open_direct)
+        raise ValueError("이미 진행 중인 실시간 배틀이 있습니다." if m["state"] == "fighting"
+                         else "실시간 배틀 초대가 걸려 있습니다. 먼저 답하거나 취소해 주세요.")
     power = pvp.team_power(_mons(run))
     with _lock:
         _seen[uid] = t
@@ -507,11 +511,12 @@ def answer(uid, ok, now=None, t=None):
     try:
         row = live.open_direct(a, b, now, kind=KIND)
     except ValueError:
-        for u in (a, b):                     # 사이에 한쪽이 다른 판에 들어갔다 - 들어가지 않은 쪽은 다시 기다린다
-            if not _fighting(u):
+        for u in (a, b):                     # 사이에 한쪽에 다른 판 · 초대가 걸렸다 - 그쪽은 빠지고, 다른 쪽은 다시 기다린다
+            free = live.my_match(u) is None
+            if free:
                 with _lock:
                     _wait[u] = f["keep"][u]
-                _push(u, {"s": "back"})
+            _push(u, {"s": "back" if free else "out"})
         _schedule()
         return None
     _note_game(row, now)
@@ -597,7 +602,7 @@ def state(uid, now=None, t=None):
     midnight = (kst + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     out = {"name": C.NAME, "open": on, "from": w[0].isoformat() if w else None, "until": w[1].isoformat() if w else None,
            "winMax": C.WIN_MAX, "lossMax": C.LOSS_MAX, "level": C.LEVEL,
-           "canDraw": on and not run and not today,
+           "canDraw": on and not run and not today, "fighting": _fighting(uid) is not None,
            "nextDrawIn": int((midnight - kst).total_seconds()) if today and not run else 0,
            "odds": dict((k, {"n": n, "rate": rate}) for k, (n, rate) in C.odds(sets(), deps.dex()).items()),
            "run": None, "claim": None, "rewards": rewards_view(uid, last["id"] if last else None)}

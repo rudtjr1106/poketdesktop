@@ -235,6 +235,15 @@ def match():
     m = live.open_direct(b, near)
     chk("친구 판이 열리면 대기열에서 빠지고 상대는 돌아간다", b not in cup._in and a in cup._wait and (b, {"t": "cup", "s": "out"}) in PUSHED)
     live.act(b, "forfeit", None)
+    TL.befriend(a, near)
+    live.invite(near, a, n)
+    seek(b, n, 40)
+    cup.pair(41, n)
+    cup.answer(a, True, n, 42)
+    chk("초대가 걸린 사람은 판을 못 열고 빠진다, 상대는 다시 기다린다", cup.answer(b, True, n, 42) is None
+        and a not in cup._wait and cup._wait.get(b, {}).get("since") == 40)
+    chk("  초대가 걸려 있으면 상대를 못 찾는다", "초대가 걸려" in err(cup.seek, a, True, n, 43))
+    live.answer(a, live.my_match(a)["id"], False, n)
     chk("  친구 판은 컵의 승패가 아니다", run_of(b)["losses"] == 0 and not db.q("SELECT 1 FROM cup_game WHERE match_id=?", (m["id"],)))
 
 

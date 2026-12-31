@@ -77,6 +77,9 @@ POLL_MS = 1500
 SEND_MS = int(SO.SEND_S * 1000) + 240
 RECALL_MS = int(SO.BACK_S * 1000) + 100
 MON_H = {"me": 128, "foe": 108}
+KIND_TITLE = {"champion": "챔피언리그 · 독도", "cup": "랜덤 배틀컵"}       # 창 제목 (그 밖은 '실시간 배틀')
+CUP_RESULT = {"win": "1승을 더했습니다.", "lose": "1패가 늘었습니다."}
+CUP_VOID = "승패에 들어가지 않습니다."
 MON_W = {"me": 340, "foe": 280}
 
 
@@ -133,8 +136,7 @@ class LiveBattleWindow(Z.Resizable):
         ww, wh, gx, gy = self.zoom_open()
         self.win = tk.Toplevel(self.root)
         self.win._own_alpha = True          # 비친 데서 또렷해지며 뜬다 (_enter) - 그동안은 창 투명도가 덮지 않게
-        U.style_window(self.win, "%s — %s" % ("챔피언리그 · 독도" if data.get("kind") == "champion" else "실시간 배틀",
-                                             data.get("foeName") or ""),
+        U.style_window(self.win, "%s — %s" % (KIND_TITLE.get(data.get("kind"), "실시간 배틀"), data.get("foeName") or ""),
                        ww, wh)
         self.win.geometry("%dx%d+%d+%d" % (ww, wh, gx, gy))
         U.apply_theme(self.win)
@@ -1307,14 +1309,17 @@ class LiveBattleWindow(Z.Resizable):
         lines = []
         if reason == "forfeit":
             lines.append("기권으로 끝났습니다.")
+        elif reason == "timeout":
+            lines.append("세 번 이어서 시간을 넘겨 기권으로 끝났습니다.")
         elif reason == "turns":
             lines.append("%d턴을 넘겨 남은 포켓몬 수로 정했습니다."
                          % (self.view.get("maxTurns") or 0))
-        lines.append("%s 님과의 실시간 배틀 · %d턴" % (foe, self.view.get("turn", 0)))
+        cup = self.room.get("kind") == "cup"
+        lines.append("%s 님과의 %s · %d턴" % (foe, KIND_TITLE["cup"] if cup else "실시간 배틀", self.view.get("turn", 0)))
         me = self.view.get("me") or {}
         fo = self.view.get("foe") or {}
         lines.append("남은 포켓몬 %d : %d" % (me.get("left", 0), fo.get("left", 0)))
-        lines.append("전적에 남습니다. 상금과 랭크 점수는 움직이지 않습니다.")
+        lines.append(CUP_RESULT.get(out, CUP_VOID) if cup else "전적에 남습니다. 상금과 랭크 점수는 움직이지 않습니다.")
         self._paint_result_panel(out, title, [natural(ln) for ln in lines])
         self.say(title)
 
@@ -1349,6 +1354,8 @@ class LiveBattleWindow(Z.Resizable):
         if self.alive and not (self.view.get("over") or self._result_shown):
             from .ui_box import confirm
             if not confirm(self.win, "창 닫기",
+                           "판은 그대로 이어집니다. 세 번 이어서 시간을 넘기면 기권패가 됩니다."
+                           if self.room.get("kind") == "cup" else
                            "판은 그대로 이어집니다. 시간이 지나면 서버가 대신 골라 주고, "
                            "판이 살아 있으면 창이 저절로 다시 열려요.",
                            danger=False, ok_text="닫기"):

@@ -1077,6 +1077,35 @@ class Api(object):
                 raise ApiError(RIFT_CLOSED, 404)
             raise
 
+    # ---------------- 랜덤 배틀컵 (시즌 9) ----------------
+    # 어느 것이든 답은 cup() 과 같은 꼴이다 (server/app/cup_routes.py)
+    def cup(self):
+        """탭이 그릴 것 전부: 도전 · 보상 · 확률 · 대기 · 찾은 상대."""
+        return self._call("GET", "/api/cup")
+
+    def cup_draw(self):
+        return self._call("POST", "/api/cup/draw", {})
+
+    def cup_open(self, n):
+        """n 장까지 열어 봤다. 답의 run.next 가 다음에 열 카드다."""
+        return self._call("POST", "/api/cup/open", {"n": int(n)})
+
+    def cup_order(self, order):
+        return self._call("POST", "/api/cup/order", {"order": [int(i) for i in order]})
+
+    def cup_seek(self, on):
+        return self._call("POST", "/api/cup/seek", {"on": bool(on)})
+
+    def cup_answer(self, ok):
+        return self._call("POST", "/api/cup/answer", {"accept": bool(ok)})
+
+    def cup_giveup(self):
+        return self._call("POST", "/api/cup/giveup", {})
+
+    def cup_claim(self, idx):
+        """완주 보상으로 뽑은 여섯 마리 중 하나를 데려온다. 답에 mon 이 더 붙는다."""
+        return self._call("POST", "/api/cup/claim", {"idx": int(idx)})
+
     def rift(self):
         """이벤트 탭 한 장: 켜짐 · 준비 · 전설 6 · 오늘의 기운 · 집결 창 · 내 팀 · 내 대기/방 · 첫 클리어 표."""
         return self._rift("GET", "/api/rift")
