@@ -20,6 +20,7 @@ import datetime
 import json
 import os
 import random
+import subprocess
 import sys
 import tempfile
 import threading
@@ -60,6 +61,15 @@ def chk(name, cond, got=""):
 
 def at(day, hour=12, minute=0):
     return datetime.datetime(2027, 1, day, hour, minute, tzinfo=KST)
+
+
+REAL_DATES = """
+import datetime, sys
+sys.path[:0] = [".", ".."]
+from app import cup
+t = lambda d, h=0, m=0, s=0: datetime.datetime(2027, 1, d, h, m, s, tzinfo=cup.KST)
+print(cup.is_open(t(4, 23, 59, 59)), cup.is_open(t(5)), cup.is_open(t(14, 23, 59, 59)), cup.is_open(t(15)), cup._claim_until().isoformat())
+"""
 
 
 def err(fn, *a, **k):
@@ -137,6 +147,12 @@ def draws():
     print("=== 1. 뽑기 ===")
     u = TL.mkuser("뽑는이", mons=1)
     ON.add(u)
+    print("=== 정한 날짜 (config 의 기본값) ===")
+    env = dict((k, v) for k, v in os.environ.items() if not k.startswith("POKET_CUP_"))
+    got = subprocess.run([sys.executable, "-c", REAL_DATES], cwd=HERE, env=env, capture_output=True, text=True)
+    chk("1월 5일 0시에 열고 1월 14일 밤 12시에 닫는다", got.stdout.split()[:4] == ["False", "True", "True", "False"], (got.stdout, got.stderr[-400:]))
+    chk("  완주한 포켓몬은 1월 16일 0시 전까지 데려간다", got.stdout.split()[4:] == ["2027-01-16T00:00:00+09:00"], got.stdout)
+
     chk("열리기 전에는 못 뽑고 카드도 없다", "기간이 아닙니다" in err(cup.draw, u, at(3)) and cup.me_card(u, at(3)) is None)
     st = cup.state(u, at(4))
     chk("열리면 뽑을 수 있다", st["canDraw"] and st["run"] is None and cup.me_card(u, at(4))["open"], st)
