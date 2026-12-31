@@ -889,12 +889,13 @@ CREATE TABLE IF NOT EXISTS cup_game (
     day         TEXT NOT NULL,                  -- 만난 날 (KST) - 같은 두 사람은 하루 한 번
     result      TEXT,                           -- win / lose / draw / void(접힌 판) / 아직이면 NULL
     at          TEXT NOT NULL,
+    waited      INTEGER,                        -- 상대를 찾기까지 기다린 초 (알림을 더 만들지 정할 때 본다)
     UNIQUE (match_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cup_game_run ON cup_game(run_id);
 CREATE INDEX IF NOT EXISTS idx_cup_game_day ON cup_game(user_id, day);
 CREATE INDEX IF NOT EXISTS idx_cup_game_open ON cup_game(user_id) WHERE result IS NULL;
--- 받은 보상. (사람, 열쇠)가 유일하고, given 을 0 에서 1 로 바꾼 쪽만 준다.
+-- 받은 보상. (사람, 열쇠)가 유일하고, given 을 0 에서 2(주는 중)로 바꾼 쪽만 주고, 주고 나면 1.
 CREATE TABLE IF NOT EXISTS cup_reward (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

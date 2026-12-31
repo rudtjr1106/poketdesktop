@@ -202,8 +202,43 @@ def link(root):
     old = app.live_battle = SimpleNamespace(_result_shown=True, close=lambda: app.seen.append("closed"))
     c.on_push({"t": "cup", "s": "open"})
     chk("지난 판의 결과 창이 남아 있으면 치우고 연다", app.seen[-2:] == ["closed", "live"] and old is not None, app.seen[-2:])
-    c.on_push({"t": "cup", "s": "out"})
-    chk("빠지면 그만 묻는다", not c.waiting)
+    c.set_waiting(True)
+    c.on_push({"t": "cup", "s": "out", "why": "live"})
+    chk("빠지면 그만 묻는다", not c.waiting and c.card is None)
+
+    # 탭을 닫고 기다리는 사람 - 대기열에서 빠진 것을 화면으로 알아야 한다
+    api.d.update(found=None, seek=None, fighting=False)
+    c.set_waiting(True)
+    c.on_push({"t": "cup", "s": "out", "why": "time"})
+    t = " ".join(texts(c.card.win)) if c.card else ""
+    chk("10분이 지나 빠지면 카드로 알리고 다시 찾을 수 있다", "10분" in t and "다시 찾기" in t and not c.waiting, t)
+    n = len(api.calls)
+    c.card.note_btn.command()
+    F.pump(root, lambda: c.waiting)
+    chk("  [다시 찾기] 를 누르면 다시 찾는다", ("seek", True) in api.calls[n:] and c.waiting and c.card is None, api.calls[n:])
+    api.d["seek"] = None                                    # 서버를 새로 올려 대기열이 비었다 (밀기는 없다)
+    n = len(api.calls)
+    c.note(dict(me))
+    F.pump(root, lambda: not c.waiting)
+    F.pump(root, lambda: c.card is not None)
+    chk("서버가 새로 떠 대기열이 비면 다음 동기화에서 알아채고 알린다", not c.waiting and c.card is not None and api.calls[n:] == [("get",)],
+        (c.waiting, api.calls[n:]))
+    n = len(api.calls)
+    c.close_card()
+    F.pump(root, lambda: False, 0.2)
+    chk("  이 카드의 × 는 서버에 아무것도 안 보낸다", c.card is None and len(api.calls) == n, api.calls[n:])
+    c.set_waiting(True)
+    c.on_socket_open()
+    F.pump(root, lambda: not c.waiting)
+    chk("소켓이 다시 붙으면 바로 묻는다", not c.waiting and c.card is not None)
+    c.close_card()
+    api.d["seek"] = {"waited": 5, "max": 600}
+    c.set_waiting(True)
+    c.note(dict(me))                                        # 누르기 전에 만들어진 답 - 물어보니 아직 찾는 중이다
+    F.pump(root, lambda: False, 0.4)
+    chk("  옛 동기화 답에 속아 그만두지 않는다", c.waiting and c.card is None)
+    api.d["seek"] = None
+    c.set_waiting(False)
     c.on_push({"t": "cup", "s": "sync"})
     chk("판을 세면 가방 · 알을 다시 받는다", app.seen[-1] == "sync")
     for ev in ({}, {"s": None}, {"s": "모르는 것"}, None):
@@ -223,16 +258,19 @@ def battle():
     chk("창 제목", (LB.KIND_TITLE.get("cup"), LB.KIND_TITLE.get("champion"), LB.KIND_TITLE.get("live"))
         == ("랜덤 배틀컵", "챔피언리그 · 독도", None))
 
-    def lines(kind, out, reason=None):
+    def lines(kind, out, reason=None, wins=6, losses=1, state="active", why=None):
         got = []
-        w = SimpleNamespace(room={"kind": kind, "outcome": out, "reason": reason}, view={"turn": 7, "foe": {"name": "지우", "left": 0},
+        rec = {"wins": wins, "losses": losses, "state": state, "why": why, "next": 7} if kind == "cup" else None
+        w = SimpleNamespace(room={"kind": kind, "outcome": out, "reason": reason, "cup": rec}, view={"turn": 7, "foe": {"name": "지우", "left": 0},
                             "me": {"left": 2}}, zoom_use=lambda: None, hide_commands=lambda: None, say=lambda _t: None,
                             _paint_result_panel=lambda _o, _t, ls: got.extend(ls))
         LB.LiveBattleWindow._paint_result(w)
         return " ".join(got)
     a, b, c = lines("cup", "win"), lines("cup", "lose", "timeout"), lines("champion", "win")
-    chk("컵 판의 결과 글", "랜덤 배틀컵" in a and "1승을 더했습니다" in a and "전적" not in a, a)
+    chk("컵 판의 결과 글", "랜덤 배틀컵" in a and "6승 1패 · 7승까지 1승" in a and "전적" not in a, a)
     chk("  시간을 넘겨 진 까닭 · 무승부", "세 번 이어서 시간을 넘겨" in b and "1패" in b and "들어가지 않습니다" in lines("cup", "draw"), b)
+    chk("  마지막 판이면 도전이 끝났다고", "2승 3패로 도전이 끝났습니다" in lines("cup", "lose", None, 2, 3, "done", "loss")
+        and "완주했습니다" in lines("cup", "win", None, 10, 2, "done", "clear"))
     chk("친구 · 독도 판의 글은 그대로", "실시간 배틀" in c and "전적에 남습니다" in c, c)
     balls, src = [], {"ball": 1, "ball_none": 0, "ball_out": 2}
     w = SimpleNamespace(view={"me": {"team": []}, "foe": {"team": [{"num": 3, "fainted": True}, {"hidden": True, "fainted": False}]}},

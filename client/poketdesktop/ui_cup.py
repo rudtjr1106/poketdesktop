@@ -17,6 +17,7 @@ from tkinter import ttk
 
 from PIL import ImageTk
 
+from common import cup as CUP
 from common.korean import natural
 
 from . import sprite_cache, sprites
@@ -25,7 +26,7 @@ from .ui_common import run_async
 from .ui_rift_battle import socket_live
 from .ui_spectate import SpectateCard
 
-NAME = "랜덤 배틀컵"                    # 서버가 이름을 주면 그것을 쓴다 (name_of)
+NAME = CUP.NAME                         # 서버가 이름을 주면 그것을 쓴다
 W, H = 900, 700
 WAIT_POLL_MS = 3000                     # 기다리는데 소켓이 없다
 WAIT_POLL_WS_MS = 8000                  # 소켓이 있다 (기다리는 사람 수만 고친다)
@@ -85,6 +86,17 @@ def end_text(run, name=NAME):
         return "%s! %s을 완주했습니다." % (rec, name)
     return {"loss": "%s로 도전이 끝났습니다.", "giveup": "%s에서 도전을 그만뒀습니다.",
             "over": "%s로 이벤트가 끝났습니다."}.get(why, "%s") % rec
+
+
+def result_text(rec, out):
+    """배틀 결과 창의 줄들: 이 판까지의 기록과 다음 보상 (rec = 끝난 판에 실려 온 cup)."""
+    void = [] if out in ("win", "lose") else ["승패에 들어가지 않습니다."]
+    if not rec:                              # 기록이 안 실려 왔다
+        return void or [{"win": "1승을 더했습니다.", "lose": "1패가 늘었습니다."}[out]]
+    if rec.get("state") == "done":
+        return void + [end_text(rec)]
+    text, need = record_text(rec.get("wins"), rec.get("losses")), rec.get("next")
+    return void + [text + (" · %d승까지 %d승" % (need, need - int(rec.get("wins") or 0)) if need else "")]
 
 
 def odds_text(odds):
@@ -333,8 +345,8 @@ class CupPane(object):
             text = "1번 포켓몬이 먼저 나갑니다. 아래에서 순서를 끌어서 바꿀 수 있습니다. 지금 기다리는 사람 %d명." % int(d.get("waiting") or 0)
             btns = [("상대 찾기", lambda: self.seek(True), True), ("도전 포기", self.give_up, False)]
         elif st == "seeking":
-            text = "상대를 찾는 중입니다. 창을 닫아도 계속 찾고, 찾으면 화면 오른쪽 아래에 알려 드립니다. 기다리는 사람 %d명." % int(
-                d.get("waiting") or 0)
+            text = "상대를 찾는 중입니다. 창을 닫아도 계속 찾고, 찾으면 화면 오른쪽 아래에 알려 드립니다. %d분이 지나면 대기열에서 나옵니다. 기다리는 사람 %d명." % (
+                int((d.get("seek") or {}).get("max") or 600) // 60, int(d.get("waiting") or 0))
             btns = [("그만 찾기", lambda: self.seek(False), False)]
         elif st == "found":
             text = "상대를 찾았습니다. 화면 오른쪽 아래에서 수락해 주세요."
@@ -535,7 +547,7 @@ class CupPane(object):
             "등급별 확률: " + odds_text(d.get("odds")),
             "모두 Lv.%d, 같은 포켓몬은 누구에게나 같은 기술 · 특성 · 노력치입니다. 메가진화 · Z기술 · 테라스탈은 쓸 수 없습니다." % int(
                 d.get("level") or 50),
-            "승수가 비슷한 사람끼리 만나고, 같은 사람과는 하루에 한 번만 만납니다.",
+            "승수가 비슷한 사람끼리 만납니다. 같은 사람과는 하루에 한 번, 한 도전에서도 한 번만 만납니다.",
             "배틀에서 세 번 이어서 시간을 넘기면 기권패입니다. 무승부는 승패에 들어가지 않습니다.",
         ):
             self._line(box, "· " + ln, fg=U.FG_FAINT, font=U.FONT_XS, pady=(1, 0), bg=U.BG)
@@ -665,6 +677,20 @@ class FoundCard(SpectateCard):
             self.left.configure(text="%d초" % max(0, int(left + 0.99)))
 
 
+OUT_TEXT = {"time": "10분 동안 상대를 찾지 못해 대기열에서 나왔습니다.", "answer": "수락하지 않아 대기열에서 나왔습니다."}
+OUT_QUIET = ("live", "over")             # 다른 배틀이 열렸다 · 이벤트가 끝났다 - 카드로 붙잡지 않는다
+
+
+class OutCard(SpectateCard):
+    """'대기열에서 나왔습니다 [다시 찾기]' - 탭을 닫고 기다리던 사람은 이것이 없으면 계속 찾는 줄 안다."""
+    accepted = True                          # × 를 눌러도 서버에 보낼 답이 없다 (CupController.close_card)
+
+    def __init__(self, ctl, title, text, again):
+        SpectateCard.__init__(self, ctl)
+        self.title.configure(text=title)
+        self.notice(text, "다시 찾기", again)
+
+
 # ---------------------------------------------------------------- 잇기
 class CupController(object):
     """app.cup - 이벤트 켜짐 · 밀기 · 상대 발견 카드 · 소켓 없는 대기열 지키기."""
@@ -688,6 +714,13 @@ class CupController(object):
             self.show_found(self.info["found"])
         if self.info.get("seek") or self.info.get("found"):
             self.set_waiting(True)
+        elif self.waiting:
+            self.ask()                       # 서버를 새로 올리면 대기열이 빈다. 이 답이 누르기 전의 것일 수도 있어 물어본다
+
+    def on_socket_open(self):
+        """알림 소켓이 (다시) 붙었다. 끊긴 사이에 온 알림은 잃어버렸다."""
+        if self.on() and (self.waiting or self.card is not None):
+            self.ask()
 
     def on(self):
         return isinstance(self.info, dict)
@@ -734,10 +767,10 @@ class CupController(object):
             self._reload()
             self._say("상대가 받지 않아 다시 찾고 있습니다.")
         elif s == "out":
-            self.waiting = False
+            was, self.waiting = self.waiting or self.card is not None, False
             self.close_found()
-            self._reload()
-            self._say("대기열에서 나왔습니다. 다시 하려면 상대 찾기를 눌러 주세요.")
+            if was:
+                self.left_queue((ev or {}).get("why"))
         elif s == "sync":
             self._reload()
             fn = getattr(self.app, "request_sync", None)
@@ -753,7 +786,7 @@ class CupController(object):
                              losses=run.get("losses") or 0, claim=bool(d.get("claim")))
         if d.get("found"):
             self.show_found(d["found"])
-        else:
+        elif not isinstance(self.card, OutCard):
             self.close_found()
         if d.get("seek") or d.get("found"):
             self.set_waiting(True)
@@ -761,6 +794,24 @@ class CupController(object):
             was, self.waiting = self.waiting, False
             if d.get("fighting") and was:
                 self.open_fight()            # 'open' 밀기를 놓쳤다
+
+    def left_queue(self, why=None):
+        """기다리던 사람이 대기열에서 빠졌다. 탭이 있으면 탭에, 없으면 화면 구석에 알린다."""
+        text = OUT_TEXT.get(why, "대기열에서 나왔습니다.")
+        if self.pane() is not None:
+            self._reload()
+            self._say(text + " 다시 하려면 상대 찾기를 눌러 주세요.")
+        elif why not in OUT_QUIET and not self._hidden():
+            self.card = OutCard(self, (self.info or {}).get("name") or NAME, text, self.seek_again)
+
+    def seek_again(self):
+        self.close_found()
+
+        def done(r, err):
+            if err:
+                return open_tab(self.app)    # 왜 안 되는지는 탭이 보여 준다
+            self.took(r)
+        run_async(self.root, lambda: self.app.api.cup_seek(True), done)
 
     # ---------------- 상대 발견 ----------------
     def _hidden(self):
@@ -772,6 +823,8 @@ class CupController(object):
             if not f.get("accepted"):
                 self.answer(False)
             return
+        if isinstance(self.card, OutCard):
+            self.close_found()
         if self.card is not None and self.card.alive:
             return
         rec = record_text((self.info or {}).get("wins"), (self.info or {}).get("losses"))
@@ -845,8 +898,12 @@ class CupController(object):
 
         def done(r, err):
             self._asking = False
-            if not err:
-                self.took(r)
+            if err:
+                return
+            was = self.waiting
+            self.took(r)
+            if was and not self.waiting and not (r or {}).get("fighting"):
+                self.left_queue()            # 알림을 놓쳤다 (서버가 새로 떴거나 소켓이 끊겨 있었다)
         run_async(self.root, lambda: self.app.api.cup(), done)
 
     def clear(self):

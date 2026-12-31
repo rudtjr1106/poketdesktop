@@ -220,13 +220,16 @@ def match():
     seek(p0, n, 0)
     seek(near, n, 0)
     chk("막은 사이는 안 붙는다", cup.pair(300, n) == [])
-    social.blocked_between = social_block
     ON.discard(near)
-    cup.pair(300, n)
-    chk("앱을 끈 사람은 빠진다", near not in cup._wait and (near, {"t": "cup", "s": "out"}) in PUSHED, PUSHED)
+    cup.pair(302, n)
+    chk("소켓이 잠깐 끊긴 것으로는 안 빠진다 (다시 붙는 데 1초 넘게 걸린다)", near in cup._wait)
+    cup.pair(300 + cup.SOCK_GRACE + 1, n)
+    chk("앱을 끈 사람은 빠진다", near not in cup._wait and (near, {"t": "cup", "s": "out", "why": "gone"}) in PUSHED, PUSHED)
     ON.add(near)
+    social.blocked_between = social_block
     cup.pair(599, n)
-    chk("10분이 되면 빠진다", p0 in cup._wait and cup.pair(600, n) == [] and p0 not in cup._wait)
+    chk("10분이 되면 빠지고 까닭을 알린다", p0 in cup._wait and cup.pair(600, n) == [] and p0 not in cup._wait
+        and (p0, {"t": "cup", "s": "out", "why": "time"}) in PUSHED, PUSHED)
 
     print("=== 4. 수락 ===")
     clear()
@@ -237,6 +240,9 @@ def match():
     text = json.dumps([cup.state(a, n, 6), PUSHED], ensure_ascii=False)
     chk("상대가 누구인지 안 나간다", "컵%d" % N[0] not in text and '"foeId"' not in text and cup.state(a, n, 6)["found"]["left"] == 20, text[:200])
     chk("한쪽만 받으면 안 열린다", cup.answer(a, True, n, 7) is None and live.my_match(a) is None)
+    late = cup.state(a, n, 26.5)
+    chk("  시간이 지나고 다음 바퀴 전에도 받은 쪽은 '찾는 중' 이다", late["found"] is None and late["seek"]
+        and cup.state(b, n, 26.5)["seek"] is None, (late["seek"], late["found"]))
     cup.pair(26, n)
     chk("20초가 지나면 안 받은 쪽만 빠진다", a in cup._wait and b not in cup._wait and cup._wait[a]["since"] == 0, cup._wait)
     chk("  지나간 상대에는 답할 수 없다", bool(err(cup.answer, b, True, n, 27)))
@@ -249,7 +255,7 @@ def match():
     cup.pair(31, n)
     TL.befriend(b, near)
     m = live.open_direct(b, near)
-    chk("친구 판이 열리면 대기열에서 빠지고 상대는 돌아간다", b not in cup._in and a in cup._wait and (b, {"t": "cup", "s": "out"}) in PUSHED)
+    chk("친구 판이 열리면 대기열에서 빠지고 상대는 돌아간다", b not in cup._in and a in cup._wait and (b, {"t": "cup", "s": "out", "why": "live"}) in PUSHED)
     live.act(b, "forfeit", None)
     TL.befriend(a, near)
     live.invite(near, a, n)
@@ -282,7 +288,6 @@ def results():
     seek(a, n, 0)
     seek(b, n, 0)
     chk("같은 두 사람은 오늘 다시 안 만난다", cup.pair(300, n) == [])
-    chk("  다음 날에는 만난다", cup.pair(300, at(5)) == [(a, b)])
     c = player(n)
     fight(a, c, n, a, quiet=True)
     chk("알림이 없어도 상태를 물으면 센다", run_of(c)["losses"] == 0 and cup.state(c, n)["run"]["losses"] == 1
@@ -305,6 +310,46 @@ def results():
     live.act(h, "forfeit", None)
     CLOCK[0] = at(4)
     chk("  끝나면 세고 도전을 닫는다", (run_of(g)["wins"], run_of(g)["why"]) == (1, "over"), dict(run_of(g))["why"])
+
+
+def review():
+    print("=== 5-2. 한 도전에서는 한 번 · 이벤트가 닫히는 순간 · 결과에 실리는 기록 ===")
+    n = at(5)
+    a, b = player(n, 2, 0), player(n, 2, 0)
+    m = fight(a, b, n, winner=a)
+    out = live.public(m, a, n)
+    chk("끝난 판에 내 도전 기록이 실린다", out.get("cup") == {"wins": 3, "losses": 0, "state": "active", "why": None, "next": 5}, out.get("cup"))
+    chk("  상대에게는 상대의 것", live.public(m, b, n)["cup"]["losses"] == 1)
+    g = db.q1("SELECT waited FROM cup_game WHERE match_id=? AND user_id=?", (m["id"], a))
+    chk("기다린 시간을 남긴다", g["waited"] == 200, g["waited"])
+    clear()
+    seek(a, at(6), 0)
+    seek(b, at(6), 0)
+    chk("다음 날에도 같은 도전에서는 다시 안 만난다", cup.pair(300, at(6)) == [])
+    cup.give_up(b, at(6))
+    clear()
+    cup.draw(b, at(6), random.Random(1))
+    cup.open_card(b, 6)
+    seek(a, at(6), 0)
+    seek(b, at(6), 0)
+    chk("  한쪽의 도전이 그대로면 여전히 안 만난다", cup.pair(300, at(6)) == [])
+    cup.give_up(a, at(6))
+    cup.draw(a, at(6), random.Random(2))
+    cup.open_card(a, 6)
+    seek(a, at(6), 0)
+    seek(b, at(6), 0)
+    chk("  둘 다 새 도전이면 다른 날에는 만난다", cup.pair(300, at(6)) == [(b, a)], cup._found)
+
+    c, d = player(n, 2, 0), player(n, 2, 0)
+    m = fight(c, d, n)
+    real, cup._fighting = cup._fighting, lambda uid: None    # 판이 '돌고 있다' 고 읽은 바로 뒤에 다른 요청이 끝냈다
+    cup.settle(c, at(15))
+    cup._fighting = real
+    chk("닫히는 순간 끝난 판을 두고 도전을 닫지 않는다", run_of(c)["state"] == "active", run_of(c)["why"])
+    live.act(d, "forfeit", None)
+    cup.settle(c, at(15))
+    got = run_of(c)
+    chk("  그 승리까지 세고 닫힌다", (got["wins"], got["state"], got["why"]) == (3, "done", "over"), dict(got))
 
 
 def rewards():
@@ -351,6 +396,30 @@ def rewards():
     chk("  도감의 칭호 목록에 나온다 (열리기 전에는 없다)", [(r["owned"], r["open"]) for r in book(a, n)] == [(True, True)]
         and book(a, at(3)) == [], book(a, n))
 
+    u = player(at(7), 2, 0)
+    f = player(at(7), 2, 0)
+    real_add, real_run = items.bag_add, db.run
+
+    def locked(*_a, **_k):
+        raise RuntimeError("database is locked")
+
+    def run_locked(sql, args=()):
+        if sql.startswith("UPDATE cup_reward SET given=0"):
+            raise RuntimeError("database is locked")
+        return real_run(sql, args)
+    items.bag_add, db.run = locked, run_locked
+    fight(u, f, at(7), winner=u)
+    cup.settle(u, at(7))
+    items.bag_add, db.run = real_add, real_run
+    before = bag(u, "RARECANDY")
+    cup.settle(u, at(7))
+    cup.settle(u, at(7))
+    chk("DB 가 잠겨 주지도 되돌리지도 못했어도 다음에 한 번 준다", before == 0 and bag(u, "RARECANDY") > 0
+        and db.q1("SELECT given FROM cup_reward WHERE user_id=?", (u,))["given"] == 1, (before, bag(u, "RARECANDY")))
+    one = bag(u, "RARECANDY")
+    cup.settle(u, at(7))
+    chk("  두 번은 안 준다", bag(u, "RARECANDY") == one)
+
     print("=== 7. 데려가기 ===")
     st = cup.state(a, n)
     chk("고를 여섯 마리가 온다", len(st["claim"]["team"]) == 6)
@@ -392,6 +461,7 @@ def main():
     draws()
     match()
     results()
+    review()
     rewards()
     print("\n  합계  OK %d   FAIL %d" % (OK, FAIL))
     return 1 if FAIL else 0

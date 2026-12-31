@@ -1726,6 +1726,8 @@ class App(object):
         self._pushes = set((ev or {}).get("push") or [])
         if "live" in self._pushes:
             self.check_live()
+        if getattr(self, "cup", None) is not None:
+            self.cup.on_socket_open()                # 끊겨 있던 사이 배틀컵 대기열에서 빠졌을 수 있다
         self.on_update_hint((ev or {}).get("latest"))
 
     def live_pushed(self):

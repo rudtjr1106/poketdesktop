@@ -27,6 +27,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
+from common import cup as CUP
 from common import illusion as IL
 from common import tint as T
 from common.korean import natural
@@ -77,9 +78,7 @@ POLL_MS = 1500
 SEND_MS = int(SO.SEND_S * 1000) + 240
 RECALL_MS = int(SO.BACK_S * 1000) + 100
 MON_H = {"me": 128, "foe": 108}
-KIND_TITLE = {"champion": "챔피언리그 · 독도", "cup": "랜덤 배틀컵"}       # 창 제목 (그 밖은 '실시간 배틀')
-CUP_RESULT = {"win": "1승을 더했습니다.", "lose": "1패가 늘었습니다."}
-CUP_VOID = "승패에 들어가지 않습니다."
+KIND_TITLE = {"champion": "챔피언리그 · 독도", "cup": CUP.NAME}       # 창 제목 (그 밖은 '실시간 배틀')
 MON_W = {"me": 340, "foe": 280}
 
 
@@ -1319,7 +1318,11 @@ class LiveBattleWindow(Z.Resizable):
         me = self.view.get("me") or {}
         fo = self.view.get("foe") or {}
         lines.append("남은 포켓몬 %d : %d" % (me.get("left", 0), fo.get("left", 0)))
-        lines.append(CUP_RESULT.get(out, CUP_VOID) if cup else "전적에 남습니다. 상금과 랭크 점수는 움직이지 않습니다.")
+        if cup:
+            from .ui_cup import result_text
+            lines += result_text(self.room.get("cup"), out)
+        else:
+            lines.append("전적에 남습니다. 상금과 랭크 점수는 움직이지 않습니다.")
         self._paint_result_panel(out, title, [natural(ln) for ln in lines])
         self.say(title)
 

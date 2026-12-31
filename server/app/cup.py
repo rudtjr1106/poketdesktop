@@ -44,6 +44,7 @@ SETS_PATH = os.path.join(os.path.dirname(config.POKEDEX_PATH), "cup_sets.json")
 QUEUE_STEPS = ((0, 0), (20, 1), (60, 3), (120, None))
 PAIR_EVERY = 2.0             # 짝을 짓는 간격 (초)
 STALE_SEC = 45               # 소켓이 없는 앱이 이만큼 안 물으면 꺼진 것으로 본다
+SOCK_GRACE = 10              # 소켓이 끊겨도 이만큼은 켜져 있는 것으로 본다 (앱이 다시 붙는 데 1초 넘게 걸린다)
 
 # 승수 -> [(열쇠, 종류, 무엇, 몇, 이름)]. 열쇠에 {run} 이 있으면 도전마다, 없으면 이벤트 동안 한 번.
 REWARDS = {
@@ -64,6 +65,8 @@ _wait = {}                   # {uid: {"since", "wins", "power"}}
 _found = {}                  # {짝 번호: {"a", "b", "at", "ok": set, "keep": {uid: 대기 줄}}}
 _in = {}                     # {uid: 짝 번호}
 _seen = {}                   # {uid: 마지막으로 물어 온 때 (monotonic)}
+_on = {}                     # {uid: 소켓이 붙어 있는 것을 마지막으로 본 때 (monotonic)}
+_undo = set()                # 주지 못했는데 되돌리지도 못한 보상 줄 (_give)
 _seq = [0]
 _timer = [None]
 _sets = {"at": None, "data": None}
@@ -72,7 +75,7 @@ _sets = {"at": None, "data": None}
 def reset():
     """검사용: 메모리에 든 것을 비운다."""
     with _lock:
-        for d in (_wait, _found, _in, _seen):
+        for d in (_wait, _found, _in, _seen, _on):
             d.clear()
 
 
@@ -206,25 +209,30 @@ def give_up(uid, now=None):
     run = active(uid)
     if not run:
         raise LookupError("진행 중인 도전이 없습니다.")
-    if _fighting(uid):
+    if _playing(run) or _fighting(uid):
         raise ValueError("배틀 중에는 포기할 수 없습니다.")
     _end(run, "giveup", now)
 
 
 # ---------------------------------------------------------------- 승패
-def _note_game(row, now=None):
-    """열린 컵 판을 두 사람의 도전에 적는다 (이미 있으면 그대로)."""
+def _note_game(row, now=None, waited=None):
+    """열린 컵 판을 두 사람의 도전에 적는다 (이미 있으면 그대로). waited = {uid: 상대를 찾기까지 기다린 초}."""
     for me, foe in ((row["a_id"], row["b_id"]), (row["b_id"], row["a_id"])):
         run = active(me)
         if run:
-            db.run("INSERT OR IGNORE INTO cup_game (run_id, user_id, foe_id, match_id, day, at) VALUES (?,?,?,?,?,?)",
-                   (run["id"], me, foe, row["id"], _day(now), _iso(now)))
+            db.run("INSERT OR IGNORE INTO cup_game (run_id, user_id, foe_id, match_id, day, at, waited) VALUES (?,?,?,?,?,?,?)",
+                   (run["id"], me, foe, row["id"], _day(now), _iso(now), (waited or {}).get(me)))
 
 
 def _result(m, uid):
     if m["result"] not in ("a", "b"):
         return "draw" if m["result"] == "draw" else "void"      # void = 접힌 판
     return "win" if m["result"] == live.side_of(m, uid) else "lose"
+
+
+def _playing(run):
+    """아직 결과를 안 적은 판이 있나."""
+    return db.q1("SELECT 1 x FROM cup_game WHERE run_id=? AND result IS NULL", (run["id"],)) is not None
 
 
 def settle(uid, now=None):
@@ -236,6 +244,7 @@ def settle(uid, now=None):
                    (_result(m, uid) if m else "void", g["id"]))
     run = active(uid)
     if run:
+        playing = _playing(run)              # 세기 **전에** 본다 - 그 뒤에 끝난 판은 다음 번에 센다
         n = db.q1("SELECT COALESCE(SUM(result='win'),0) w, COALESCE(SUM(result='lose'),0) l FROM cup_game WHERE run_id=?",
                   (run["id"],))
         w, l = int(n["w"]), int(n["l"])                     # noqa: E741
@@ -246,7 +255,7 @@ def settle(uid, now=None):
             _end(run, "clear", now)
         elif l >= C.LOSS_MAX:
             _end(run, "loss", now)
-        elif not is_open(now) and not _fighting(uid):
+        elif not is_open(now) and not playing:
             _end(run, "over", now)                           # 이벤트가 끝났다 (돌던 판은 다 센 뒤)
     _give(uid, now)
 
@@ -268,13 +277,24 @@ def _reward_of(key):
     return None
 
 
+def _put_back():
+    for rid in list(_undo):
+        try:
+            db.run("UPDATE cup_reward SET given=0 WHERE id=? AND given=2", (rid,))
+        except Exception:                                   # noqa: BLE001
+            return                           # DB 가 아직 잠겨 있다 - 다음에
+        _undo.discard(rid)
+
+
 def _give(uid, now=None):
-    """적어 두고 아직 안 준 보상을 준다. **given 을 바꾼 쪽만** 준다."""
+    """적어 두고 아직 안 준 보상을 준다. **given 을 0 에서 2(주는 중)로 바꾼 쪽만** 주고, 주고 나면 1.
+    주지 못하면 0 으로 되돌려 다음에 다시 준다. 2 로 남은 줄은 주다가 서버가 꺼진 것이다 (받았는지 보고 손으로)."""
+    _put_back()
     for r in db.q("SELECT id, key FROM cup_reward WHERE user_id=? AND given=0", (uid,)):
         one = _reward_of(r["key"])
         if one is None:
             continue
-        cur = db.run("UPDATE cup_reward SET given=1 WHERE id=? AND given=0", (r["id"],))
+        cur = db.run("UPDATE cup_reward SET given=2 WHERE id=? AND given=0", (r["id"],))
         if getattr(cur, "rowcount", 1) == 0:
             continue
         kind, what, n, _kr = one
@@ -286,8 +306,14 @@ def _give(uid, now=None):
             else:
                 season.grant(uid, "title", what, 0, equip_if_empty=False, now=_iso(now))
         except Exception as e:                              # noqa: BLE001
-            db.run("UPDATE cup_reward SET given=0 WHERE id=?", (r["id"],))      # 다음에 다시 준다
             print("[cup] 보상 실패 %s %s: %r" % (uid, r["key"], e))
+            _undo.add(r["id"])
+            _put_back()
+            continue
+        try:
+            db.run("UPDATE cup_reward SET given=1 WHERE id=?", (r["id"],))
+        except Exception as e:                              # noqa: BLE001
+            print("[cup] 준 보상을 못 적었다 %s %s: %r" % (uid, r["key"], e))    # 2 로 남는다 - 두 번 주지는 않는다
 
 
 def _claim_run(uid, now=None):
@@ -362,11 +388,15 @@ def _leave(uid):
 
 
 def _here(uid, t):
-    return visit.online(uid) or t - _seen.get(uid, -1e9) <= STALE_SEC
+    """앱이 켜져 있나: 소켓이 붙어 있거나 방금까지 붙어 있었다. 소켓이 없는 앱은 물어 온 때로."""
+    if visit.online(uid):
+        _on[uid] = t
+        return True
+    return t - _on.get(uid, -1e9) <= SOCK_GRACE or t - _seen.get(uid, -1e9) <= STALE_SEC
 
 
 def _expire(t):
-    """수락 시간이 지난 짝을 접고, 오래 기다렸거나 앱을 끈 사람을 뺀다. 알릴 것 [(uid, s)]."""
+    """수락 시간이 지난 짝을 접고, 오래 기다렸거나 앱을 끈 사람을 뺀다. 알릴 것 [(uid, s, 까닭)]."""
     tell = []
     for pid, f in list(_found.items()):
         if t - f["at"] < config.CUP_ANSWER_SEC:
@@ -376,23 +406,27 @@ def _expire(t):
             _in.pop(u, None)
             if u in f["ok"]:
                 _wait[u] = f["keep"][u]
-                tell.append((u, "back"))
+                tell.append((u, "back", None))
             else:
-                tell.append((u, "out"))
+                tell.append((u, "out", "answer"))
     for u, w in list(_wait.items()):
-        if t - w["since"] >= config.CUP_WAIT_MAX or not _here(u, t):
+        late = t - w["since"] >= config.CUP_WAIT_MAX
+        if late or not _here(u, t):
             _wait.pop(u, None)
-            tell.append((u, "out"))
+            tell.append((u, "out", "time" if late else "gone"))
     return tell
 
 
 def _met(uids, now=None):
-    """오늘 이미 만난 짝."""
+    """다시 만나면 안 되는 짝 (두 방향 다): 오늘 이미 만났거나, 둘 중 한쪽의 **지금 도전**에서 만났다.
+    도전은 며칠에 걸쳐 이어지므로 하루 한 번만으로는 계정 둘이 날마다 한 판씩 져 주어 10승을 채울 수 있다."""
     if not uids:
         return set()
-    marks = ",".join("?" * len(uids))
-    return set((r["user_id"], r["foe_id"]) for r in db.q(
-        "SELECT user_id, foe_id FROM cup_game WHERE day=? AND user_id IN (%s)" % marks, tuple([_day(now)] + list(uids))))
+    marks, out = ",".join("?" * len(uids)), set()
+    for r in db.q("SELECT g.user_id, g.foe_id FROM cup_game g JOIN cup_run r ON r.id=g.run_id"
+                  " WHERE g.user_id IN (%s) AND (g.day=? OR r.state='active')" % marks, tuple(uids) + (_day(now),)):
+        out.update(((r["user_id"], r["foe_id"]), (r["foe_id"], r["user_id"])))
+    return out
 
 
 def pair(t=None, now=None):
@@ -401,7 +435,7 @@ def pair(t=None, now=None):
     made = []
     with _lock:
         if not is_open(now):
-            tell = [(u, "out") for u in set(_wait) | set(_in)]
+            tell = [(u, "out", "over") for u in set(_wait) | set(_in)]
             for d in (_wait, _found, _in):
                 d.clear()
         else:
@@ -429,8 +463,8 @@ def pair(t=None, now=None):
                     used.update((u, v))
                     made.append((u, v))
                     break
-    for u, s in tell:
-        _push(u, {"s": s})
+    for u, s, why in tell:
+        _push(u, {"s": s, "why": why} if why else {"s": s})
     for u, v in made:
         for x in (u, v):
             _push(x, {"s": "found", "left": config.CUP_ANSWER_SEC})
@@ -516,10 +550,10 @@ def answer(uid, ok, now=None, t=None):
             if free:
                 with _lock:
                     _wait[u] = f["keep"][u]
-            _push(u, {"s": "back" if free else "out"})
+            _push(u, {"s": "back"} if free else {"s": "out", "why": "live"})
         _schedule()
         return None
-    _note_game(row, now)
+    _note_game(row, now, dict((u, int(f["at"] - f["keep"][u]["since"])) for u in (a, b)))
     for u in (a, b):
         _push(u, {"s": "open", "id": row["id"]})
     return row
@@ -536,7 +570,7 @@ def _on_live(row):
                 had = u in _wait or u in _in
                 other = _leave(u)
             if had:
-                _push(u, {"s": "out"})
+                _push(u, {"s": "out", "why": "live"})
             if other:
                 _push(other, {"s": "back"})
     elif row["state"] == "done" and cup_match:
@@ -545,8 +579,22 @@ def _on_live(row):
             _push(u, {"s": "sync"})
 
 
+def _decorate(row, out):
+    """끝난 컵 판의 답에 그 판을 치른 도전의 기록을 싣는다 (결과 창의 '6승 1패 · 7승까지 1승')."""
+    if live.kind_of(row) != KIND or row["state"] != "done":
+        return
+    uid = row["%s_id" % out["me"]]
+    settle(uid)
+    run = db.q1("SELECT r.* FROM cup_game g JOIN cup_run r ON r.id=g.run_id WHERE g.match_id=? AND g.user_id=?", (row["id"], uid))
+    if run:
+        out["cup"] = {"wins": run["wins"], "losses": run["losses"], "state": run["state"], "why": run["why"],
+                      "next": next((n for n in sorted(REWARDS) if n > run["wins"]), None)}
+
+
 if _on_live not in live.listeners:
     live.listeners.append(_on_live)
+if _decorate not in live.decorators:
+    live.decorators.append(_decorate)
 
 
 # ---------------------------------------------------------------- 보여주기
@@ -574,6 +622,8 @@ def _queue_view(uid, t):
             left = config.CUP_ANSWER_SEC - (t - f["at"])
             if left > 0:                     # 상대가 누구인지는 싣지 않는다 - 이름 보고 골라 받지 못하게
                 out["found"] = {"left": int(left + 0.999), "accepted": uid in f["ok"], "foeWins": f["keep"][other]["wins"]}
+            elif uid in f["ok"]:             # 받은 사람은 다음 바퀴(_expire)에 대기열로 돌아간다 - 그 사이도 찾는 중이다
+                out["seek"] = {"waited": int(t - f["keep"][uid]["since"]), "max": config.CUP_WAIT_MAX}
         return out
 
 
