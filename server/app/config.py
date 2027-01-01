@@ -469,9 +469,9 @@ LIVE_MAX_TURNS = _int("POKET_LIVE_MAX_TURNS", 150)
 
 # 랜덤 배틀컵 (시즌 9 이벤트, cup.py) - 뽑은 6마리로 겨루는 실시간 1:1.
 # 여는 문은 둘 다: season.SEASON >= CUP_FROM 이고 CUP_START ~ CUP_END 안 (KST, 부를 때마다 본다).
-# 1/5(화) 0시부터 1/14(목) 밤 12시까지 (사용자 결정 12/31). END 는 닫히는 때라 1/15 0시다. 비우면 닫힌다.
+# 1/2(토) 0시부터 1/14(목) 밤 12시까지 (사용자 결정 1/1 - 1/5 에서 당겼다). END 는 닫히는 때라 1/15 0시다. 비우면 닫힌다.
 CUP_FROM = _int("POKET_CUP_FROM", 9)
-CUP_START = os.environ.get("POKET_CUP_START", "2027-01-05")
+CUP_START = os.environ.get("POKET_CUP_START", "2027-01-02")
 CUP_END = os.environ.get("POKET_CUP_END", "2027-01-15")
 CUP_TIMEOUT_MAX = _int("POKET_CUP_TIMEOUT_MAX", 3)       # 이만큼 잇달아 시간을 넘기면 기권패
 CUP_WAIT_MAX = _int("POKET_CUP_WAIT_MAX", 600)           # 대기열에 이만큼(초) 있으면 빠진다
