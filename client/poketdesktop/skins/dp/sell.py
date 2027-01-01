@@ -79,7 +79,7 @@ class SellMany(S.SellMany):
         self.hint = _Line(self._draw_foot, INK2)
         lh1 = K.tkfont_of(win, font(12)).metrics("linespace")
         lh2 = K.tkfont_of(win, font(9)).metrics("linespace")
-        self._foot_h = max(s(40), lh1 + s(4) + lh2) + s(2)
+        self._foot_min = self._foot_h = max(s(40), lh1 + s(4) + lh2) + s(2)
         self.foot = tk.Canvas(body, bg=D.BODY, highlightthickness=0, bd=0, height=self._foot_h)
         self.foot.pack(side="bottom", fill="x", pady=(s(6), 0))
         self.ok_btn = K.CButton(self.foot, "팔기", self._ok, "red", font(12))
@@ -163,20 +163,28 @@ class SellMany(S.SellMany):
         self.cancel_btn.layout(w - w1 - s(8) - w2, y1, w - w1 - s(8), y1 + s(38))
 
     def _draw_foot(self):
+        self._layout_foot_buttons()         # 단추 폭이 정해져야 글이 쓸 자리를 안다
         self._draw_total()
-        self._layout_foot_buttons()
 
     def _draw_total(self):
+        """합계 · 가진 돈. 단추 왼쪽에 남은 자리에서 접고, 줄이 늘면 아래 칸을 그만큼 높인다 (2.8.1 - 단추 폭을
+        어림으로 빼고 가진 돈은 접지도 않아서, 많이 골라 '4,156,820원에 팔기' 로 넓어진 단추를 글이 덮었다)."""
         cv, s = self.foot, U.h
         w = cv.winfo_width()
         if w <= 1:
             return
         cv.delete("tot")
         tg = ("tot",)
-        room = max(s(80), w - s(110) - s(80) - s(40))        # 단추들 왼쪽
-        lh1 = K.tkfont_of(cv, font(12)).metrics("linespace")
+        room = max(s(80), (self.cancel_btn.box or (w,))[0] - s(12))     # 단추들 왼쪽
+        h1 = K.text_height(cv, self.total.text, font(12), room)
+        h2 = K.text_height(cv, self.hint.text, font(9), room)
         K.text(cv, 0, s(2), self.total.text, font(12), fill=tone(self.total.fg), tags=tg, width=room)
-        K.text(cv, 0, s(2) + lh1 + s(4), self.hint.text, font(9), fill=tone(self.hint.fg), tags=tg)
+        K.text(cv, 0, s(2) + h1 + s(4), self.hint.text, font(9), fill=tone(self.hint.fg), tags=tg, width=room)
+        want = max(self._foot_min, s(2) + h1 + s(4) + h2 + s(2))
+        if want != self._foot_h:
+            self._foot_h = want
+            cv.configure(height=want)
+            self._layout_foot_buttons()
 
     # ---------------- 줄 ----------------
     def _draw_row(self, cv, iid, x, y, w, h, tags, hov):
@@ -269,5 +277,5 @@ class SellMany(S.SellMany):
                             + ("  ·  판매 제외 %d가지" % len(self.keep & set(self.rows)) if self.keep & set(self.rows)
                                else ""))
         self.ok_btn.configure(text="팔기" if not pieces else "%s원에 팔기" % S.won(total))
-        self._layout_foot_buttons()
+        self._draw_foot()
         self.vl.refresh()

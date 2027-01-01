@@ -898,6 +898,10 @@ jobs:
       - name: 기술머신 기술 찾기 칸 (진짜 Tk, 테마 일곱)
         if: ${{ !cancelled() && matrix.shard == 3 }}
         run: python client/test_tm_find.py
+      # 글자 '크게 · 아주 크게' 에서 여러 개 팔기 · 탐험의 글이 안 겹친다 (2.8.1) - 기본 + DP 계열 여섯 x 글자 셋
+      - name: 큰 글자에서 글 겹침 (진짜 Tk, 테마 일곱)
+        if: ${{ !cancelled() && matrix.shard == 3 }}
+        run: python client/test_big_font.py
       # 기술 떠올리기(5,000원). '무엇을 버릴까' 창의 '결정' 이 고르기 전에는
       # 아무 반응이 없어서 기술을 못 배운다는 신고가 왔다 - 그것까지 본다.
       - name: 기술 떠올리기 창·포켓몬 관리 단추 (진짜 Tk)

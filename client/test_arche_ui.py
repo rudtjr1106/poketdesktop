@@ -7,6 +7,7 @@
 서버는 가짜(FakeApi)다 - state 모양은 design-notes/2026-11-09-arche-plan.md 의 약속 그대로.
 **수수께끼 내용은 지어낸 값이다** (공개 저장소).
 """
+import calendar
 import datetime
 import os
 import sys
@@ -224,9 +225,12 @@ def book_part():
     im, hits, pages = J.draw_book(state(journal=long), 1, 0, FakeCtl())
     chk("긴 일지는 쪽을 넘긴다 (글자를 줄이지 않는다)", pages >= 2 and "next" in hits, pages)
     one_long = [{"at": iso(NOW - 3600), "text": "한 덩어리로 아주 긴 지어낸 일지 글이다. " * 40}]
-    mixed = [{"at": iso(time.time() - 300), "text": "보통 일지"},
-             {"at": iso(time.time() - 200), "text": "실마리 글", "hint": 1},
-             {"at": iso(time.time() - 100), "text": "발굴 보고서 · 새벽", "dig": True}]
+    # 때를 못 박는다 (11/16 22:48 KST). 지금으로 두면 '1/1 15:37' 처럼 날짜가 짧은 날에는 긴 머리줄도 160 안에 들어가,
+    # 아래 '짧은 말로' 검사가 날짜에 따라 떨어졌다 (2027-01-01 윈도우 CI).
+    then = calendar.timegm((2026, 11, 16, 13, 48, 0))
+    mixed = [{"at": iso(then - 300), "text": "보통 일지"},
+             {"at": iso(then - 200), "text": "실마리 글", "hint": 1},
+             {"at": iso(then - 100), "text": "발굴 보고서 · 새벽", "dig": True}]
     heads = [b[1][0] for b in J.left_blocks(state(journal=mixed)["chapters"][0], [], 400) if b[0] == "entry"]
     marks = [b[1][2] for b in J.left_blocks(state(journal=mixed)["chapters"][0], [], 400) if b[0] == "entry"]
     chk("일지에 섞여 온 실마리는 '(실마리)' 머리 · 발굴 보고서는 '내 발굴 보고서' (11/15, 칸이 넓을 때)",

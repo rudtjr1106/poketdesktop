@@ -184,11 +184,20 @@ class ExpeditionWindow(E.ExpeditionWindow):
             return
         if w <= 1:
             return
-        lw, mw = E.LEFT_W, E.MID_W          # 기본 탭의 폭 그대로 (키우지 않는다)
+        lw, mw = self._widths(w)
         self._paint_left(cv, 0, lw, h)
         self._paint_mid(cv, lw, lw + mw, h)
         self._paint_right(cv, lw + mw, w, h)
         cv.tag_lower("scene")
+
+    @staticmethod
+    def _widths(w):
+        """왼쪽 · 가운데 단의 폭. 보통 글자면 기본 탭의 폭 그대로, 글자를 키우면 그만큼 넓힌다 (2.8.1 - 폭을 그대로
+        뒀더니 '아주 크게' 에서 '② 얼마나' 위에 시간이 겹치고 타입 꼬리표가 줄 밖으로 나갔다). 허브가 화면에 막혀
+        덜 커졌으면 오른쪽 목록이 가장 작은 허브에서만큼(글자 배율로 376) 남게, 넓히는 것을 그만큼 줄인다."""
+        both = E.LEFT_W + E.MID_W
+        k = max(1.0, min(U.text_ratio(), (w - U.wide(376)) / float(both)))
+        return int(round(E.LEFT_W * k)), int(round(E.MID_W * k))
 
     # ---- 왼쪽: 포켓치 액정 셋
     def _paint_left(self, cv, x1, x2, h):
@@ -228,8 +237,12 @@ class ExpeditionWindow(E.ExpeditionWindow):
         cv.create_text(cv.bbox(nid)[2] + s(6), y1 + s(20), text="Lv.%s" % mon.get("level", "?"), fill=LCD_DIM,
                        font=font(8), anchor="w", tags=T_)
         line = "%s · %s시간 · %s · %s" % (o.get("placeKr") or "", o.get("hours"), o.get("gradeKr") or "", E.haul_text(o))
-        cv.create_text(tx, y1 + s(40), text=line, fill=LCD_INK, font=font(8), anchor="w", width=x2 - tx - s(10),
-                       tags=T_)
+        room = x2 - tx - s(10)
+        if K.tkfont_of(cv, font(8)).measure(line) <= room:
+            lid0 = cv.create_text(tx, y1 + s(40), text=line, fill=LCD_INK, font=font(8), anchor="w", tags=T_)
+        else:                                       # 두 줄이 되면 이름 바로 아래에서 시작한다 (이름을 덮지 않게)
+            lid0 = K.text(cv, tx, cv.bbox(nid)[3], line, font(8), fill=LCD_INK, anchor="nw", width=room, tags=T_)[1]
+        low = cv.bbox(lid0)[3] + 1
         fy = y2 - s(22)
         if done:
             b = K.CButton(cv, "보따리 받기", lambda e=o["id"]: self.claim(e), "red", font(9))
@@ -246,7 +259,7 @@ class ExpeditionWindow(E.ExpeditionWindow):
         lid = cv.create_text(x1 + s(14), fy, text=text, fill=LCD_INK, font=font(9), anchor="w", tags=T_)
         # 칸 막대
         bx1, bx2 = x1 + s(14), x2 - s(14)
-        by = y2 - s(44) + s(4)
+        by = max(y2 - s(44) + s(4), low)    # 칸이 낮으면 위 글 바로 아래까지만 (막대가 글을 덮지 않게)
         cv.create_rectangle(bx1, by, bx2, by + s(7), fill=LCD_HI, outline=LCD_DIM, tags=T_)
         bar = cv.create_rectangle(bx1 + 1, by + 1, bx1 + 1 + int((bx2 - bx1 - 2) * frac), by + s(7) - 1,
                                   fill=LCD_INK, outline="", tags=T_)
@@ -269,13 +282,37 @@ class ExpeditionWindow(E.ExpeditionWindow):
         s = U.h
         cv.create_line(x1, 0, x1, h, fill=LINE, width=2, tags=T_)
         lx, rx = x1 + s(14), x2 - s(12)
+        f8, f11 = K.tkfont_of(cv, font(8)), K.tkfont_of(cv, font(11))
         K.text(cv, lx, s(18), "\u2460 어디로", font(11), anchor="w", tags=T_)
-        cv.create_text(rx, s(18), text="곳마다 잘 맞는 타입이 다릅니다", fill=INK2, font=font(8), anchor="e", tags=T_)
-        dex = self.app.dex
+        note = "곳마다 잘 맞는 타입이 다릅니다"
         y = s(34)
-        ph = E.PLACE_H              # (이미 U.h 로 잰 값 - 한 번 더 s() 하면 줄이 커져 '② 얼마나' 가 밀려 잘렸다)
+        if lx + f11.measure("\u2460 어디로") + s(6) + f8.measure(note) <= rx:
+            cv.create_text(rx, s(18), text=note, fill=INK2, font=font(8), anchor="e", tags=T_)
+        else:                                       # 한 줄에 안 들면 제목 아래 줄로
+            cv.create_text(lx, y, text=note, fill=INK2, font=font(8), anchor="nw", tags=T_)
+            y += f8.metrics("linespace") + s(6)
+        dex = self.app.dex
         places = X.places()                # 기간 한정 곳 (아르케 발굴지, 2.4.0) 은 그 동안만
         gap = s(2) if len(places) > len(X.PLACES) else s(4)       # 여덟이면 틈만 좁힌다 (글자는 그대로)
+        # 아래쪽 (잘 나오는 것 · 얼마나) 이 먹을 높이를 먼저 잰다
+        p = X.place(self.place) or {}
+        hint, room = p.get("hint", ""), rx - lx - s(24)
+        bh = s(22) + K.text_height(cv, hint, font(9), room) + s(10)
+        items = [(hh, "%d시간" % hh) for hh in X.HOURS]
+        f10 = K.tkfont_of(cv, font(10))
+        tabs_w = sum(f10.measure(lb) + 2 * s(10) for _k, lb in items)
+        drop = 0 if lx + f11.measure("\u2461 얼마나") + s(6) + tabs_w <= rx else s(28)   # 시간 셋을 제목 아래 줄로
+        hours = self.hours_text()
+        hours_h = K.text_height(cv, hours, font(8), rx - lx)
+        sep = s(14)
+        low = s(2) + bh + sep + drop + s(36) + hours_h + s(4)
+        # 줄 높이 (이미 U.h 로 잰 값 - 한 번 더 s() 하면 줄이 커져 '② 얼마나' 가 밀려 잘렸다). 낮은 화면에서 글자를
+        # 키우면 그래도 넘친다 - 틈을 좁히고, 글자가 눌리지 않는 데까지만 줄을 낮춘다.
+        ph = E.PLACE_H
+        if y + len(places) * (ph + gap) + low > h:
+            gap, sep, low = s(2), s(6), low - s(8)
+            ph = max(f10.metrics("linespace") + 2, s(18), (h - low - y) // len(places) - gap)
+            ph = min(ph, E.PLACE_H)
         for p in places:
             on = p["id"] == self.place
             tag = "pl_" + p["id"]
@@ -294,26 +331,22 @@ class ExpeditionWindow(E.ExpeditionWindow):
         cv.tag_bind("place", "<Enter>", lambda _e: cv.configure(cursor="hand2"))
         cv.tag_bind("place", "<Leave>", lambda _e: cv.configure(cursor=""))
         # 그곳에서 잘 나오는 것 (흰 글상자)
-        p = X.place(self.place) or {}
         y += s(2)
-        hint = p.get("hint", "")
-        th = K.text_height(cv, hint, font(9), rx - lx - s(24))
-        bh = s(22) + th + s(10)
         K.panel(cv, lx, y, rx, y + bh, strong=True, tags=T_)
         cv.create_text(lx + s(12), y + s(14), text=E.place_head(p), fill=INK2, font=font(8),
                        anchor="w", tags=T_)
-        K.text(cv, lx + s(12), y + s(24), hint, font(9), fill=ORANGE, anchor="nw", width=rx - lx - s(24), tags=T_)
-        y += bh + s(14)
+        K.text(cv, lx + s(12), y + s(24), hint, font(9), fill=ORANGE, anchor="nw", width=room, tags=T_)
+        y += bh + sep
         # ② 얼마나
         K.text(cv, lx, y + s(14), "\u2461 얼마나", font(11), anchor="w", tags=T_)
-        items = [(hh, "%d시간" % hh) for hh in X.HOURS]
+        y += drop
         K.tabs(cv, rx, y, s(28), items, self.hours, "hr_", align="right", tags=T_)
         for hh in X.HOURS:
             cv.tag_bind("hr_%d" % hh, "<Button-1>", lambda _e, v=hh: self.set_hours(v))
         cv.tag_bind("hr_", "<Enter>", lambda _e: cv.configure(cursor="hand2"))
         cv.tag_bind("hr_", "<Leave>", lambda _e: cv.configure(cursor=""))
-        cv.create_line(lx + s(90), y + s(28), rx, y + s(28), fill=LINE, tags=T_)
-        cv.create_text(rx, y + s(44), text=self.hours_text(), fill=INK2, font=font(8), anchor="e", tags=T_)
+        cv.create_line(lx if drop else lx + s(90), y + s(28), rx, y + s(28), fill=LINE, tags=T_)
+        K.text(cv, rx, y + s(36), hours, font(8), fill=INK2, anchor="ne", width=rx - lx, justify="right", tags=T_)
 
     # ---- 오른쪽: 누구를
     def _paint_right(self, cv, x1, x2, h):

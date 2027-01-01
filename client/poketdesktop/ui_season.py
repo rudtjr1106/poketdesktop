@@ -242,7 +242,7 @@ class TeamWindow(object):
         self.q.trace_add("write", lambda *_a: self._filter())
 
         w, h, minw, minh = self.SIZE
-        self.win = U.panel(None, self.root, title, w, h, minw, minh, self.close)
+        self.win = U.panel(None, self.root, title, U.wide(w), U.wide(h), minw, minh, self.close)
         U.install_wheel(self.win)
         self._build(title)
 

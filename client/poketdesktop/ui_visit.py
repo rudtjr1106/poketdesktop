@@ -76,7 +76,7 @@ class ItemPicker(object):
         self.picked_rows = {}         # {도구: (줄, 개수 글)}
         carry = self.carry = (mode == "carry")
         self.win = U.panel(None, self.root, "포스크탑 — 놀러 가기" if carry else "포스크탑 — 여기에 두기",
-                           self.WIN_SIZE[0], self.WIN_SIZE[1], self.WIN_MIN[0], self.WIN_MIN[1], self.close)
+                           U.wide(self.WIN_SIZE[0]), U.wide(self.WIN_SIZE[1]), self.WIN_MIN[0], self.WIN_MIN[1], self.close)
         self.win.configure(bg=U.BG, highlightthickness=2, highlightbackground=U.LINE2)
         U.install_wheel(self.win)
         self._build()
