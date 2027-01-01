@@ -136,7 +136,9 @@ class SellMany(object):
         self.chips = None
 
         self.win = tk.Toplevel(parent)
-        U.style_window(self.win, "여러 개 팔기", W, H)
+        # 글자를 키우면 창도 그만큼 넓힌다 (2.8.1). 폭을 520 으로 박아 뒀더니 '아주 크게' 에서 줄의 글이 접혀 아래
+        # 줄을 덮고, 합계 글이 단추 밑으로 들어갔다. 화면보다 크면 화면까지만 (place_window).
+        U.style_window(self.win, "여러 개 팔기", U.wide(W), U.wide(H))
         U.apply_theme(self.win)
         self.win.configure(bg=U.BG, highlightthickness=2,
                            highlightbackground=U.LINE2)
@@ -181,7 +183,7 @@ class SellMany(object):
         # 분류 칩 (2.5.0). 분류가 둘 이상일 때만
         items = groups(self.lines)
         if len(items) > 1:
-            self.chips = _Chips(f, items, self.group, self.set_group, U.h(W) - U.h(36))
+            self.chips = _Chips(f, items, self.group, self.set_group, U.wide(W) - 36)
             self.chips.frame.pack(fill="x", pady=(2, 2))
 
         self.canvas, self.box = _scroller(f, U.BG)
@@ -206,13 +208,7 @@ class SellMany(object):
             icon = tk.Label(f, image=ph, bg=U.BG2, bd=0)
             icon.image = ph
             icon.pack(side="left", padx=(10, 6))
-        name = tk.Label(f, text=it["kr"], bg=U.BG2, fg=U.FG, font=U.FONT_S,
-                        anchor="w")
-        name.pack(side="left")
-        note = tk.Label(f, text="%d개 있음 · 개당 %s원" % (have, won(price)),
-                        bg=U.BG2, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w")
-        note.pack(side="left", padx=(8, 0))
-
+        # 누르는 칸을 먼저 담는다 - 이름이 길면 맨 나중에 담던 별이 자리를 못 얻어 안 보였다 (2.8.1)
         U.ghost_button(f, "전부", (lambda i=it["id"]: self._set(i, None)),
                        height=26).pack(side="right", padx=(6, 10))
         U.ghost_button(f, "+", (lambda i=it["id"]: self._add(i, 1)),
@@ -225,6 +221,12 @@ class SellMany(object):
         star.pack(side="right", padx=(0, 4))
         star.bind("<Button-1>", lambda _e, i=it["id"]: self.toggle_keep(i))
         self.stars[it["id"]] = star
+        name = tk.Label(f, text=it["kr"], bg=U.BG2, fg=U.FG, font=U.FONT_S,
+                        anchor="w")
+        name.pack(side="left")
+        note = tk.Label(f, text="%d개 있음 · 개당 %s원" % (have, won(price)),
+                        bg=U.BG2, fg=U.FG_FAINT, font=U.FONT_XS, anchor="w")
+        note.pack(side="left", padx=(8, 0))
 
         # 줄을 누르면 하나씩 올라간다. 몇 개만 파는 일이 흔하다.
         for w in (f, name, note):
