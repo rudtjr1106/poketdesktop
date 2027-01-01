@@ -3,7 +3,7 @@
 
     python common/test_cup.py
 
-같은 포켓몬은 누구에게나 같은 세팅이라, 한 종의 세팅이 망가지면 그걸 뽑은 사람만 억울하다.
+누구나 이 세팅으로 시작하므로(기술 · 도구는 바꿀 수 있다), 한 종의 세팅이 망가지면 그걸 뽑은 사람만 억울하다.
 그래서 종마다 규칙(기술 · 노력치 · 특성 · 도구)을 다 보고, 기술과 도구는 **판을 실제로 한 턴
 돌려서** 무슨 일이 일어나는지까지 본다 (도감에 있다고 엔진이 하는 것은 아니다).
 """
@@ -247,6 +247,108 @@ def check_grade(sets, dex):
     chk("비율 = 수 / 후보 수", all(abs(p - n / float(len(sets))) < 1e-9 for n, p in odds.values()))
 
 
+# ---------------------------------------------------------------- 직접 고르기
+def err(fn, *a):
+    try:
+        fn(*a)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
+def check_build(sets, dex, tms, items):
+    print("\n=== 기술 · 도구 직접 고르기 ===")
+    pools = dict((k, BC.learnset(dex, dex.get(k), tms)) for k in sets)
+    bad = collections.defaultdict(list)
+    for k, s in sets.items():
+        sp = dex.get(k)
+        if not set(s["moves"]) <= set(pools[k]) or err(cup.check_moves, dex, pools[k], s["moves"]):
+            bad["추천 기술을 고를 수 있다"].append(k)
+        if cup.fit(dex, sp, s, list(reversed(s["moves"]))) != (s["evs"], s["nature"]):
+            bad["추천 기술이면 추천 노력치 · 성격 그대로"].append(k)
+        can = cup.items_for(items, k, s["ability"])
+        if not set(s["items"]) <= set(can) or not set(cup.SPARE_ITEMS) <= set(can):
+            bad["추천 도구를 고를 수 있다"].append((k, sorted(set(s["items"]) - set(can))))
+        odd = [i for i in can if dex.form_for({"species": k, "held": i}) or H.is_mega_stone(i) or ZM.is_crystal(i)
+               or TR.is_shard(i) or i in H.LOCKED - {"BOOSTERENERGY"}]
+        if odd:
+            bad["모습이 바뀌는 도구는 못 고른다"].append((k, odd))
+        rng = random.Random(k)
+        for _ in range(6):
+            mv = rng.sample(pools[k], 4)
+            evs, nature = cup.fit(dex, sp, s, mv)
+            if sum(evs.values()) > 510 or max(evs.values()) > 252 or set(evs) != set(P.STATS) or nature not in P.NATURE_BY_NAME:
+                bad["아무 기술이나 골라도 노력치 · 성격이 맞는 꼴"].append((k, mv, evs, nature))
+            for stat, cat in (("atk", "physical"), ("spa", "special")):
+                if evs[stat] and not any(cup._uses_stat(dex, m) and dex.move(m)["cat"] == cat for m in mv):
+                    bad["안 쓰는 공격에 노력치를 안 준다"].append((k, mv, evs))
+    for name in ("추천 기술을 고를 수 있다", "추천 기술이면 추천 노력치 · 성격 그대로", "추천 도구를 고를 수 있다", "모습이 바뀌는 도구는 못 고른다",
+                 "아무 기술이나 골라도 노력치 · 성격이 맞는 꼴", "안 쓰는 공격에 노력치를 안 준다"):
+        chk("%d종: %s" % (len(sets), name), not bad[name], bad[name][:4])
+    chk("종마다 고를 것이 스무 개 넘는다", min(map(len, pools.values())) > 20, min(map(len, pools.values())))
+
+    g, sp = sets["GARCHOMP"], dex.get("GARCHOMP")
+    evs, nature = cup.fit(dex, sp, g, ["DRACOMETEOR", "FIREBLAST", "EARTHPOWER", "SURF"])
+    chk("물리 추천을 특수로 바꾸면 특수공격으로 옮긴다", (evs["atk"], evs["spa"], evs["spe"], nature) == (0, 252, 252, "TIMID"), (evs, nature))
+    evs, nature = cup.fit(dex, sp, g, ["EARTHQUAKE", "OUTRAGE", "STONEEDGE", "FIREBLAST"])
+    chk("  특수를 하나 섞으면 물리 그대로, 특수공격은 안 내린다", evs["atk"] == 252 and nature not in ("ADAMANT", "JOLLY"), (evs, nature))
+    evs, nature = cup.fit(dex, dex.get("BLISSEY"), sets["BLISSEY"], ["SEISMICTOSS", "TOXIC", "SOFTBOILED", "THUNDERWAVE"])
+    chk("  내 공격을 안 쓰는 기술뿐이면 버티는 쪽", evs["hp"] == 252 and not evs["atk"] and not evs["spa"], (evs, nature))
+
+    can = pools["GARCHOMP"]
+    for name, mv, word in (("세 개", ["EARTHQUAKE", "OUTRAGE", "STONEEDGE"], "4개"), ("겹침", ["EARTHQUAKE"] * 2 + ["OUTRAGE", "STONEEDGE"], "4개"),
+                           ("없음", None, "4개"), ("못 배우는 기술", ["EARTHQUAKE", "OUTRAGE", "STONEEDGE", "SPORE"], "버섯포자"),
+                           ("없는 이름", ["EARTHQUAKE", "OUTRAGE", "STONEEDGE", "NOPE"], "쓸 수 없는"),
+                           ("공격 기술 없음", ["SWORDSDANCE", "STEALTHROCK", "TOXIC", "PROTECT"], "공격 기술")):
+        chk("거절: " + name, word in err(cup.check_moves, dex, can, mv), err(cup.check_moves, dex, can, mv))
+    hold = lambda i, k="GARCHOMP", ab="ROUGHSKIN": cup.can_hold(i, k, ab)      # noqa: E731
+    chk("못 지니는 것: 메가스톤 · 가면 · 육성 도구 · 휘석 · 남의 전용 · 없는 것", not any(map(hold, (
+        "GARCHOMPITE", "WELLSPRINGMASK", "POWERBRACER", "LUCKYEGG", "EVIOLITE", "LIGHTBALL", "ADAMANTORB", "REDORB", "NOPE"))))
+    chk("전용 도구는 그 종만, 플레이트는 아르세우스만 못 지닌다", hold("LIGHTBALL", "PIKACHU", "STATIC") and hold("ADAMANTORB", "DIALGA", "PRESSURE")
+        and hold("FLAMEPLATE") and not hold("FLAMEPLATE", "ARCEUS", "MULTITYPE"))
+    chk("부스트에너지는 고대활성 · 쿼크차지만", hold("BOOSTERENERGY", "GREATTUSK", "PROTOSYNTHESIS") and not hold("BOOSTERENERGY"))
+
+    def team(*helds):
+        return [dict(cup.mon_of(k, sets, h)) for k, h in zip(("GARCHOMP", "BLISSEY", "DIALGA"), helds)]
+    t = team("LIFEORB", "LEFTOVERS", "ADAMANTORB")
+    chk("동료의 도구를 고르면 바꿔 든다", cup.equip(t, 0, "LEFTOVERS", sets) == 1
+        and [m["held"] for m in t] == ["LEFTOVERS", "LIFEORB", "ADAMANTORB"], [m["held"] for m in t])
+    t = team("LIFEORB", "LEFTOVERS", "ADAMANTORB")
+    cup.equip(t, 2, "LEFTOVERS", sets)
+    chk("  내 전용 도구는 동료가 못 지니니 동료는 추천 도구를 받는다", t[2]["held"] == "LEFTOVERS" and t[1]["held"] in
+        tuple(sets["BLISSEY"]["items"]) + cup.SPARE_ITEMS and len(set(m["held"] for m in t)) == 3, [m["held"] for m in t])
+    t = team(None, "LEFTOVERS", "ADAMANTORB")
+    cup.equip(t, 0, "LEFTOVERS", sets)
+    chk("  빈손이었어도 동료는 빈손이 안 된다", t[1]["held"] and t[1]["held"] != "LEFTOVERS", [m["held"] for m in t])
+    chk("  빈손으로 둘 수 있다", cup.equip(t, 0, None, sets) is None and t[0]["held"] is None)
+    chk("  못 지니는 것은 까닭", "지닐 수 없는" in err(cup.equip, t, 0, "LIGHTBALL", sets))
+
+    # 아무렇게나 골라도 판이 끝까지 돈다 (엔진이 안 터진다)
+    boom = []
+    for seed in range(60):
+        rng = random.Random(seed)
+        two = []
+        for _side in range(2):
+            mons = cup.draw(sets, dex, rng)
+            for i, m in enumerate(mons):
+                m["moves"] = rng.sample(pools[m["species"]], 4)
+                m["evs"], m["nature"] = cup.fit(dex, dex.get(m["species"]), sets[m["species"]], m["moves"])
+                cup.equip(mons, i, rng.choice(cup.items_for(items, m["species"], m["ability"])), sets)
+            if len(set(m["held"] for m in mons)) != 6:
+                boom.append((seed, "도구가 겹친다"))
+            two.append(mons)
+        try:
+            lb = LB.LiveBattle(dex, (1, "a", two[0]), (2, "b", two[1]), random.Random(seed))
+            lb.start()
+            for _turn in range(160):
+                if lb.over:
+                    break
+                lb.resolve()
+        except Exception as e:                              # noqa: BLE001
+            boom.append((seed, repr(e)))
+    chk("아무 기술 · 도구로 짠 파티 60판이 탈 없이 돈다", not boom, boom[:3])
+
+
 def main():
     dex = P.Pokedex.load(os.path.join(DATA, "pokedex.json"))
     H.register_megas(dex)
@@ -255,6 +357,7 @@ def main():
     check_sets(sets, dex, read("tms.json"), read("items.json")["items"])
     check_draw(sets, dex)
     check_grade(sets, dex)
+    check_build(sets, dex, read("tms.json"), read("items.json")["items"])
     check_engine(sets, dex)
     print("\n%d 통과 / %d 실패" % (OK, FAIL))
     return 1 if FAIL else 0

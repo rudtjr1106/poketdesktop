@@ -6,7 +6,7 @@
 
 ## 규칙
 
-  · **같은 포켓몬은 누구에게나 같은 세팅이다.** 그래서 쓸모없는 기술 하나도 그 종을 뽑은 사람만의 손해다.
+  · 누구나 이 세팅으로 시작하고, 기술 · 도구는 직접 바꿀 수 있다 (common/cup.py). 안 바꾸고도 싸울 만해야 한다.
   · 기술은 레벨업(전 레벨) · 기술머신으로 배우는 것 가운데 `trainer_battle.works` 가 참인 것만. 조건이 맞아야
     되는 것(꿈먹기 · 비장의무기 · 카운터 ...)과 운에 거는 것(일격기), 쓰러지는 것(자폭류)은 뺀다 (NEVER).
   · 자속 공격 둘(타입이 둘이면 하나씩) + 견제 하나 + 변화기 또는 견제 하나.
@@ -41,6 +41,7 @@ sys.path.insert(0, ROOT)
 from common import abilities as A             # noqa: E402
 from common import attackfx as AF             # noqa: E402
 from common import battle as B                # noqa: E402
+from common import cup as CUP                 # noqa: E402
 from common import held as H                  # noqa: E402
 from common import movecalc as MC             # noqa: E402
 from common import pokelogic as P             # noqa: E402
@@ -171,10 +172,8 @@ def read(name):
 
 
 def learnset(dex, sp, tms):
-    """레벨업(전 레벨) + 기술머신으로 배우고 이 엔진에서 동작하는 기술."""
-    nos = tms["learn"].get(str(sp["num"]), [])
-    keys = set(m for _lv, m in sp["moves"]) | set(tms["tms"][str(n)]["move"] for n in nos)
-    return sorted(k for k in keys if TB.works(dex.move(k)))
+    """레벨업(전 레벨) + 기술머신으로 배우고 이 엔진에서 동작하는 기술 (사람이 고를 수 있는 것과 같다)."""
+    return CUP.pool(dex, sp, [tms["tms"][str(n)]["move"] for n in tms["learn"].get(str(sp["num"]), [])])
 
 
 def gender_of(sp):
@@ -328,7 +327,7 @@ def bulk(sp):
 
 
 # 80 · 65 · 95 만 견주었다. AI 끼리 6천 판씩 80 과 붙여 95 는 52.6% ±0.7, 65 는 50.3% ±0.6. 더 높은 값은 안 재 봤다.
-FAST = 95
+FAST = CUP.FAST
 
 
 def role_of(sp, plan):
@@ -384,34 +383,7 @@ def pick_moves(dex, sp, pool, plan, role):
     return out[:4]
 
 
-UP = {("atk", "spa"): "ADAMANT", ("spe", "spa"): "JOLLY", ("spa", "atk"): "MODEST", ("spe", "atk"): "TIMID",
-      ("atk", "def"): "LONELY", ("atk", "spd"): "NAUGHTY", ("spa", "def"): "MILD", ("spa", "spd"): "RASH",
-      ("spe", "def"): "HASTY", ("spe", "spd"): "NAIVE", ("atk", "spe"): "BRAVE", ("spa", "spe"): "QUIET",
-      ("def", "atk"): "BOLD", ("def", "spa"): "IMPISH", ("spd", "atk"): "CALM", ("spd", "spa"): "CAREFUL",
-      ("def", "spe"): "RELAXED", ("spd", "spe"): "SASSY"}
-
-
-def spread(dex, sp, moves, main, role):
-    """(노력치, 성격). 안 쓰는 공격을 내리고, 둘 다 쓰면 약한 방어(느린 쪽은 스피드)를 내린다."""
-    b = sp["base"]
-    evs = dict((k, 0) for k in P.STATS)
-    cats = set(dex.move(k)["cat"] for k in moves if MC.attacks(dex.move(k)) and k not in MC.FIXED
-               and k not in AF.ATK_BY_DEF and k not in AF.ATK_BY_FOE)
-    weak = "def" if b["def"] <= b["spd"] else "spd"
-    other = "spa" if main == "atk" else "atk"
-    unused = other if (("special" if main == "atk" else "physical") not in cats) else None
-    if role == "wall":
-        evs["hp"], evs[weak] = 252, 252
-        evs["spd" if weak == "def" else "def"] = 6
-        down = "atk" if "physical" not in cats else ("spa" if "special" not in cats else "spe")
-        return evs, UP[(weak, down)]
-    evs[main] = 252
-    if role == "fast":
-        evs["spe"], evs["hp"] = 252, 6
-        up = "spe" if 80 <= b["spe"] <= 115 else main
-        return evs, UP[(up, unused or weak)]
-    evs["hp"], evs[weak] = 252, 6
-    return evs, UP[(main, unused or ("spe" if b["spe"] <= 60 else weak))]
+spread = CUP.spread            # 기술을 직접 고른 사람의 노력치 · 성격도 같은 식이다 (common/cup.fit)
 
 
 def weak_to(dex, sp, ability):

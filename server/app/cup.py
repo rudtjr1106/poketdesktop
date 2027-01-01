@@ -4,7 +4,7 @@
     뽑기 (하루 한 번) -> 순서 정하기 -> 상대 찾기 -> 수락 -> 실시간 1:1 -> 승 · 패
     3패 · 10승 · 포기 · 이벤트 종료면 도전이 끝난다. 무승부 · 접힌 판은 세지 않는다.
 
-뽑기와 세팅은 common/cup.py (순수 계산), 판은 live.py 의 kind='cup' 이다 (메가 · Z · 테라 없음, 세 번 잇달아 시간을
+뽑기와 세팅은 common/cup.py (순수 계산 - 기술 · 도구를 직접 고르는 규칙도 거기 있다), 판은 live.py 의 kind='cup' 이다 (메가 · Z · 테라 없음, 세 번 잇달아 시간을
 넘기면 기권패, 안 나온 상대는 가린다).
 
 ## 승패는 끝난 판을 보고 센다
@@ -32,9 +32,10 @@ import threading
 import time
 
 from common import cup as C
+from common import held as H
 from common import pokelogic as P
 
-from . import config, db, deps, eggs, items, live, pvp, season, social, visit
+from . import config, db, deps, eggs, items, live, pvp, season, social, tms, visit
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 KIND = "cup"
@@ -196,6 +197,62 @@ def reorder(uid, order):
     if _fighting(uid):
         raise ValueError("배틀 중에는 순서를 바꿀 수 없습니다.")
     db.run("UPDATE cup_run SET ord=? WHERE id=?", (json.dumps(order), run["id"]))
+
+
+# ---------------------------------------------------------------- 기술 · 도구 고르기
+def _editable(uid, idx, now=None):
+    """지금 고칠 수 있는 도전. 못 고치면 까닭."""
+    settle(uid, now)
+    run = active(uid)
+    if not run:
+        raise LookupError("진행 중인 도전이 없습니다.")
+    if run["opened"] < C.TEAM:
+        raise ValueError("뽑은 포켓몬을 모두 열어 주세요.")
+    if not 0 <= int(idx) < C.TEAM:
+        raise ValueError("여섯 마리 중에서 골라 주세요.")
+    if _playing(run) or _fighting(uid):
+        raise ValueError("배틀 중에는 기술과 도구를 바꿀 수 없습니다.")
+    with _lock:
+        if uid in _wait or uid in _in:
+            raise ValueError("상대를 찾는 중에는 바꿀 수 없습니다. 먼저 [그만 찾기]를 눌러 주세요.")
+    return run
+
+
+def _moves_for(sp):
+    every = tms.all_tms()
+    return C.pool(deps.dex(), sp, [every[n]["move"] for n in tms.learnable(sp["num"]) if n in every])
+
+
+def choices(uid, idx, now=None):
+    """한 마리가 고를 수 있는 기술 · 도구와 추천 세팅. 도구의 by 는 지금 지닌 동료의 자리."""
+    run = _editable(uid, idx, now)
+    mons, idx = _mons(run), int(idx)
+    mon, catalog = mons[idx], items.catalog()
+    by = dict((m["held"], i) for i, m in enumerate(mons) if m.get("held") and i != idx)
+    rec = sets()[mon["species"]]
+    return {"idx": idx, "mon": card(mon), "moves": _moves_for(deps.dex().get(mon["species"])),
+            "rec": dict((k, rec[k]) for k in ("moves", "items", "evs", "nature")),
+            "items": [{"id": k, "kr": items.name_of(k), "note": H.effect_note(k), "group": H.group(k), "by": by.get(k)}
+                      for k in C.items_for(catalog, mon["species"], mon["ability"])]}
+
+
+def build(uid, idx, moves, held, now=None):
+    """기술 넷과 도구를 정한다. 성격 · 노력치는 기술에 맞춰 바뀐다 (C.fit). 다음에 열리는 판부터 쓴다."""
+    for _try in range(5):
+        run = _editable(uid, idx, now)
+        mons = _mons(run)
+        mon = mons[int(idx)]
+        sp = deps.dex().get(mon["species"])
+        C.check_moves(deps.dex(), _moves_for(sp), moves)
+        C.equip(mons, int(idx), held or None, sets())
+        mon["moves"] = list(moves)
+        mon["evs"], mon["nature"] = C.fit(deps.dex(), sp, sets()[mon["species"]], moves)
+        # 읽은 뒤에 다른 요청이 고쳤으면 다시 - 두 창에서 같이 바꿔도 같은 도구가 둘이 되지 않는다
+        cur = db.run("UPDATE cup_run SET team=? WHERE id=? AND team=? AND state='active'",
+                     (json.dumps(mons), run["id"], run["team"]))
+        if getattr(cur, "rowcount", 1) != 0:
+            return
+    raise ValueError("잠시 뒤에 다시 시도해 주세요.")
 
 
 def _end(run, why, now=None):
@@ -604,7 +661,7 @@ def card(mon):
     sp = dex.get(mon["species"])
     return {"species": mon["species"], "num": sp["num"], "name": sp["kr"], "gen": sp.get("gen"), "grade": C.grade(sp),
             "typeIds": list(sp["types"]), "types": [dex.type_name(x) for x in sp["types"]],
-            "nature": mon["nature"], "ability": mon["ability"], "abilityKr": dex.ability_name(mon["ability"]),
+            "nature": mon["nature"], "evs": dict(mon["evs"]), "ability": mon["ability"], "abilityKr": dex.ability_name(mon["ability"]),
             "held": mon.get("held"), "heldKr": items.name_of(mon["held"]) if mon.get("held") else None,
             "canClaim": mon["species"] != config.EVENT_SPECIES,
             "moves": [{"key": m, "kr": dex.move_name(m), "type": (dex.move(m) or {}).get("type"),

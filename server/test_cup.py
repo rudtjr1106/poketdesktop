@@ -8,6 +8,7 @@
 무엇을 못 박나:
   1. 뽑기는 하루(KST) 한 번. 도전이 남아 있으면 다음 날도 못 뽑는다. 동시에 눌러도 하나. 다시 물어도 같은 여섯 마리.
   2. 순서는 0~5 를 한 번씩. 싸우는 중에는 순서도 포기도 안 된다. 다 열기 전에는 상대를 못 찾는다.
+     기술 · 도구는 직접 고른다: 그 종이 쓸 수 있는 것만, 파티에 같은 도구는 하나, 찾는 중 · 배틀 중에는 안 된다.
   3. 매칭: 기다린 시간에 따라 승수 차이 0 → 1 → 3 → 누구나. 후보가 여럿이면 승수, 전력이 가까운 쪽. 같은 두 사람은
      하루 한 번. 막은 사이 · 앱을 끈 사람 · 10분 지난 사람은 안 붙는다.
   4. 둘 다 받아야 열린다. 안 받으면 패가 아니라 대기열에서 빠지고, 받은 쪽은 기다린 시간을 지닌 채 돌아간다.
@@ -191,6 +192,71 @@ def draws():
     chk("같은 날에는 다시 못 뽑는다", "오늘은 이미" in err(cup.draw, u, at(5, 23)) and not st["canDraw"] and st["nextDrawIn"] == 3600,
         st["nextDrawIn"])
     chk("  자정이 지나면 뽑는다", cup.state(u, at(6, 0, 1))["canDraw"])
+
+
+def builds():
+    print("=== 2-2. 기술 · 도구 고르기 ===")
+    n = at(4)
+    uid = player(n)
+    was = cup._mons(run_of(uid))
+    c = cup.choices(uid, 2, n)
+    mine = was[2]
+    chk("고를 것이 온다 (추천 · 지금 · 동료가 지닌 것)", c["mon"]["species"] == mine["species"] and set(mine["moves"]) <= set(c["moves"])
+        and len(c["moves"]) > 20 and len(c["items"]) > 100 and set(c["rec"]["moves"]) == set(mine["moves"])
+        and dict((i["id"], i["by"]) for i in c["items"]).get(was[0]["held"], 0) == 0
+        and all(i["kr"] and i["note"] for i in c["items"]), (len(c["moves"]), len(c["items"])))
+    hit = [m for m in c["moves"] if cup.C.MC.attacks(deps.dex().move(m)) and m not in mine["moves"]]
+    new = hit[:2] + [m for m in c["moves"] if m not in hit and m not in mine["moves"]][:2]
+    free = next(i["id"] for i in c["items"] if i["by"] is None and i["id"] != mine["held"])
+    cup.build(uid, 2, new, free, n)
+    now_ = cup._mons(run_of(uid))
+    chk("바꾼 대로 저장되고 나머지 다섯은 그대로", now_[2]["moves"] == new and now_[2]["held"] == free
+        and [m for i, m in enumerate(now_) if i != 2] == [m for i, m in enumerate(was) if i != 2])
+    chk("성격 · 노력치가 따라오고 특성은 그대로", (now_[2]["evs"], now_[2]["nature"]) == C.fit(
+        deps.dex(), deps.dex().get(mine["species"]), cup.sets()[mine["species"]], new) and now_[2]["ability"] == mine["ability"])
+    chk("  상태에도 실린다", [m["key"] for m in cup.state(uid, n)["run"]["team"][2]["moves"]] == new
+        and cup.state(uid, n)["run"]["team"][2]["evs"] == now_[2]["evs"])
+    cup.build(uid, 2, new, now_[4]["held"], n)
+    sw = cup._mons(run_of(uid))
+    chk("동료가 지닌 도구를 고르면 겹치지 않는다", sw[2]["held"] == now_[4]["held"] and len(set(m["held"] for m in sw)) == 6,
+        [m["held"] for m in sw])
+    keep = run_of(uid)["team"]
+    for name, args, word in (("못 배우는 기술", (2, new[:3] + ["NOPE"], free), "쓸 수 없는"), ("세 개", (2, new[:3], free), "4개"),
+                             ("없는 도구", (2, new, "NOPE"), "지닐 수 없는"), ("없는 자리", (6, new, free), "여섯"),
+                             ("음수 자리", (-1, new, free), "여섯")):
+        chk("거절: " + name, word in err(cup.build, uid, *args, n), err(cup.build, uid, *args, n))
+    chk("  거절하면 아무것도 안 바뀐다", run_of(uid)["team"] == keep)
+    # 읽고 쓰는 사이에 다른 창이 바꿨다
+    real, hits = C.fit, []
+
+    def slow(*a):
+        if not hits:
+            hits.append(1)
+            cup.build(uid, 3, sw[3]["moves"], "LEFTOVERS", n)
+        return real(*a)
+    cup.C.fit = slow
+    cup.build(uid, 2, new, "LEFTOVERS", n)
+    cup.C.fit = real
+    both = cup._mons(run_of(uid))
+    chk("두 창에서 같은 도구를 골라도 하나만 지닌다", both[2]["held"] == "LEFTOVERS" and len(set(m["held"] for m in both)) == 6,
+        [m["held"] for m in both])
+
+    shut = TL.mkuser("덜연이", mons=1)
+    chk("도전이 없으면 못 고른다", bool(err(cup.choices, shut, 0, n)))
+    cup.draw(shut, n, random.Random(1))
+    chk("다 열기 전에는 못 고른다", "모두 열어" in err(cup.build, shut, 0, new, free, n))
+    clear()
+    seek(uid, n, 0)
+    chk("상대를 찾는 중에는 못 바꾼다", "찾는 중" in err(cup.build, uid, 2, new, free, n))
+    foe = player(n)
+    row = fight(uid, foe, n)
+    chk("배틀 중에는 못 바꾼다", "배틀 중" in err(cup.build, uid, 2, new, free, n), err(cup.build, uid, 2, new, free, n))
+    d = json.loads(row["data"])
+    text = json.dumps(d)
+    chk("판에는 바꾼 기술 · 도구로 나간다", all(m in text for m in new) and "LEFTOVERS" in text)
+    live.act(foe, "forfeit", None)
+    chk("판이 끝나면 다시 바꿀 수 있다", err(cup.build, uid, 2, both[2]["moves"], free, n) == "")
+    clear()
 
 
 def match():
@@ -459,6 +525,7 @@ def main():
     season.SEASON = 9
     CLOCK[0] = at(4)
     draws()
+    builds()
     match()
     results()
     review()

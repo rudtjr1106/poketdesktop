@@ -5,6 +5,8 @@
     POST /api/cup/draw       여섯 마리를 뽑는다 (하루 한 번)
     POST /api/cup/open       {n} 장까지 열어 봤다
     POST /api/cup/order      {order: [0~5 여섯 개]} 나가는 순서
+    GET  /api/cup/choices    ?idx=0~5  한 마리가 고를 수 있는 기술 · 도구, 추천 세팅 (이것만 꼴이 다르다)
+    POST /api/cup/build      {idx, moves: [넷], held: 도구 | null}  기술 · 도구를 정한다
     POST /api/cup/seek       {on} 상대 찾기를 켠다 / 끈다
     POST /api/cup/answer     {accept} 찾은 상대를 받는다 / 안 받는다
     POST /api/cup/giveup     도전을 포기한다
@@ -12,7 +14,7 @@
 
 어느 것이든 답은 GET 과 같은 꼴이다 (claim 은 mon 이 더 붙는다). 못 하면 409(까닭), 없는 것이면 404.
 """
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -28,6 +30,12 @@ class OpenIn(BaseModel):
 
 class OrderIn(BaseModel):
     order: List[int] = []
+
+
+class BuildIn(BaseModel):
+    idx: int = -1
+    moves: List[str] = []
+    held: Optional[str] = None
 
 
 class SeekIn(BaseModel):
@@ -71,6 +79,21 @@ def open_card(body: OpenIn, ctx=Depends(deps.current)):
 @router.post("/api/cup/order")
 def order(body: OrderIn, ctx=Depends(deps.current)):
     return _do(ctx, cup.reorder, body.order)
+
+
+@router.get("/api/cup/choices")
+def choices(idx: int = -1, ctx=Depends(deps.current)):
+    try:
+        return cup.choices(ctx["user"]["id"], idx)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/api/cup/build")
+def build(body: BuildIn, ctx=Depends(deps.current)):
+    return _do(ctx, cup.build, body.idx, body.moves, body.held)
 
 
 @router.post("/api/cup/seek")

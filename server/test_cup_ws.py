@@ -159,6 +159,14 @@ def main():
         chk("여섯 장을 다 열었다", [m["species"] for m in r["run"]["team"]] == [m["species"] for m in drawn] and r["run"]["next"] is None, r["run"])
         st, r = a.go("order", {"order": [5, 0, 1, 2, 3, 4]})
         chk("순서를 바꾼다", st == 200 and r["run"]["order"] == [5, 0, 1, 2, 3, 4], (st, r))
+        st, r = call("GET", "/api/cup/choices?idx=5", token=a.tok)
+        new = [m for m in r["moves"] if m not in r["rec"]["moves"]][:3] + r["rec"]["moves"][:1]
+        chk("한 마리가 고를 수 있는 기술 · 도구가 온다", st == 200 and len(r["moves"]) > 20 and len(r["items"]) > 100, (st, str(r)[:200]))
+        st, got = a.go("build", {"idx": 5, "moves": new, "held": None})
+        chk("기술을 바꾸고 빈손으로", st == 200 and [m["key"] for m in got["run"]["team"][5]["moves"]] == new
+            and got["run"]["team"][5]["held"] is None, (st, str(got)[:200]))
+        chk("  안 되는 것은 까닭과 함께 409", a.go("build", {"idx": 5, "moves": new[:2], "held": None})[0] == 409
+            and call("GET", "/api/cup/choices?idx=9", token=a.tok)[0] == 409)
         for u in (b, c, d, e):
             u.ready()
 
