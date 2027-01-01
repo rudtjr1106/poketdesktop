@@ -1,37 +1,36 @@
 # -*- coding: utf-8 -*-
 """랜덤 배틀컵의 뽑기 연출 (시즌 9) - 여섯 장을 한 장씩 연다. 탭(ui_cup.CupPane)이 띄운다.
 
-    빛기둥(등급 색) -> 세대 · 지방 -> 타입(하나씩) -> 실루엣 -> 공개      한 장 4초쯤, S 등급은 더 끈다
+    카드가 힘을 모은다 -> 세대 · 지방 -> 타입(하나씩) -> 실루엣 -> 공개      S 는 화면이 갈라지고 걸어 나온다
 
 종족값이 낮은 것부터 열려서 가장 센 카드가 마지막이다 (서버가 그 차례로 준다). 누르면 다음 단계로, [모두 열기] 는 한 번에
 끝낸다. 결과는 뽑는 순간 서버가 정해 두었고, 앱은 **다음에 열 카드 한 장만** 받는다 (run.next). 공개할 때 서버에 '몇 장까지
 열었다' 고 적고, 그 답으로 다음 카드를 받는다 - 그래서 보다 꺼도 그 자리부터 이어진다.
 
-그리는 법은 랜덤 캡슐 창(ui_gacha.py)과 같다: 빛은 캔버스 도형, 그림은 도트 한 장과 그 실루엣 한 장뿐이다 (맥 Tk 는 움직이는
-큰 그림이 느리다). 실루엣은 도트의 투명도로 만든다.
+여기에는 차례 · 서버 · 창만 있다. 그림은 cup_stage.py 가 장마다 한 장(PIL)으로 그리고, Screen 이 올린다: 맥은 CALayer
+(fx_raster 의 길 - Tk 는 움직이는 큰 그림이 느리다), 나머지는 Tk 그림 항목. 그리는 데 오래 걸리는 PC 에서는 그림을 작게
+그려 늘린다 (LEVELS) - 모든 장면이 시간의 함수라 느려도 길어지지는 않는다.
 """
-import math
+import sys
 import time
 import tkinter as tk
+from types import SimpleNamespace
 
 from PIL import Image, ImageTk
 
-from . import sprite_cache, sprites
+from . import cup_stage as S
+from . import fx_raster, sprite_cache, sprites
 from . import ui_common as U
 from .ui_common import run_async
 
-W, H = 520, 600                          # 캔버스 (논리 px)
-CX, CY = 260, 230                        # 카드 가운데
-CARD = (110, 50, 410, 410)               # 카드 네모
-FRAME_MS = 33
-BG = "#0d0a1c"
-INK = "#15112b"
-GRADE = {"S": ("#ff7ac8", "#ffd1ec"), "A": ("#f4c542", "#fff0b8"), "B": ("#4f9dff", "#cfe4ff"), "C": ("#aab3c8", "#eef1f7")}
-RAINBOW = ("#ff6e9f", "#ffb347", "#ffe66b", "#78dc8c", "#5aaaff", "#be78ff")
+W, H = S.W, S.H                          # 그림판 (논리 px)
+FRAME_MS = 30
+LEVELS = (1.0, 0.75, 0.55)               # 창 크기의 몇 배로 그리나
+SLOW_MS = 42                             # 한 장에 이보다 걸리면 한 단계 작게
+REST = 6.0                               # 다 연 뒤 이만큼 움직이고 멈춘다 (켜 두고 일하는 프로그램이다)
+BG = "#0a0718"
 REGION = {1: "관동", 2: "성도", 3: "호연", 4: "신오", 5: "하나", 6: "칼로스", 7: "알로라", 8: "가라르", 9: "팔데아"}
 HISUI = range(899, 906)                  # 8세대지만 히스이에서 처음 나온 종
-SEC = {"beam": 0.9, "gen": 0.8, "type": 0.6, "sil": 0.8, "show": 1.3}
-SEC_S = {"beam": 1.3, "sil": 1.7, "show": 2.0}      # S 등급은 한 박자 더
 
 
 # ---------------------------------------------------------------- 순수 (검사가 바로 본다)
@@ -41,27 +40,63 @@ def region_of(num, gen):
 
 def steps_of(card):
     """[(단계, 초)] - 타입이 둘이면 하나씩 두 번."""
-    s = dict(SEC, **(SEC_S if card.get("grade") == "S" else {}))
-    return ([("beam", s["beam"]), ("gen", s["gen"])] + [("type", s["type"])] * max(1, len(card.get("types") or []))
-            + [("sil", s["sil"]), ("show", s["show"])])
+    return S.beats(card.get("grade"), len(card.get("types") or []))
 
 
-def silhouette(im, color=(8, 6, 18)):
-    """도트의 모양대로 한 빛깔 (RGBA)."""
-    out = Image.new("RGBA", im.size, color + (0,))
-    out.putalpha(im.convert("RGBA").getchannel("A"))
-    return out
+def read_art(path):
+    """도트 파일 -> (프레임, 프레임마다 ms). 빈 가장자리는 잘라 낸다."""
+    frames, durs = sprites.read_frames(path)
+    box = sprites.union_bbox(frames)
+    return [f.crop(box) for f in frames], durs
 
 
-def ease(t):
-    t = max(0.0, min(1.0, t))
-    return 1 - (1 - t) ** 3
+# ---------------------------------------------------------------- 화면에 올리기
+class Screen(object):
+    """캔버스에 그림을 올린다. 재 보고 느리면 작게 그린다."""
 
+    def __init__(self, cv, k):
+        self.cv, self.k = cv, k
+        self.size = (int(round(W * k)), int(round(H * k)))
+        self.level = len(LEVELS) - 1 if fx_raster.HEALTH["off"] else 0      # 배틀 연출이 버거웠던 PC
+        self.took = []
+        self.board = S.Board(k * LEVELS[self.level])
+        self.item = self.photo = None
+        self.layer = None                # (올리기, 닫기) - 맥. 창이 뜬 뒤에 붙인다
+        self.tried = False
 
-def mix(a, b, t):
-    """두 '#rrggbb' 사이."""
-    x, y = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b)]
-    return "#%02x%02x%02x" % tuple(int(p + (q - p) * max(0.0, min(1.0, t))) for p, q in zip(x, y))
+    def _mac(self):
+        """창이 떠 있으면 한 번만 레이어를 붙여 본다."""
+        if not self.tried and self.cv.winfo_ismapped():
+            self.tried = True
+            if sys.platform == "darwin":
+                self.layer = fx_raster._mac_layer(self.cv, SimpleNamespace(ox=0, oy=0, k=1.0, size=self.size, pixel=False))
+        return self.layer
+
+    def show(self, im):
+        if self._mac() is not None:
+            return self.layer[0](im.convert("RGBA"))             # 작게 그린 것은 레이어가 늘린다
+        if im.size != self.size:
+            im = im.resize(self.size, Image.BILINEAR)
+        if self.photo is None:
+            self.photo = ImageTk.PhotoImage(im, master=self.cv)
+            self.item = self.cv.create_image(0, 0, image=self.photo, anchor="nw")
+        else:
+            self.photo.paste(im)
+
+    def note(self, ms):
+        """한 장에 걸린 시간. 열 장의 가운데 값이 느리면 한 단계 작게."""
+        self.took.append(ms)
+        if len(self.took) < 10:
+            return
+        mid, self.took = sorted(self.took)[5], []
+        if mid > SLOW_MS and self.level + 1 < len(LEVELS):
+            self.level += 1
+            self.board = S.Board(self.k * LEVELS[self.level])
+
+    def close(self):
+        if self.layer is not None:
+            self.layer[1]()
+        self.layer = self.photo = None
 
 
 # ---------------------------------------------------------------- 창
@@ -78,9 +113,11 @@ class DrawWindow(object):
         self.card = None
         self.steps, self.at = [], 0
         self.t0 = time.monotonic()
-        self.arts = {}                   # 번호 -> 도트 (RGBA) / None = 못 받음
-        self.photos = {}
-        self.slots = []
+        self.arts = {}                   # 번호 -> (프레임, ms) / None = 못 받음
+        self.face = None                 # 지금 카드의 그림 재료 (cup_stage.Card)
+        self.top = ""                    # 맨 위의 한 줄
+        self.warn = ""                   # 연결이 끊겼을 때 그 자리에
+        self.button = "모두 열기"
         self.finished = False
         self._waiting = False            # 다음 카드를 서버에 묻는 중
         self._want = 0                   # 마지막으로 적어 달라고 한 장 수 (늦게 온 옛 답은 버린다)
@@ -92,13 +129,13 @@ class DrawWindow(object):
         U.style_window(self.win, "포켓몬 뽑기", int(W * s), int(H * s))
         self.win.configure(bg=BG)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
-        self.cv = tk.Canvas(self.win, width=int(W * s), height=int(H * s), bg=BG, highlightthickness=0, bd=0)
+        self.cv = tk.Canvas(self.win, width=int(round(W * s)), height=int(round(H * s)), bg=BG, highlightthickness=0, bd=0)
         self.cv.pack()
+        self.screen = Screen(self.cv, s)
         self.cv.bind("<Button-1>", self._click)
         self.win.bind("<space>", lambda _e: self.skip())
         self.win.bind("<Return>", lambda _e: self.skip())
         self.win.bind("<Escape>", lambda _e: self.close())
-        self._floor()
         for c in self.done_cards:
             self._load(c)
         self.begin(run.get("next"))
@@ -111,39 +148,7 @@ class DrawWindow(object):
         except tk.TclError:
             pass
 
-    # ---------------- 자리 ----------------
-    def p(self, *v):
-        return [x * self.s for x in v]
-
-    def font(self, n, black=True):
-        return (U.FAMILY_BLACK if black else U.FAMILY, -max(9, int(n * self.s)))
-
-    def _floor(self):
-        """움직이지 않는 것: 아래 여섯 칸과 단추."""
-        cv = self.cv
-        for i in range(self.size):
-            x = CX + (i - (self.size - 1) / 2.0) * 76
-            cv.create_rectangle(*self.p(x - 34, 436, x + 34, 504), fill=INK, outline="#2f2852", width=2, tags=("slot%d" % i,))
-            cv.create_text(*self.p(x, 470), text=str(i + 1), fill="#443b70", font=self.font(18), tags=("slotno%d" % i,))
-            self.slots.append(x)
-        cv.create_rectangle(*self.p(170, 536, 350, 578), fill="#2a2350", outline="#5a4fa0", width=2, tags=("btn",))
-        cv.create_text(*self.p(CX, 557), text="모두 열기", fill="#ffffff", font=self.font(15), tags=("btn", "btntext"))
-        cv.create_text(*self.p(CX, 24), text="", fill="#9b92c8", font=self.font(13, False), tags=("top",))
-
-    def _slot(self, i, c):
-        """연 카드를 아래 칸에 넣는다."""
-        color = GRADE.get(c.get("grade"), GRADE["C"])[0]
-        self.cv.itemconfigure("slot%d" % i, outline=color)
-        self.cv.delete("slotart%d" % i)
-        ph = self._photo(c, 60, "slot")
-        x, y = self.p(self.slots[i], 470)
-        if ph is not None:
-            self.cv.itemconfigure("slotno%d" % i, text="")
-            self.cv.create_image(x, y, image=ph, tags=("slotart%d" % i,))
-        else:
-            self.cv.itemconfigure("slotno%d" % i, text=(c.get("name") or "?")[:4], fill=color, font=self.font(12))
-
-    # ---------------- 그림 ----------------
+    # ---------------- 도트 ----------------
     def _load(self, c):
         num = c.get("num")
         if not num or num in self.arts:
@@ -151,36 +156,23 @@ class DrawWindow(object):
 
         def work():
             path = sprite_cache.ensure(self.app.api, num, False)
-            if not path:
-                return None
-            box = int(200 * self.s)
-            anim = sprites.load_animation(path, box, 0.2, 6.0, max_frames=1, max_size=(int(230 * self.s), box))
-            return sprites.to_rgba(anim.frames[sprites.LEFT][0], anim.key)
+            return read_art(path) if path else None
 
-        def done(im, err):
+        def done(art, err):
             if not self.alive:
                 return
-            self.arts[num] = None if err else im
-            for i, x in enumerate(self.done_cards):
-                if x.get("num") == num:
-                    self._slot(i, x)
+            self.arts[num] = None if err else art
+            if self.face is not None and self.card and self.card.get("num") == num and self.arts[num]:
+                self.face.set_art(*self.arts[num])
         run_async(self.root, work, done)
 
-    def _photo(self, c, box, kind):
-        """도트 그림 (kind: show / sil / slot). 아직 없거나 못 받았으면 None."""
-        num = c.get("num")
-        im = self.arts.get(num)
-        if im is None:
-            return None
-        key = (num, kind)
-        if key not in self.photos:
-            if kind == "slot":
-                im = im.copy()
-                im.thumbnail((int(box * self.s), int(box * self.s)), Image.LANCZOS)
-            elif kind == "sil":
-                im = silhouette(im)
-            self.photos[key] = ImageTk.PhotoImage(im)
-        return self.photos[key]
+    def _slots(self):
+        """아래 칸에 넣을 것: 연 카드들의 (등급, 도트, 이름)."""
+        out = []
+        for c in self.done_cards:
+            art = self.arts.get(c.get("num"))
+            out.append((c.get("grade"), art[0][0] if art else None, c.get("name") or c.get("species") or "?"))
+        return out
 
     # ---------------- 흐름 ----------------
     def begin(self, card):
@@ -189,9 +181,10 @@ class DrawWindow(object):
         if not card:
             return self.finish()
         self._load(card)
+        self.face = S.Card(card, *(self.arts.get(card.get("num")) or ()), region=region_of(card.get("num"), card.get("gen")))
         self.steps, self.at = steps_of(card), 0
         self.t0 = time.monotonic()
-        self.cv.itemconfigure("top", text="%d / %d" % (len(self.done_cards) + 1, self.size))
+        self.top = "%d / %d" % (len(self.done_cards) + 1, self.size)
 
     def stage(self):
         return self.steps[self.at][0] if self.card and self.at < len(self.steps) else None
@@ -224,10 +217,10 @@ class DrawWindow(object):
             if not self.alive or n != self._want:
                 return
             if err:
-                self.cv.itemconfigure("top", text="연결이 불안정합니다. 다시 시도하는 중입니다.")
+                self.warn = "연결이 불안정합니다. 다시 시도하는 중입니다."
                 self._retry = self.root.after(2000, lambda: self.alive and self._opened(n))
                 return
-            self.state = r
+            self.state, self.warn = r, ""
             nxt = ((r or {}).get("run") or {}).get("next")
             if nxt:
                 self._load(nxt)              # 그림을 미리
@@ -241,7 +234,6 @@ class DrawWindow(object):
     def _advance(self):
         """공개까지 끝난 카드를 아래 칸에 넣고 다음 카드로."""
         self.done_cards.append(self.card)
-        self._slot(len(self.done_cards) - 1, self.card)
         self.begin(((self.state or {}).get("run") or {}).get("next"))
 
     def open_all(self):
@@ -251,32 +243,23 @@ class DrawWindow(object):
         if self._all:
             return
         self._all, self.card = True, None
-        self.cv.delete("fx")
-        self.cv.itemconfigure("btntext", text="여는 중...")
+        self.top, self.button = "", "여는 중..."
         self._opened(self.size)
 
     def _all_open(self):
         self.done_cards = list(((self.state or {}).get("run") or {}).get("team") or [])
-        for i, c in enumerate(self.done_cards):
+        for c in self.done_cards:
             self._load(c)
-            self._slot(i, c)
         self.finish()
 
     def finish(self):
         self.card, self.finished = None, True
-        self.cv.delete("fx")
-        self.cv.itemconfigure("top", text="")
-        self.cv.itemconfigure("btntext", text="파티 보기")
-        n = dict((g, sum(1 for c in self.done_cards if c.get("grade") == g)) for g in "SABC")
-        self.cv.create_text(*self.p(CX, 190), text="여섯 마리가 모였습니다", fill="#ffffff", font=self.font(26), tags=("fx",))
-        self.cv.create_text(*self.p(CX, 236), text="   ".join("%s %d" % (g, n[g]) for g in "SABC" if n[g]), fill="#cfc8f5",
-                            font=self.font(18), tags=("fx",))
-        self.cv.create_text(*self.p(CX, 272), text="순서를 정하고 상대를 찾아 보세요", fill="#9b92c8", font=self.font(14, False),
-                            tags=("fx",))
+        self.top, self.button = "", "파티 보기"
+        self.t0 = time.monotonic()
 
     def _click(self, e):
         x, y = e.x / self.s, e.y / self.s
-        if 170 <= x <= 350 and 536 <= y <= 578:
+        if S.BTN[0] <= x <= S.BTN[2] and S.BTN[1] <= y <= S.BTN[3]:
             return self.open_all()
         self.skip()
 
@@ -285,104 +268,36 @@ class DrawWindow(object):
         self._job = None
         if not self.alive:
             return
-        if self.card is not None:
-            now = time.monotonic()
-            if not self._waiting and now - self.t0 >= self.steps[self.at][1]:
-                self._next()
-            if self.card is not None:
-                self.paint(now - self.t0)
-        self._job = self.root.after(FRAME_MS, self._tick)
+        start = time.perf_counter()
+        try:
+            self._step(start)
+        finally:                             # 한 장이 잘못돼도 차례는 이어진다 - 창이 굳으면 카드를 못 연다
+            if self.alive:
+                spent = int((time.perf_counter() - start) * 1000)
+                self._job = self.root.after(max(4, FRAME_MS - spent), self._tick)
+
+    def _step(self, start):
+        now = time.monotonic()
+        if self.card is not None and not self._waiting and now - self.t0 >= self.steps[self.at][1]:
+            self._next()
+        if self.alive and not (self.finished and now - self.t0 > REST):
+            self.paint(time.monotonic() - self.t0)
+            self.screen.note((time.perf_counter() - start) * 1000)
 
     def paint(self, t):
-        """지금 단계의 t 초 때를 그린다. 도형 서른 개쯤을 지우고 다시 그린다."""
-        cv, c, st = self.cv, self.card, self.stage()
-        cv.delete("fx")
-        main, light = GRADE.get(c.get("grade"), GRADE["C"])
-        rainbow = c.get("grade") == "S"
-        self._beam(t if st == "beam" else 9.0, main, rainbow)
-        x0, y0, x1, y1 = CARD
-        if st == "beam":
-            return
-        cv.create_rectangle(*self.p(x0, y0, x1, y1), fill=INK, outline=main, width=max(2, 3 * self.s), tags=("fx",))
-        if rainbow:
-            for i, col in enumerate(RAINBOW):
-                a = x0 + (x1 - x0) * i / 6.0
-                cv.create_line(*self.p(a, y0, a + 50, y0), fill=col, width=4 * self.s, tags=("fx",))
-                cv.create_line(*self.p(a, y1, a + 50, y1), fill=RAINBOW[(i + 3) % 6], width=4 * self.s, tags=("fx",))
-        gen = "%d세대" % c["gen"] if c.get("gen") else ""
-        reg = region_of(c.get("num"), c.get("gen"))
-        types = list(zip(c.get("types") or [], c.get("typeIds") or []))
-        if st == "gen":
-            k = ease(t / 0.3)
-            cv.create_text(*self.p(CX, CY - 14 + (1 - k) * 40), text=gen, fill=mix(INK, "#ffffff", k), font=self.font(46),
-                           tags=("fx",))
-            cv.create_text(*self.p(CX, CY + 38 + (1 - k) * 40), text=reg, fill=mix(INK, light, k), font=self.font(24),
-                           tags=("fx",))
-            return
-        cv.create_text(*self.p(CX, y0 + 24), text="%s  %s" % (gen, reg), fill=light, font=self.font(14), tags=("fx",))
-        if st == "type":
-            seen = sum(1 for n, _s in self.steps[:self.at] if n == "type") + 1
-            for i, (kr, tid) in enumerate(types[:seen]):
-                k = ease(t / 0.25) if i == seen - 1 else 1.0
-                y = CY + (i - (len(types) - 1) / 2.0) * 74
-                self._pill(CX, y, kr, U.TYPE_COLOR.get(tid, U.BG3), 1.6 - 0.6 * k, 26)
-            return
-        if st == "show":
-            self._rays(t, main, rainbow)     # 글과 타입보다 뒤에
-        for i, (kr, tid) in enumerate(types):
-            self._pill(CX + (i - (len(types) - 1) / 2.0) * 84, y0 + 56, kr, U.TYPE_COLOR.get(tid, U.BG3), 1.0, 13)
-        if st == "sil":
-            r = 70 + 26 * abs(math.sin(t * 4))
-            cv.create_oval(*self.p(CX - r, CY - r, CX + r, CY + r), fill=mix(INK, main, 0.75), outline="", tags=("fx",))
-            ph = self._photo(c, 0, "sil")
-            if ph is not None:
-                cv.create_image(*self.p(CX, CY + 10), image=ph, tags=("fx",))
-            else:
-                cv.create_text(*self.p(CX, CY), text="?", fill=BG, font=self.font(90), tags=("fx",))
-            return
-        ph = self._photo(c, 0, "show")
-        if ph is not None:
-            cv.create_image(*self.p(CX, CY + 10), image=ph, tags=("fx",))
-        cv.create_text(*self.p(CX, y1 - 46), text=c.get("name") or c.get("species") or "?", fill="#ffffff", font=self.font(26),
-                       tags=("fx",))
-        cv.create_text(*self.p(CX, y1 - 18), text="%s 등급" % (c.get("grade") or "?"), fill=light, font=self.font(14), tags=("fx",))
-        if t < 0.22:                         # 열리는 순간의 흰 빛 - 카드 위를 덮었다 옆으로 걷힌다
-            k = t / 0.22
-            half = (x1 - x0) / 2.0 * (1 - k)
-            cv.create_rectangle(*self.p(CX - half, y0, CX + half, y1), fill="#ffffff", outline="", tags=("fx",))
-
-    def _beam(self, t, main, rainbow):
-        """등급 색 빛기둥. 가늘게 서서 넓어진다 (S 는 여섯 빛깔로 갈라진다)."""
-        k = ease(t / 0.7)
-        half = 6 + 94 * k
-        for i in range(6):
-            w = half * (1 - i / 6.0)
-            col = mix(BG, main, 0.12 + 0.13 * i)
-            self.cv.create_polygon(*self.p(CX - w * 0.6, 0, CX + w * 0.6, 0, CX + w, 424, CX - w, 424), fill=col, outline="",
-                                   tags=("fx",))
-        if rainbow and t > 0.45:
-            u = half / 3.0
-            for i, col in enumerate(RAINBOW):
-                x = CX + (i - 3) * u
-                self.cv.create_polygon(*self.p(x * 0.6 + CX * 0.4, 0, (x + u) * 0.6 + CX * 0.4, 0, x + u, 424, x, 424),
-                                       fill=mix(BG, col, 0.75), outline="", tags=("fx",))
-        self.cv.create_line(*self.p(CX, 0, CX, 424), fill="#ffffff", width=max(1, (5 - 3 * k) * self.s), tags=("fx",))
-
-    def _rays(self, t, main, rainbow):
-        """공개 뒤에서 도는 빛살."""
-        for i in range(10):
-            a = t * 0.5 + i * math.pi / 5
-            col = mix(INK, RAINBOW[i % 6] if rainbow else main, 0.38)
-            pts = [CX, CY]
-            for d in (-0.13, 0.13):
-                pts += [CX + 140 * math.cos(a + d), CY + 140 * math.sin(a + d)]
-            self.cv.create_polygon(*self.p(*pts), fill=col, outline="", tags=("fx",))
-
-    def _pill(self, x, y, text, color, k, size):
-        w, h = (len(text) * size * 0.62 + size) * k, size * 0.95 * k
-        self.cv.create_rectangle(*self.p(x - w, y - h, x + w, y + h), fill=color, outline="#ffffff", width=max(1, 2 * self.s),
-                                 tags=("fx",))
-        self.cv.create_text(*self.p(x, y), text=text, fill="#14141a", font=self.font(size * k), tags=("fx",))
+        """지금 단계의 t 초 때를 그려 올린다."""
+        g, st = self.screen.board, self.stage()
+        dark = 1.0
+        if st is not None:
+            nth = sum(1 for n, _s in self.steps[:self.at] if n == "type")
+            S.paint(g, self.face, st, t, self.steps[self.at][1], nth)
+            dark = S.TRAY.get(st, 1.0)
+        elif self.finished:
+            S.final(g, [c.get("grade") for c in self.done_cards], t)
+        else:
+            g.begin()
+        S.tray(g, self._slots(), self.size, self.button, dark, t, self.warn or self.top)
+        self.screen.show(g.done())
 
     # ---------------- 끝 ----------------
     def close(self):
@@ -395,11 +310,12 @@ class DrawWindow(object):
                     self.root.after_cancel(j)
                 except Exception:                           # noqa: BLE001
                     pass
+        self.screen.close()                  # 그림은 여기서(Tk 스레드에서) 놓는다
         try:
             self.win.destroy()
         except tk.TclError:
             pass
-        self.photos.clear()                  # 창이 없어진 뒤 여기서(Tk 스레드에서) 놓는다
+        self.face = None
         self.arts.clear()
         if self.on_done is not None:
             self.on_done(self.state)

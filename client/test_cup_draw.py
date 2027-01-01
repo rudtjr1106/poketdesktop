@@ -3,7 +3,7 @@
 
     bash deploy/ops/quiet_tk/run.sh client/test_cup_draw.py
 
-빛기둥 → 세대 · 지방 → 타입(하나씩) → 실루엣 → 공개의 차례와 길이, 누르면 다음 단계, 이어서 열기, 모두 열기, 도트 · 인터넷이
+힘 모으기 → 세대 · 지방 → 타입(하나씩) → 실루엣 → 공개(S 는 갈라지고 걸어 나온다)의 차례와 길이, 누르면 다음 단계, 이어서 열기, 모두 열기, 도트 · 인터넷이
 없을 때, 닫을 때 그림을 놓는지, 한 틀을 그리는 시간. 시계는 창의 t0 을 옮겨서 흐르게 한다 (기다리지 않는다).
 """
 import os
@@ -35,8 +35,10 @@ def chk(name, cond, got=""):
         print("  FAIL %s   %r" % (name, got))
 
 
-def words(cv):
-    return [cv.itemcget(i, "text") for i in cv.find_all() if cv.type(i) == "text" and cv.itemcget(i, "text")]
+def words(w, t=0.6):
+    """지금 단계의 t 초 때 그림에 쓰인 글."""
+    w.paint(t)
+    return list(w.screen.board.said)
 
 
 def opened(root, api, n=0):
@@ -53,10 +55,10 @@ def main():
     U.init_fonts(root)
     print("=== 순서 · 길이 ===")
     two, one = F.card(4), F.card(5)
-    chk("단계의 차례 (타입이 둘이면 두 번)", [s for s, _n in D.steps_of(two)] == ["beam", "gen", "type", "type", "sil", "show"]
-        and [s for s, _n in D.steps_of(one)].count("type") == 1)
+    chk("단계의 차례 (타입이 둘이면 두 번)", [s for s, _n in D.steps_of(two)] == ["charge", "gen", "type", "type", "crack", "walk", "show"]
+        and [s for s, _n in D.steps_of(F.card(3))] == ["charge", "gen", "type", "sil", "show"])
     sec = lambda c: sum(n for _s, n in D.steps_of(c))      # noqa: E731
-    chk("보통 한 장은 4~5초, S 는 더 길다", 4 <= sec(F.card(3)) <= 5 and sec(F.card(3)) + 1 < sec(one), (sec(F.card(3)), sec(one)))
+    chk("보통 한 장은 5~7초, S 는 더 길다", 5 <= sec(F.card(0)) <= 7 and sec(F.card(3)) + 1 < sec(one), (sec(F.card(3)), sec(one)))
     chk("지방 이름 (히스이는 따로)", (D.region_of(445, 4), D.region_of(901, 8), D.region_of(1000, 9)) == ("신오", "히스이", "팔데아"))
 
     print("=== 한 장 ===")
@@ -65,32 +67,33 @@ def main():
     seen, worst = [], 0.0
     for name, _sec in list(w.steps):
         t = time.perf_counter()
-        w.paint(0.35)
+        said = words(w)
         root.update_idletasks()
         worst = max(worst, time.perf_counter() - t)
-        seen.append((w.stage(), " ".join(words(w.cv))))
+        seen.append((w.stage(), " ".join(said)))
         if w.at < len(w.steps) - 1:
             w.skip()
     text = dict(seen)
-    chk("빛기둥에서는 아무것도 안 알려 준다", not any(x in text["beam"] for x in ("세대", "관동", "풀", "이상해꽃")), text["beam"])
+    chk("힘을 모을 때는 아무것도 안 알려 준다", not any(x in text["charge"] for x in ("세대", "관동", "풀", "이상해꽃")), text["charge"])
     chk("세대 · 지방 다음에 타입이 하나씩", "1세대" in text["gen"] and "관동" in text["gen"] and "풀" not in text["gen"].split()
         and "독" not in seen[2][1].split() and "독" in seen[3][1].split(), seen[2:4])
-    chk("이름은 공개에서만", "이상해꽃" not in text["sil"] and "이상해꽃" in text["show"] and "B 등급" in text["show"], text["sil"])
-    chk("한 틀을 33ms 안에 그린다", worst < 0.033, round(worst * 1000, 1))
+    chk("이름은 공개에서만", "이상해꽃" not in text["sil"] and "이상해꽃" in text["show"] and "B" in text["show"].split(), text["sil"])
+    chk("한 장을 60ms 안에 그린다", worst < 0.060, round(worst * 1000, 1))
     F.pump(root, lambda: ("open", 1) in api.calls and w.state)
     chk("공개할 때 서버에 적는다", [c for c in api.calls if c[0] == "open"] == [("open", 1)], api.calls)
     w.skip()
-    chk("다음 카드로 넘어간다", w.card["num"] == 131 and w.stage() == "beam" and len(w.done_cards) == 1, w.card)
+    chk("다음 카드로 넘어간다", w.card["num"] == 131 and w.stage() == "charge" and len(w.done_cards) == 1, w.card)
     w.t0 -= 60
     F.pump(root, lambda: w.stage() == "gen")
     chk("가만히 두면 저절로 넘어간다", w.stage() == "gen", w.stage())
     w.close()
-    chk("닫으면 탭에 상태를 넘기고 그림을 다 놓는다", len(out) == 1 and out[0]["run"]["opened"] == 1 and not w.photos and not w.arts)
+    chk("닫으면 탭에 상태를 넘기고 그림을 다 놓는다", len(out) == 1 and out[0]["run"]["opened"] == 1 and not w.arts
+        and w.screen.photo is None and w.screen.layer is None)
     root.update()
 
     print("=== 이어서 · 모두 열기 ===")
     w, out = opened(root, api, 3)
-    chk("세 장을 열어 뒀으면 넷째 장부터", w.card["num"] == 503 and len(w.done_cards) == 3 and "4 / 6" in words(w.cv), words(w.cv))
+    chk("세 장을 열어 뒀으면 넷째 장부터", w.card["num"] == 503 and len(w.done_cards) == 3 and "4 / 6" in words(w), words(w))
     w.open_all()
     w.open_all()
     F.pump(root, lambda: w.finished)
@@ -121,7 +124,7 @@ def main():
     for _ in range(len(w.steps) - 1):
         w.skip()
         w.paint(0.4)
-    chk("도트를 못 받아도 이름으로 끝까지 간다", "이상해꽃" in words(w.cv), words(w.cv))
+    chk("도트를 못 받아도 이름으로 끝까지 간다", "이상해꽃" in words(w), words(w))
     real, fails = bad.cup_open, []
 
     def flaky(n):
@@ -139,6 +142,16 @@ def main():
     chk("서버에 못 적으면 다시 적고 다음 카드로 이어 간다", fails == [2] and len(w.done_cards) == 2 and w.card["num"] == 350,
         (fails, len(w.done_cards)))
     w.close()
+    scr = D.Screen(tk.Canvas(root), 1.0)
+    for _ in range(10):
+        scr.note(20)
+    fast = scr.level
+    for _ in range(40):
+        scr.note(90)
+    scr.show(scr.board.done())
+    chk("느린 PC 에서는 작게 그려 늘린다", fast == 0 and scr.level == len(D.LEVELS) - 1 and scr.board.size[0] < 300
+        and scr.photo.width() == D.W, (fast, scr.level, scr.board.size))
+    scr.close()
     D.sprite_cache.ensure = keep
     F.pump(root, lambda: False, 0.2)
     chk("중간에 닫아도 오류가 없다", not w.alive)

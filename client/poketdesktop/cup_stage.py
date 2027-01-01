@@ -981,6 +981,24 @@ def paint(g, c, beat, t, T, nth=0):
         SCENES[beat](g, c, t, T)
 
 
+def final(g, grades, t):
+    """다 열었다."""
+    top = next((x for x in "SABC" if x in grades), "C")
+    g.begin(0.9)
+    g.rays(CX, 210, 460, 14, t * 0.25, RAINBOW if top == "S" else [GRADE[top], LIGHT[top]], 0.5 * out3(t / 0.6))
+    g.glow(CX, 210, 240, tint_of(top, t), 0.5)
+    g.add()
+    k = out3(span(t, 0, 0.35))
+    g.text("여섯 마리가 모였습니다", CX, 190, 34, WHITE, lerp(1.5, 1.0, k), k)
+    n = [(x, sum(1 for y in grades if y == x)) for x in "SABC"]
+    n = [x for x in n if x[1]]
+    for i, (x, many) in enumerate(n):
+        cx = CX + (i - (len(n) - 1) / 2.0) * 96
+        emblem(g, cx - 16, 262, x, t, 0.62, out3(span(t, 0.2 + 0.08 * i, 0.5 + 0.08 * i)))
+        g.text(str(many), cx + 22, 262, 24, WHITE, a=out3(span(t, 0.2 + 0.08 * i, 0.5 + 0.08 * i)))
+    g.text("기술과 도구를 고르고 상대를 찾아 보세요", CX, 322, 16, (186, 176, 232), a=out3(span(t, 0.5, 0.9)), bold="Bold")
+
+
 TRAY = {"crack": 0.0, "walk": 0.0}       # 아래 칸을 감추는 장면 (S 의 암전)
 
 
