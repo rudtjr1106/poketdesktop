@@ -3,7 +3,7 @@
 
     bash deploy/ops/quiet_tk/run.sh client/test_cup_draw.py
 
-힘 모으기 → 세대 · 지방 → 타입(하나씩) → 실루엣 → 공개(S 는 갈라지고 걸어 나온다)의 차례와 길이, 누르면 다음 단계, 이어서 열기, 모두 열기, 도트 · 인터넷이
+볼 여섯 개가 떨어진다(처음 한 번) → 볼이 승급하며 힘 모으기 → 세대 · 지방 → 타입(하나씩) → 실루엣 → 공개(S 는 갈라지고 걸어 나온다)의 차례와 길이, 누르면 다음 단계, 이어서 열기, 모두 열기, 도트 · 인터넷이
 없을 때, 닫을 때 그림을 놓는지, 한 틀을 그리는 시간. 시계는 창의 t0 을 옮겨서 흐르게 한다 (기다리지 않는다).
 """
 import os
@@ -64,8 +64,10 @@ def main():
     print("=== 한 장 ===")
     api = F.Api()
     w, out = opened(root, api)
+    chk("처음 열 때만 볼 여섯 개가 떨어진다", w.stage() == "intro" and "포켓몬 뽑기" in words(w), w.stage())
+    w.skip()
     seen, worst = [], 0.0
-    for name, _sec in list(w.steps):
+    for name, _sec in list(w.steps)[1:]:
         t = time.perf_counter()
         said = words(w)
         root.update_idletasks()
@@ -77,6 +79,8 @@ def main():
     chk("힘을 모을 때는 아무것도 안 알려 준다", not any(x in text["charge"] for x in ("세대", "관동", "풀", "이상해꽃")), text["charge"])
     chk("세대 · 지방 다음에 타입이 하나씩", "1세대" in text["gen"] and "관동" in text["gen"] and "풀" not in text["gen"].split()
         and "독" not in seen[2][1].split() and "독" in seen[3][1].split(), seen[2:4])
+    balls = [D.S.LADDER[g][-1] == g and D.S.LADDER[g].startswith("C") for g in "SABC"]
+    chk("볼은 몬스터볼에서 시작해 등급의 볼까지 승급한다", all(balls), balls)
     chk("이름은 공개에서만", "이상해꽃" not in text["sil"] and "이상해꽃" in text["show"] and "B" in text["show"].split(), text["sil"])
     chk("한 장을 60ms 안에 그린다", worst < 0.060, round(worst * 1000, 1))
     F.pump(root, lambda: ("open", 1) in api.calls and w.state)
@@ -97,6 +101,7 @@ def main():
     w.open_all()
     w.open_all()
     F.pump(root, lambda: w.finished)
+    chk("  다 열면 여섯 마리가 선다", len(w.faces) == 6 and "여섯 마리가 모였습니다" in words(w, 3.0), words(w, 3.0))
     chk("[모두 열기] 는 한 번에 끝나고 서버에도 6 이 적힌다", w.finished and api.calls.count(("open", 6)) == 1
         and len(w.done_cards) == 6, api.calls[-3:])
     w.skip()

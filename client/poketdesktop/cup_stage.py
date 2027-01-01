@@ -2,20 +2,22 @@
 """랜덤 배틀컵 뽑기 연출의 그림 (시즌 9) - 한 장면의 t 초 때를 그림 한 장(PIL)으로 그린다. 창 · 시계 · 서버는 모른다
 (그것은 ui_cup_draw.py). 그래서 창 없이도 그대로 영상이 된다.
 
-    charge  카드가 날아와 돌며 힘을 모은다. 빛이 파랑 -> 금 -> 무지개로 승급 (등급이 높을수록 여러 번)
+    intro   볼 여섯 개가 떨어져 늘어섰다가 아래 칸으로 들어간다 (처음 한 번)
+    charge  볼이 튀어나와 흔들리며 힘을 모은다. 몬스터볼 -> 슈퍼볼 -> 하이퍼볼 -> 마스터볼로 승급하고 (등급까지), 열린다
     gen     세대 · 지방이 쾅
     type    그 타입의 빛과 알갱이가 화면을 채운다 (타입이 둘이면 두 번)
     sil     실루엣 (S 가 아닐 때)
     crack   S: 어두워졌다가 화면이 갈라져 깨진다
     walk    S: 조명 속에서 멀리서 걸어 나온다
     show    섬광 · 충격파와 함께 공개
+    final   여섯 마리가 차례로 뛰어 들어와 한 화면에 선다
 
 ## 그리는 법
 
 캔버스 도형만으로는 반투명도 빛 번짐도 없어서 밋밋했다 (2027-01-01 사용자 '연출도 좀 더 멋있게'). 배틀 기술 연출
 (fx_raster)처럼 장마다 그림 한 장을 그린다:
 
-    바탕(미리 그려 둔 것) + 빛(4분의 1 크기에 그려 흐린 뒤 더한다) + 도트 · 카드(그림) + 도형(2배로 그려 줄인다)
+    바탕(미리 그려 둔 것) + 빛(4분의 1 크기에 그려 흐린 뒤 더한다) + 도트 · 볼(그림) + 도형(2배로 그려 줄인다)
 
 모든 것이 시간의 함수다 - 느린 PC 에서는 장을 건너뛸 뿐 길어지지 않는다.
 """
@@ -35,7 +37,8 @@ WHITE = (255, 255, 255)
 GRADE = {"S": (255, 122, 200), "A": (255, 200, 66), "B": (79, 157, 255), "C": (176, 188, 210)}
 LIGHT = {"S": (255, 226, 244), "A": (255, 242, 196), "B": (214, 232, 255), "C": (240, 244, 250)}
 RAINBOW = [(255, 92, 128), (255, 170, 60), (255, 236, 96), (96, 232, 140), (86, 178, 255), (186, 120, 255)]
-LADDER = {"S": "BAS", "A": "BA", "B": "B", "C": "C"}        # 승급하는 차례
+LADDER = {"S": "CBAS", "A": "CBA", "B": "CB", "C": "C"}     # 승급하는 차례. 볼은 C 몬스터 · B 슈퍼 · A 하이퍼 · S 마스터
+BALL_LIGHT = {"C": (255, 132, 110), "B": (79, 157, 255), "A": (255, 200, 66)}       # 볼을 감싸는 빛 (S 는 무지개)
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 TYPE_RGB = {
@@ -136,7 +139,8 @@ class Board(object):
         self.ground = self._ground()
         self.texts = {}
         self.said = []                   # 이번 장에 쓴 글 (검사가 본다)
-        self.cards = {}
+        self.balls = {}
+        self.under = None                # 아래 칸을 그리는 일 - 볼보다 뒤에 놓여야 하는 장면이 스스로 부른다 (floor)
         self.im = None
         self.dx = self.dy = 0.0
         self.begin()
@@ -364,6 +368,12 @@ class Board(object):
         if a > 0.01:
             self.bright.append((min(1.0, a), col))
 
+    def floor(self):
+        """아래 칸을 지금 그린다 (한 장에 한 번)."""
+        f, self.under = self.under, None
+        if f is not None:
+            f()
+
     def done(self):
         for a, col in self.bright:
             self.im = Image.blend(self.im, Image.new("RGB", self.size, col), a)
@@ -375,56 +385,94 @@ class Board(object):
         if a > 0.01:
             self.im = self.im.point([int(v * (1 - min(1.0, a))) for v in range(256)] * 3)
 
-    # ---- 카드 뒷면 ----
-    def card(self, grade):
-        if grade not in self.cards:
-            self.cards[grade] = card_back(grade)
-        return self.cards[grade]
+    # ---- 볼 ----
+    def ball(self, grade, size, part="all"):
+        """지름이 size(논리 px)인 볼. part: all / top / bottom (열릴 때의 위 · 아래 반쪽). 크기는 네 픽셀 단위로 맞춰 둔다."""
+        px = max(8, int(round(size * self.k / 4.0)) * 4)
+        key = (grade, px, part)
+        if key not in self.balls:
+            if len(self.balls) > 160:
+                self.balls.clear()
+            im = ball_art(grade)
+            if part != "all":
+                im = im.copy()
+                n = im.width
+                keep = Image.new("L", im.size)
+                ImageDraw.Draw(keep).rectangle([0, 0, n, n // 2] if part == "top" else [0, n // 2 + 1, n, n], fill=255)
+                im.putalpha(ImageChops.multiply(im.getchannel("A"), keep))
+            self.balls[key] = im.resize((px, px), Image.LANCZOS)
+        return self.balls[key]
+
+    def put_ball(self, grade, x, y, size, rot=0.0, part="all", a=1.0, sx=1.0):
+        """볼을 놓는다. rot 은 라디안 (시계 방향), sx 는 눌린 정도."""
+        im = self.ball(grade, size, part)
+        if abs(rot) > 0.01:
+            im = im.rotate(-math.degrees(rot), Image.BICUBIC)
+        k = size / float(im.width)
+        self.image(im, x, y, k * sx, k / max(0.2, sx), a, pixel=False)
 
 
-def card_back(grade, w=150, h=210, s=3):
-    """뽑기 카드의 뒷면 (세 배 크기). 테두리가 등급 색이고 가운데에 볼이 있다."""
-    w, h = w * s, h * s
-    im = Image.new("RGBA", (w, h))
-    d = ImageDraw.Draw(im)
-    main = GRADE[grade]
-    cut = 18 * s
-    shape = [(cut, 0), (w, 0), (w, h - cut), (w - cut, h), (0, h), (0, cut)]
-    grad = Image.new("RGB", (w, h))
-    g = ImageDraw.Draw(grad)
-    for y in range(h):
-        if grade == "S":
-            g.line([(0, y), (w, y)], fill=hue(y / float(h) * 0.9 + 0.9))
-        else:
-            g.line([(0, y), (w, y)], fill=mix(LIGHT[grade], dim(main, 0.55), y / float(h)))
-    mask = Image.new("L", (w, h))
-    ImageDraw.Draw(mask).polygon(shape, fill=255)
-    im.paste(grad, (0, 0), mask)
-    m = 7 * s
-    c2 = cut - 2 * s
-    inner = [(m + c2, m), (w - m, m), (w - m, h - m - c2), (w - m - c2, h - m), (m, h - m), (m, m + c2)]
-    d.polygon(inner, fill=(17, 12, 42, 255))
-    lay = Image.new("RGBA", (w, h))
-    ld = ImageDraw.Draw(lay)
-    for i in range(-h, w, 22 * s):
-        ld.line([(i, h), (i + h, 0)], fill=tuple(main) + (34,), width=9 * s)
-    keep = Image.new("L", (w, h))
-    ImageDraw.Draw(keep).polygon(inner, fill=255)
-    im.paste(lay, (0, 0), ImageChops.multiply(lay.getchannel("A"), keep))
-    cx, cy, r = w // 2, h // 2, 40 * s
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(26, 20, 62, 255), outline=tuple(LIGHT[grade]) + (255,), width=5 * s)
-    d.pieslice([cx - r + 5 * s, cy - r + 5 * s, cx + r - 5 * s, cy + r - 5 * s], 180, 360, fill=tuple(dim(main, 0.9)) + (255,))
-    d.rectangle([cx - r + 3 * s, cy - 3 * s, cx + r - 3 * s, cy + 3 * s], fill=tuple(LIGHT[grade]) + (255,))
-    for q, c in ((13, LIGHT[grade]), (8, (26, 20, 62)), (4, LIGHT[grade])):
-        d.ellipse([cx - q * s, cy - q * s, cx + q * s, cy + q * s], fill=tuple(c) + (255,))
-    return im.resize((w // s * 2, h // s * 2), Image.LANCZOS)
+_BALL = {}
+BALL_RGB = {"C": (232, 52, 48), "B": (46, 122, 226), "A": (50, 50, 60), "S": (124, 62, 190)}
 
 
-# ---------------------------------------------------------------- 카드 한 장의 재료
+def ball_art(grade, n=480):
+    """몬스터볼(C) · 슈퍼볼(B) · 하이퍼볼(A) · 마스터볼(S) 한 장 (RGBA, 한 번만 그린다)."""
+    if grade in _BALL:
+        return _BALL[grade]
+    c, rad = n / 2.0, n * 0.47
+    top = Image.new("RGB", (n, n), BALL_RGB[grade])
+    d = ImageDraw.Draw(top)
+    if grade == "B":                     # 양쪽의 빨간 띠
+        for q in (-1, 1):
+            d.polygon([(c + q * n * v, n * w) for v, w in ((0.20, 0.0), (0.34, 0.0), (0.52, 0.30), (0.52, 0.47), (0.40, 0.40))],
+                      fill=(228, 54, 60))
+    elif grade == "A":                   # 노란 H
+        for q in (-1, 1):
+            d.polygon([(c + q * n * v, n * w) for v, w in ((0.13, 0.0), (0.25, 0.0), (0.33, 0.5), (0.20, 0.5))], fill=(255, 204, 40))
+        d.rectangle([c - n * 0.19, n * 0.15, c + n * 0.19, n * 0.245], fill=(255, 204, 40))
+    elif grade == "S":                   # 분홍 점 둘과 M
+        for q in (-1, 1):
+            x, y, w = c + q * n * 0.29, n * 0.235, n * 0.115
+            d.ellipse([x - w, y - w, x + w, y + w], fill=(244, 112, 190))
+        pts = [(-0.085, 0.27), (-0.085, 0.135), (0.0, 0.225), (0.085, 0.135), (0.085, 0.27)]
+        d.line([(c + n * x, n * y) for x, y in pts], fill=WHITE, width=int(n * 0.036), joint="curve")
+    body = Image.new("RGB", (n, n), (240, 241, 248))
+    body.paste(top.crop((0, 0, n, n // 2)), (0, 0))
+    shade = Image.new("L", (n // 4, n // 4))                                  # 왼쪽 위에서 비추는 빛
+    px = shade.load()
+    for y in range(n // 4):
+        for x in range(n // 4):
+            u, v = (x * 4 - c * 0.72) / rad, (y * 4 - c * 0.62) / rad
+            px[x, y] = int(255 * clamp(1.12 - 0.36 * (u * u + v * v)))
+    body = ImageChops.multiply(body, Image.merge("RGB", (shade.resize((n, n), Image.BICUBIC),) * 3))
+    d = ImageDraw.Draw(body)
+    ink = (26, 24, 34)
+    d.rectangle([0, c - n * 0.035, n, c + n * 0.035], fill=ink)
+    for q, col in ((0.125, ink), (0.088, (236, 238, 246)), (0.062, (150, 154, 170)), (0.052, WHITE)):
+        d.ellipse([c - n * q, c - n * q, c + n * q, c + n * q], fill=col)
+    gloss = Image.new("L", (n, n))
+    ImageDraw.Draw(gloss).ellipse([n * 0.20, n * 0.10, n * 0.43, n * 0.25], fill=150)
+    body.paste(WHITE, (0, 0), gloss.filter(ImageFilter.GaussianBlur(n * 0.022)))
+    mask = Image.new("L", (n * 2, n * 2))
+    ImageDraw.Draw(mask).ellipse([(c - rad) * 2, (c - rad) * 2, (c + rad) * 2, (c + rad) * 2], fill=255)
+    edge = Image.new("RGB", (n, n), ink)
+    keep = Image.new("L", (n * 2, n * 2))
+    q = (rad - n * 0.016) * 2
+    ImageDraw.Draw(keep).ellipse([c * 2 - q, c * 2 - q, c * 2 + q, c * 2 + q], fill=255)
+    edge.paste(body, (0, 0), keep.resize((n, n), Image.LANCZOS))
+    edge.putalpha(mask.resize((n, n), Image.LANCZOS))
+    _BALL[grade] = edge
+    return edge
+
+
+# ---------------------------------------------------------------- 한 마리의 재료
 class Card(object):
     """연출할 포켓몬 한 마리: 서버가 준 카드와 도트. frames 가 비면 이름으로만 보여 준다."""
 
-    def __init__(self, info, frames=(), durs=(), region=""):
+    def __init__(self, info, frames=(), durs=(), region="", slot=0):
+        self.num = info.get("num")
+        self.slot = slot                 # 몇 번째 볼인가 (그 칸에서 튀어나온다)
         self.grade = info.get("grade") if info.get("grade") in GRADE else "C"
         self.name = info.get("name") or info.get("species") or "?"
         self.gen = "%d세대" % info["gen"] if info.get("gen") else ""
@@ -468,9 +516,14 @@ class Card(object):
 
 
 # ---------------------------------------------------------------- 장면
-SEC = {"charge": 1.25, "gen": 0.85, "type": 0.7, "sil": 0.85, "show": 1.8}
-SEC_A = {"charge": 1.7, "sil": 1.1, "show": 2.1}
-SEC_S = {"charge": 2.5, "gen": 1.0, "type": 0.85, "crack": 1.35, "walk": 2.3, "show": 3.6}
+INTRO = 2.3
+SEC = {"charge": 1.7, "gen": 0.85, "type": 0.7, "sil": 0.85, "show": 1.8}
+SEC_A = {"charge": 2.5, "sil": 1.1, "show": 2.1}
+SEC_S = {"charge": 3.3, "gen": 1.0, "type": 0.85, "crack": 1.35, "walk": 2.3, "show": 3.6}
+
+
+def slot_x(i, size=6):
+    return CX + (i - (size - 1) / 2.0) * (SLOT + 10)
 
 
 def beats(grade, n_types):
@@ -500,55 +553,117 @@ def shock(g, x, y, t, col, far=430, life=0.55, w=16, sy=1.0):
         g.halo(x, y, r * 0.8, WHITE, w * 0.4 * (1 - u) + 1, 0.6 * (1 - u) ** 2, sy)
 
 
+def intro(g, t, T, size=6):
+    """볼 여섯 개가 차례로 떨어져 튀고, 한꺼번에 반짝인 뒤 아래 칸으로 들어간다."""
+    land = [0.30 + 0.11 * i for i in range(size)]
+    shine, go = 1.28, 1.62
+    sh = quake(t, land, 6, 0.16)
+    g.begin(0.85, sh)
+    lit = inout(span(t, shine - 0.1, shine + 0.12)) * (1 - span(t, go, T))
+    cols = [(150, 90, 255), (255, 120, 210), (70, 120, 255)]
+    g.rays(CX, 250, 460, 14, t * 0.4, cols, 0.3 + 0.45 * lit)
+    g.glow(CX, 250, 300, (130, 96, 255), 0.4 + 0.3 * lit)
+    for i in range(4):
+        g.beam(60 + 133 * i, CX + 190 * math.sin(t * 1.5 + i * 1.7), 330, 6, 46, cols[i % 3], 0.6 * span(t, 0, 0.4))
+    shock(g, CX, 282, t - shine, WHITE, 520, 0.55, 20, 0.5)
+    spot = []
+    for i in range(size):
+        x = CX + (i - (size - 1) / 2.0) * 80
+        v = t - (land[i] - 0.26)
+        if v < 0:
+            continue
+        floor = 290
+        if v < 0.26:
+            y, sq = lerp(-60, floor, (v / 0.26) ** 2), 1.0
+        else:
+            w = v - 0.26                 # 두 번 튄다
+            y = floor - (70 * math.sin(math.pi * w / 0.3) if w < 0.3 else 20 * math.sin(math.pi * (w - 0.3) / 0.18) if w < 0.48 else 0)
+            sq = 1 + 0.22 * max(0.0, 1 - w / 0.09)
+        u = inout(span(t, go + 0.035 * i, go + 0.035 * i + 0.42))
+        x, y = lerp(x, slot_x(i, size), u), lerp(y, SLOT_Y, u) - 80 * math.sin(math.pi * u)
+        spot.append((x, y, lerp(72, 46, u), sq, (v - 0.26) * 9 * (1 - span(v, 0, 0.75)) + TAU * u))
+        g.glow(x, y, 64 * (1 - 0.3 * u), BALL_LIGHT["C"], 0.3 + 0.6 * lit)
+        shock(g, x, floor + 34, t - land[i], (255, 236, 220), 74, 0.3, 7, 0.3)
+    g.floor()
+    g.add()
+    for x, y, size_, sq, rot in spot:
+        g.put_ball("C", x, y, size_, rot, sx=sq)
+    for i in range(9):
+        v = span(t, shine + 0.02 * i, shine + 0.02 * i + 0.4)
+        g.star(70 + 380 * noise(i * 7), 226 + 110 * noise(i * 11), 15 * math.sin(math.pi * v), WHITE, 1.0, t)
+    g.put()
+    k = out3(span(t, 0.1, 0.42))
+    g.text("포켓몬 뽑기", CX, 128, 50, WHITE, lerp(2.2, 1.0, k), k * (1 - span(t, go, go + 0.3)))
+    g.flash(0.5 * (1 - span(t, shine, shine + 0.2)) if t >= shine else 0)
+
+
 def charge(g, c, t, T):
-    """카드가 날아와 돌며 힘을 모은다. 마지막 단계에서 카드가 터져 하얘진다."""
+    """볼이 제 칸에서 튀어나와 흔들리며 힘을 모은다. 등급까지 승급한 뒤 열린다."""
     ladder = LADDER[c.grade]
-    first = 0.62
-    part = (T - first) / len(ladder)
+    first, open_ = 0.62, T - 0.42
+    part = (open_ - first) / len(ladder)
     ups = [first + part * i for i in range(1, len(ladder))]
     at = sum(1 for x in ups if t >= x)
     now = ladder[at]
-    col = tint_of(now, t)
-    heat = clamp((at + 1) / 3.0) * inout(span(t, 0.3, first + 0.3))
-    near = span(t, T - 0.42, T)
-    sh = quake(t, [0.42] + ups, 7 + 4 * at)
-    g.begin(1.0 - 0.45 * heat, (sh[0] + 3.2 * heat * near * math.sin(t * 90), sh[1] + 3.2 * heat * near * math.cos(t * 77)))
-    cols = RAINBOW if now == "S" else [col, LIGHT[now]]
-    g.rays(CX, CY, 420, 14, t * 0.5, cols, 0.75 * heat + 0.4 * near)
-    g.glow(CX, CY, 150 + 90 * heat + 30 * math.sin(t * 9) * heat, col, 0.45 + 0.4 * heat)
+    col = hue(t * 0.35) if now == "S" else BALL_LIGHT[now]
+    heat = clamp((at + 1.4) / 4.0) * inout(span(t, 0.3, first + 0.2))
+    near = span(t, open_, T)
+    sh = quake(t, [0.42] + ups, 6 + 4 * at)
+    grow = span(t, open_ - 0.35, open_)
+    fly = out3(span(t, 0, 0.46))
+    g.begin(1.0 - 0.45 * heat, (sh[0] + 3.4 * heat * grow * math.sin(t * 90), sh[1] + 3.4 * heat * grow * math.cos(t * 77)))
+    cols = RAINBOW if now == "S" else [col, mix(col, WHITE, 0.5)]
+    g.rays(CX, CY, 420, 14, t * 0.5, cols, 0.75 * heat + 0.5 * near)
+    g.glow(CX, CY, 150 + 90 * heat + 30 * math.sin(t * 9) * heat, col, (0.45 + 0.4 * heat) * fly)
     for i in range(46):                  # 빨려드는 빛줄기
         ph = (t * (0.9 + 0.7 * noise(i + 50)) + noise(i)) % 1.0
         an = TAU * noise(i * 3 + 1)
-        r0 = lerp(370, 70, ph * ph)
+        r0 = lerp(370, 80, ph * ph)
         ln = (18 + 46 * ph) * (0.4 + heat)
         g.streak(CX + math.cos(an) * r0, CY + math.sin(an) * r0, CX + math.cos(an) * (r0 + ln), CY + math.sin(an) * (r0 + ln),
-                 cols[i % len(cols)], 2.4, heat * (0.25 + 0.9 * ph))
-    shock(g, CX, CY, t - 0.42, LIGHT[now], 260, 0.45, 10)
+                 cols[i % len(cols)], 2.4, heat * (0.25 + 0.9 * ph) * (1 - near))
+    shock(g, CX, CY, t - 0.42, mix(col, WHITE, 0.5), 260, 0.45, 10)
     for i, x in enumerate(ups):
-        shock(g, CX, CY, t - x, tint_of(ladder[i + 1], t), 460, 0.6, 24)
+        up = ladder[i + 1]
+        shock(g, CX, CY, t - x, hue(t) if up == "S" else BALL_LIGHT[up], 460, 0.6, 24)
         shock(g, CX, CY, t - x - 0.08, WHITE, 380, 0.5, 8)
-    g.add()
-    fly = out3(span(t, 0, 0.46))
-    spin = (1 - fly) * 3.0 * math.pi
-    for x in ups:
-        spin += TAU * out3(span(t, x - 0.05, x + 0.42))
-    sx = abs(math.cos(spin))
-    size = lerp(0.42, 1.0, fly) * (1 + 0.05 * heat * math.sin(t * 11) + 0.35 * in3(near))
-    y = lerp(690, CY, fly) + 5 * math.sin(t * 3) * fly
-    im = g.card(now)
-    g.lit_image(im, CX, y, 0.5 * size * 1.08, col, 0.8 * heat + 0.25, "mm")
-    g.add(2.4)
-    g.image(im, CX, y, 0.5 * size * max(0.03, sx), 0.5 * size, pixel=False)
-    if sx < 0.35:                        # 옆으로 설 때의 번쩍임
-        g.streak(CX, y - 105 * size, CX, y + 105 * size, WHITE, 5, 0.9 * (1 - sx / 0.35))
+    size = lerp(46, 176, fly) * (1 + 0.04 * heat * math.sin(t * 11))
+    x = lerp(slot_x(c.slot), CX, fly)
+    y = lerp(SLOT_Y, CY, fly) - 90 * math.sin(math.pi * fly) * (1 - fly)
+    rot = -(1 - fly) * 1.5 * TAU
+    beat0 = max([0.5] + [q for q in ups if q <= t])
+    w = t - beat0 - 0.10                 # 승급하고 나면 좌우로 까딱까딱 (잡을 때처럼). 높은 볼일수록 세게
+    if 0 < w and t < open_:
+        rot += (0.20 + 0.07 * at) * math.sin(w * TAU * 2.5) * (1 - 0.35 * math.cos(w * 3))
+        x += 22 * rot
+    for q in ups:                        # 승급하는 순간 한 바퀴 돌며 커졌다 돌아온다
+        v = span(t, q - 0.04, q + 0.3)
+        if 0 < v < 1:
+            rot += TAU * out3(v)
+            size *= 1 + 0.22 * math.sin(math.pi * v)
+    g.glow(x, y, size * 0.72, col, 0.75 * heat + 0.25)
+    g.glow(x, y, size * 0.58, WHITE, 0.35 * heat)
+    g.floor()
+    g.add(2.0)
+    if near <= 0:
+        g.put_ball(now, x, y, size, rot)
+    else:                                # 열린다: 위아래가 벌어지고 틈에서 빛이 쏟아진다
+        gap = out3(span(near, 0.0, 0.7))
+        size *= 1 + 0.12 * gap
+        g.glow(CX, y, 60 + 340 * gap, WHITE, 0.5 + 0.5 * gap, 0.3 + 0.7 * gap)
+        g.rays(CX, y, 560 * gap + 40, 18, t, cols + [WHITE], 0.5 + 0.5 * gap, 0.7, 0.35 + 0.65 * gap)
+        g.add(1.2)
+        g.put_ball(now, CX - 14 * gap, y - 74 * gap, size, -0.5 * gap, "top")
+        g.put_ball(now, CX, y + 30 * gap, size, 0.0, "bottom")
+        g.streak(CX - 300 * gap, y - 12 * gap, CX + 300 * gap, y - 12 * gap, WHITE, 16 * (1 - gap) + 5, 1.0)
     for i in range(int(14 * heat)):
         ph = (t * 1.7 + noise(i * 5)) % 1.0
         an = TAU * noise(i * 11 + 2)
-        g.glow(CX + math.cos(an) * (70 + 90 * ph), y + math.sin(an) * (95 + 70 * ph), 9 * (1 - ph) + 3, cols[i % len(cols)], 1 - ph)
+        g.glow(CX + math.cos(an) * (86 + 90 * ph), y + math.sin(an) * (86 + 80 * ph), 9 * (1 - ph) + 3, cols[i % len(cols)], 1 - ph)
     g.add(0.6)
-    for x in ups:
-        g.flash(0.85 * (1 - span(t, x, x + 0.22)) if t >= x else 0)
-    g.flash(in3(span(t, T - 0.3, T)))
+    for q in ups:
+        g.flash(0.85 * (1 - span(t, q, q + 0.22)) if t >= q else 0)
+    g.flash(in3(span(t, T - 0.22, T)))
 
 
 BAND = [(150, 90, 255), (255, 120, 210), (70, 120, 255), (120, 230, 255)]       # S 의 띠 (무지개는 어두우면 탁하다)
@@ -973,42 +1088,76 @@ def plate(g, c, t, stamp=0.5):
 SCENES = {"charge": charge, "gen": gen, "sil": sil, "crack": crack, "walk": walk, "show": show}
 
 
-def paint(g, c, beat, t, T, nth=0):
-    """장면 하나의 t 초 때. nth 는 몇 번째 타입인가."""
-    if beat == "type":
-        typing(g, c, t, T, nth)
-    else:
-        SCENES[beat](g, c, t, T)
+LINE = ((112, 296, 104), (260, 282, 112), (408, 296, 104), (150, 430, 128), (370, 430, 128), (260, 446, 164))     # 발밑 x, y, 키
 
 
-def final(g, grades, t):
-    """다 열었다."""
-    top = next((x for x in "SABC" if x in grades), "C")
-    g.begin(0.9)
-    g.rays(CX, 210, 460, 14, t * 0.25, RAINBOW if top == "S" else [GRADE[top], LIGHT[top]], 0.5 * out3(t / 0.6))
-    g.glow(CX, 210, 240, tint_of(top, t), 0.5)
+def final(g, cards, t):
+    """다 열었다: 여섯 마리가 차례로 뛰어 들어온다. 마지막(가장 센 것)이 앞줄 가운데."""
+    top = next((x for x in "SABC" if any(c.grade == x for c in cards)), "C")
+    land = [0.28 + 0.17 * i + (0.12 if i == 5 else 0) for i in range(len(cards))]
+    done = (land or [0])[-1] + 0.12
+    col, cols = tint_of(top, t), RAINBOW if top == "S" else [GRADE[top], LIGHT[top]]
+    g.begin(0.85, quake(t, land, 7, 0.2))
+    lit = out3(span(t, done, done + 0.5))
+    g.rays(CX, 300, 560, 16, t * 0.22, cols, 0.28 + 0.5 * lit)
+    g.glow(CX, 300, 300, col, 0.4 + 0.25 * lit)
+    for i in range(4):
+        g.beam(60 + 133 * i, CX + 200 * math.sin(t * 0.9 + i * 1.7), 440, 7, 58, cols[i % len(cols)], 0.55)
+    shock(g, CX, 330, t - done, WHITE, 620, 0.7, 26)
+    for (x, y, _h), q, c in zip(LINE, land, cards):
+        shock(g, x, y, t - q, LIGHT[c.grade], 120, 0.4, 10, 0.3)
+        g.glow(x, y, 62, tint_of(c.grade, t), 0.75 * span(t, q - 0.05, q + 0.1), 0.28)
     g.add()
-    k = out3(span(t, 0, 0.35))
-    g.text("여섯 마리가 모였습니다", CX, 190, 34, WHITE, lerp(1.5, 1.0, k), k)
-    n = [(x, sum(1 for y in grades if y == x)) for x in "SABC"]
+    for (x, y, tall), q in zip(LINE, land):      # 그림자는 한꺼번에 (도형 층은 만들 때마다 값이 든다)
+        g.oval(x, y, tall * 0.42, 7, (4, 3, 14), 0.45 * span(t, q - 0.26, q))
+    g.put()
+    for i, ((x, y, tall), q, c) in enumerate(zip(LINE, land, cards)):
+        v = span(t, q - 0.26, q)
+        if v <= 0:
+            continue
+        side = (-1, 0, 1, -1, 1, 0)[i]
+        xx, yy = x + side * 210 * (1 - v), y - (150 if side else 260) * (1 - v) ** 2 - 60 * math.sin(math.pi * v) * (1 - v)
+        yy -= 10 * abs(math.sin(span(t, q + 0.02, q + 0.24) * math.pi))
+        im = c.frame(t)
+        if im is None:
+            g.text(c.name, xx, yy - tall * 0.4, 18, a=v)
+            continue
+        s = min(tall / float(im.height), tall * 1.2 / im.width)
+        g.image(im, xx, yy, s, anchor="mb")
+        g.image(c.silhouette(t, WHITE), xx, yy, s, a=1 - span(t, q, q + 0.25), anchor="mb")
+    for i in range(54 if top in "SA" else 0):
+        life = t - done - 1.3 * noise(i * 13)
+        if life > 0:
+            x, yy, ro = W * noise(i * 7) + 26 * math.sin(life * 3 + i), -20 + life * (130 + 110 * noise(i * 5)), life * 7 + i
+            sz = 4 + 4 * noise(i * 11)
+            w = sz * abs(math.cos(ro)) + 1
+            g.poly([x - w, yy - sz, x + w, yy - sz + 2, x + w, yy + sz, x - w, yy + sz - 2],
+                   RAINBOW[i % 6] if top == "S" else mix(GRADE["A"], WHITE, 0.5 * noise(i)), 0.9 * (1 - span(yy, 420, 500)))
+    g.put()
+    k = span(t, done, done + 0.16)
+    g.text("여섯 마리가 모였습니다", CX, 62, 36, WHITE, lerp(2.4, 1.0, in3(k)), k)
+    n = [(x, sum(1 for c in cards if c.grade == x)) for x in "SABC"]
     n = [x for x in n if x[1]]
+    a = out3(span(t, done + 0.2, done + 0.5))
     for i, (x, many) in enumerate(n):
-        cx = CX + (i - (len(n) - 1) / 2.0) * 96
-        emblem(g, cx - 16, 262, x, t, 0.62, out3(span(t, 0.2 + 0.08 * i, 0.5 + 0.08 * i)))
-        g.text(str(many), cx + 22, 262, 24, WHITE, a=out3(span(t, 0.2 + 0.08 * i, 0.5 + 0.08 * i)))
-    g.text("기술과 도구를 고르고 상대를 찾아 보세요", CX, 322, 16, (186, 176, 232), a=out3(span(t, 0.5, 0.9)), bold="Bold")
+        cx = CX + (i - (len(n) - 1) / 2.0) * 92
+        emblem(g, cx - 15, 112, x, t, 0.56, a)
+        g.text(str(many), cx + 20, 112, 22, WHITE, a=a)
+    g.text("기술과 도구를 고르고 상대를 찾아 보세요", CX, 502, 15, (196, 186, 240), a=a, bold="Bold")
+    g.flash(0.6 * (1 - span(t, done, done + 0.25)) if t >= done else 0)
 
 
-TRAY = {"crack": 0.0, "walk": 0.0}       # 아래 칸을 감추는 장면 (S 의 암전)
+TRAY = {"crack": 0.0, "walk": 0.0}       # 아래 칸과 단추를 감추는 장면 (S 의 암전)
 
 
-def tray(g, slots, size=6, label="모두 열기", a=1.0, t=0.0, top=""):
-    """아래 여섯 칸과 단추. slots = [(등급, 도트 또는 None, 이름)] - 연 것만."""
-    for i in range(size):
-        x = CX + (i - (size - 1) / 2.0) * (SLOT + 10)
+def tray(g, slots, size=6, label="모두 열기", a=1.0, t=0.0, top="", busy=None, boxes=True, balls=True):
+    """아래 여섯 칸과 단추. slots = [(등급, 도트 또는 None, 이름)] - 연 것만. busy 는 지금 여는 칸 (볼이 무대에 나가 있다).
+    boxes 가 거짓이면 단추만, balls 가 거짓이면 아직 안 연 칸의 볼을 안 그린다."""
+    for i in range(size if boxes else 0):
+        x = slot_x(i, size)
         r = SLOT / 2.0
         have = slots[i] if i < len(slots) else None
-        col = GRADE.get(have[0], GRADE["C"]) if have else (58, 48, 104)
+        col = GRADE.get(have[0], GRADE["C"]) if have else (150, 130, 240) if i == busy else (58, 48, 104)
         cut = 9
         shape = [x - r + cut, SLOT_Y - r, x + r, SLOT_Y - r, x + r, SLOT_Y + r - cut, x + r - cut, SLOT_Y + r, x - r, SLOT_Y + r,
                  x - r, SLOT_Y - r + cut]
@@ -1018,16 +1167,34 @@ def tray(g, slots, size=6, label="모두 열기", a=1.0, t=0.0, top=""):
     g.poly([x0 + 10, y0, x1, y0, x1, y1 - 10, x1 - 10, y1, x0, y1, x0, y0 + 10], (52, 42, 108), 0.95 * a)
     g.line([x0 + 10, y0, x1, y0, x1, y1 - 10, x1 - 10, y1, x0, y1, x0, y0 + 10, x0 + 10, y0], (120, 104, 214), 1.8, a)
     g.put()
-    for i in range(size):
-        x = CX + (i - (size - 1) / 2.0) * (SLOT + 10)
+    for i in range(size if boxes else 0):
+        x = slot_x(i, size)
         if i < len(slots):
             _grade, im, name = slots[i]
             if im is not None:
                 g.image(im, x, SLOT_Y, min(60.0 / im.width, 60.0 / im.height), a=a, pixel=False)
             else:
                 g.text(name[:4], x, SLOT_Y, 14, a=a)
-        else:
-            g.text(str(i + 1), x, SLOT_Y, 20, (92, 78, 158), a=a, shadow=False)
+        elif i != busy and balls:
+            g.put_ball("C", x, SLOT_Y, 46, a=a)
     g.text(label, CX, (y0 + y1) / 2.0, 17, a=a, bold="Bold")
     if top:
         g.text(top, CX, 22, 13, (176, 166, 226), a=a, bold="Bold")
+
+
+def compose(g, beat, t, T=1.0, card=None, nth=0, cards=(), size=6, slots=(), label="모두 열기", top=""):
+    """한 장을 다 그려 그림(RGB)을 돌려준다. beat 가 None 이면 바탕과 칸만. nth 는 몇 번째 타입인가, cards 는 final 의 여섯."""
+    busy = card.slot if card is not None and beat not in (None, "intro", "final") else None
+    g.under = lambda: tray(g, slots, size, label, TRAY.get(beat, 1.0), t, top, busy, beat != "final", beat != "intro")
+    if beat is None:
+        g.begin()
+    elif beat == "intro":
+        intro(g, t, T, size)
+    elif beat == "final":
+        final(g, cards, t)
+    elif beat == "type":
+        typing(g, card, t, T, nth)
+    else:
+        SCENES[beat](g, card, t, T)
+    g.floor()
+    return g.done()

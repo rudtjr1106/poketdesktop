@@ -5,7 +5,7 @@
     FoundCard       상대를 찾으면 오른쪽 아래에 뜨는 작은 카드 (키보드 입력을 안 뺏는다)
     CupController   app.cup - /api/me 의 cup 카드 · 소켓 밀기(t: cup) · 소켓이 없을 때 3초마다 묻기
 
-여섯 장을 여는 연출은 ui_cup_draw.py, 판은 실시간 배틀 창 그대로다 (ui_live_battle, kind='cup').
+볼 여섯 개를 여는 연출은 ui_cup_draw.py, 판은 실시간 배틀 창 그대로다 (ui_live_battle, kind='cup').
 
 업무 중에 켜 두는 프로그램이다. 상대를 찾았다고 창을 띄우지 않는다 - 카드의 [수락] 을 눌러야 배틀 창이 열린다.
 긴급 숨기기 중이면 카드도 안 띄우고 바로 '안 받는다' 고 알린다 (상대가 20초를 기다리지 않게).
@@ -340,7 +340,7 @@ class CupPane(object):
             text = "포켓몬 여섯 마리를 랜덤으로 뽑아 다른 유저와 실시간으로 겨룹니다. 키운 포켓몬과 상관없이 모두 같은 조건입니다."
             btns = [("포켓몬 뽑기", self.draw, True)]
         elif st == "opening":
-            text = "%d장 가운데 %d장을 열었습니다." % (int(run.get("size") or 6), int(run.get("opened") or 0))
+            text = "볼 %d개 가운데 %d개를 열었습니다." % (int(run.get("size") or 6), int(run.get("opened") or 0))
             btns = [("이어서 열기", self.open_draw, True)]
         elif st == "ready":
             text = "1번 포켓몬이 먼저 나갑니다. 아래에서 순서를 끌어서 바꾸고, 기술과 도구도 직접 고를 수 있습니다. 지금 기다리는 사람 %d명." % int(d.get("waiting") or 0)

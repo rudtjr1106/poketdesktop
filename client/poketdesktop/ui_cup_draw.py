@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""랜덤 배틀컵의 뽑기 연출 (시즌 9) - 여섯 장을 한 장씩 연다. 탭(ui_cup.CupPane)이 띄운다.
+"""랜덤 배틀컵의 뽑기 연출 (시즌 9) - 볼 여섯 개를 하나씩 연다. 탭(ui_cup.CupPane)이 띄운다.
 
-    카드가 힘을 모은다 -> 세대 · 지방 -> 타입(하나씩) -> 실루엣 -> 공개      S 는 화면이 갈라지고 걸어 나온다
+    볼이 승급한다 (몬스터 · 슈퍼 · 하이퍼 · 마스터볼) -> 세대 · 지방 -> 타입(하나씩) -> 실루엣 -> 공개      S 는 화면이 갈라지고 걸어 나온다
 
 종족값이 낮은 것부터 열려서 가장 센 카드가 마지막이다 (서버가 그 차례로 준다). 누르면 다음 단계로, [모두 열기] 는 한 번에
 끝낸다. 결과는 뽑는 순간 서버가 정해 두었고, 앱은 **다음에 열 카드 한 장만** 받는다 (run.next). 공개할 때 서버에 '몇 장까지
@@ -27,7 +27,7 @@ W, H = S.W, S.H                          # 그림판 (논리 px)
 FRAME_MS = 30
 LEVELS = (1.0, 0.75, 0.55)               # 창 크기의 몇 배로 그리나
 SLOW_MS = 42                             # 한 장에 이보다 걸리면 한 단계 작게
-REST = 6.0                               # 다 연 뒤 이만큼 움직이고 멈춘다 (켜 두고 일하는 프로그램이다)
+REST = 9.0                               # 다 연 뒤 이만큼 움직이고 멈춘다 (켜 두고 일하는 프로그램이다)
 BG = "#0a0718"
 REGION = {1: "관동", 2: "성도", 3: "호연", 4: "신오", 5: "하나", 6: "칼로스", 7: "알로라", 8: "가라르", 9: "팔데아"}
 HISUI = range(899, 906)                  # 8세대지만 히스이에서 처음 나온 종
@@ -115,6 +115,7 @@ class DrawWindow(object):
         self.t0 = time.monotonic()
         self.arts = {}                   # 번호 -> (프레임, ms) / None = 못 받음
         self.face = None                 # 지금 카드의 그림 재료 (cup_stage.Card)
+        self.faces = []                  # 다 연 뒤 한 화면에 세울 여섯
         self.top = ""                    # 맨 위의 한 줄
         self.warn = ""                   # 연결이 끊겼을 때 그 자리에
         self.button = "모두 열기"
@@ -162,8 +163,10 @@ class DrawWindow(object):
             if not self.alive:
                 return
             self.arts[num] = None if err else art
-            if self.face is not None and self.card and self.card.get("num") == num and self.arts[num]:
-                self.face.set_art(*self.arts[num])
+            if self.arts[num]:
+                for f in [self.face] + self.faces:
+                    if f is not None and f.num == num:
+                        f.set_art(*self.arts[num])
         run_async(self.root, work, done)
 
     def _slots(self):
@@ -181,10 +184,16 @@ class DrawWindow(object):
         if not card:
             return self.finish()
         self._load(card)
-        self.face = S.Card(card, *(self.arts.get(card.get("num")) or ()), region=region_of(card.get("num"), card.get("gen")))
+        self.face = self._face(card, len(self.done_cards))
         self.steps, self.at = steps_of(card), 0
+        if not self.done_cards:              # 맨 처음 한 번: 볼 여섯 개가 떨어진다
+            self.steps.insert(0, ("intro", S.INTRO))
         self.t0 = time.monotonic()
         self.top = "%d / %d" % (len(self.done_cards) + 1, self.size)
+
+    def _face(self, card, slot):
+        num = card.get("num")
+        return S.Card(card, *(self.arts.get(num) or ()), region=region_of(num, card.get("gen")), slot=slot)
 
     def stage(self):
         return self.steps[self.at][0] if self.card and self.at < len(self.steps) else None
@@ -255,6 +264,7 @@ class DrawWindow(object):
     def finish(self):
         self.card, self.finished = None, True
         self.top, self.button = "", "파티 보기"
+        self.faces = [self._face(c, i) for i, c in enumerate(self.done_cards)]
         self.t0 = time.monotonic()
 
     def _click(self, e):
@@ -286,18 +296,11 @@ class DrawWindow(object):
 
     def paint(self, t):
         """지금 단계의 t 초 때를 그려 올린다."""
-        g, st = self.screen.board, self.stage()
-        dark = 1.0
-        if st is not None:
-            nth = sum(1 for n, _s in self.steps[:self.at] if n == "type")
-            S.paint(g, self.face, st, t, self.steps[self.at][1], nth)
-            dark = S.TRAY.get(st, 1.0)
-        elif self.finished:
-            S.final(g, [c.get("grade") for c in self.done_cards], t)
-        else:
-            g.begin()
-        S.tray(g, self._slots(), self.size, self.button, dark, t, self.warn or self.top)
-        self.screen.show(g.done())
+        st = self.stage()
+        T = self.steps[self.at][1] if st is not None else 1.0
+        nth = sum(1 for n, _s in self.steps[:self.at] if n == "type") if st is not None else 0
+        self.screen.show(S.compose(self.screen.board, "final" if self.finished else st, t, T, self.face if st is not None else None,
+                                   nth, self.faces, self.size, self._slots(), self.button, self.warn or self.top))
 
     # ---------------- 끝 ----------------
     def close(self):
@@ -315,7 +318,7 @@ class DrawWindow(object):
             self.win.destroy()
         except tk.TclError:
             pass
-        self.face = None
+        self.face, self.faces = None, []
         self.arts.clear()
         if self.on_done is not None:
             self.on_done(self.state)
