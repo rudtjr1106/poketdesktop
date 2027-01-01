@@ -44,6 +44,7 @@ def boot():
                POKET_SPRITE_DIR=os.path.join(TMP, "sprites"), POKET_WALK_DIR=os.path.join(TMP, "walk"),
                POKET_BOARD_IMG_DIR=os.path.join(TMP, "board"), POKET_ARCHE_DIR=os.path.join(TMP, "arche"),
                POKET_RIFT_DIR=os.path.join(TMP, "rift"), PYTHONUNBUFFERED="1",
+               POKET_INTERNAL_KEY_FILE=os.path.join(TMP, "internal.key"),      # 안 가르면 먼저 떠 있는 검사 서버의 열쇠를 덮는다
                POKET_CUP_START=(day - datetime.timedelta(days=1)).isoformat(),
                POKET_CUP_END=(day + datetime.timedelta(days=3)).isoformat())
     env.pop("POKET_TURSO_URL", None)

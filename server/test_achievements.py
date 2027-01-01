@@ -234,6 +234,10 @@ def main():
     chk("대표 업적은 칭호 있는 것만", top and all(t["name"] for t in top), top)
 
     print("\n=== 칭호 목록과 조건 (1.8.1) ===")
+    # 배틀컵(시즌 9) 칭호는 이벤트가 열리기 전에는 목록에 없다 - 검사가 도는 날짜에 안 흔들리게 기간을 못 박는다
+    config.CUP_START, config.CUP_END = "2099-01-01", "2099-01-02"
+    chk("배틀컵 칭호는 열리기 전에는 안 보인다", "cup9_clear" not in [c["id"] for c in A.titles(uid)["titles"]])
+    config.CUP_START, config.CUP_END = "2027-01-01", "2099-01-01"
     tl = A.titles(uid)
     rows = tl["titles"]
     by = dict((c["id"], c) for c in rows)
