@@ -1093,6 +1093,14 @@ class Api(object):
     def cup_order(self, order):
         return self._call("POST", "/api/cup/order", {"order": [int(i) for i in order]})
 
+    def cup_choices(self, idx):
+        """뽑은 포켓몬 하나가 고를 수 있는 기술 · 도구와 추천 세팅 (이것만 꼴이 다르다)."""
+        return self._call("GET", "/api/cup/choices?idx=%d" % int(idx))
+
+    def cup_build(self, idx, moves, held):
+        """기술 넷과 도구를 정한다. held 가 None 이면 빈손."""
+        return self._call("POST", "/api/cup/build", {"idx": int(idx), "moves": list(moves), "held": held})
+
     def cup_seek(self, on):
         return self._call("POST", "/api/cup/seek", {"on": bool(on)})
 

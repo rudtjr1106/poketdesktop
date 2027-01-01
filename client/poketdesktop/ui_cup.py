@@ -163,6 +163,7 @@ class CupPane(object):
         self._drag = None               # 끌고 있는 줄 (order 의 자리)
         self.rows = []                  # 순서 줄들 (order 차례)
         self.draw_win = None
+        self.build_win = None                # 기술 · 도구 고르는 창 (ui_cup_build)
         self.win = U.panel(parent, app.root, NAME, W, H, minw=720, minh=540, on_close=self.close)
         self.win.configure(bg=U.BG)
         if not U.is_embedded(self.win):
@@ -342,7 +343,7 @@ class CupPane(object):
             text = "%d장 가운데 %d장을 열었습니다." % (int(run.get("size") or 6), int(run.get("opened") or 0))
             btns = [("이어서 열기", self.open_draw, True)]
         elif st == "ready":
-            text = "1번 포켓몬이 먼저 나갑니다. 아래에서 순서를 끌어서 바꿀 수 있습니다. 지금 기다리는 사람 %d명." % int(d.get("waiting") or 0)
+            text = "1번 포켓몬이 먼저 나갑니다. 아래에서 순서를 끌어서 바꾸고, 기술과 도구도 직접 고를 수 있습니다. 지금 기다리는 사람 %d명." % int(d.get("waiting") or 0)
             btns = [("상대 찾기", lambda: self.seek(True), True), ("도전 포기", self.give_up, False)]
         elif st == "seeking":
             text = "상대를 찾는 중입니다. 창을 닫아도 계속 찾고, 찾으면 화면 오른쪽 아래에 알려 드립니다. %d분이 지나면 대기열에서 나옵니다. 기다리는 사람 %d명." % (
@@ -390,21 +391,27 @@ class CupPane(object):
         inner, _top = self._box("뽑은 포켓몬", sub="끌어서 순서를 바꿉니다" if can else None)
         self.list = tk.Frame(inner, bg=U.BG2)
         self.list.pack(fill="x", pady=(6, 0))
+        self.build_btns = {}
         for pos, i in enumerate(order):
-            self.rows.append(self._mon_row(self.list, pos, run["team"][i], can))
+            self.rows.append(self._mon_row(self.list, pos, run["team"][i], can, i if can and st == "ready" else None))
 
-    def _mon_row(self, parent, pos, m, can):
+    def _mon_row(self, parent, pos, m, can, idx=None):
+        """idx 를 주면 기술 · 도구를 바꾸는 단추를 단다 (찾는 중 · 배틀 중에는 못 바꾼다)."""
         row = tk.Frame(parent, bg=U.BG3, highlightthickness=1, highlightbackground=U.LINE)
         row.pack(fill="x", pady=(0, 4))
         tk.Label(row, text=str(pos + 1), bg=U.BG3, fg=U.FG_DIM, font=U.FONT_B, width=3).pack(side="left")
         art = tk.Label(row, image=self.blank, bg=U.BG3, width=U.h(62), height=U.h(48))
         art.pack(side="left", padx=(0, 8), pady=3)
         self._art(art, m.get("num"))
+        btn = None
+        if idx is not None:
+            btn = self.build_btns[idx] = U.ghost_button(row, "기술 · 도구", lambda: self.open_build(idx), height=U.h(30))
+            btn.pack(side="right", padx=(6, 8))
         mid = tk.Frame(row, bg=U.BG3)
         mid.pack(side="left", fill="x", expand=True, pady=5)
         self._mon_text(mid, m)
         if can:
-            self._bind_drag(row, row)
+            self._bind_drag(row, row, btn.holder if btn is not None else None)
         return row
 
     def _mon_text(self, mid, m):
@@ -419,7 +426,10 @@ class CupPane(object):
                                      " / ".join(mv.get("kr") or mv.get("key") or "?" for mv in m.get("moves") or [])),
                    font=U.FONT_XS, pady=(2, 0), bg=U.BG3)
 
-    def _bind_drag(self, w, row):
+    def _bind_drag(self, w, row, skip=None):
+        """줄을 끌 수 있게 한다. skip(단추)은 뺀다 - 단추를 누르는데 줄이 끌리면 안 된다."""
+        if w is skip:
+            return
         try:
             w.configure(cursor="hand2")
         except tk.TclError:
@@ -428,7 +438,7 @@ class CupPane(object):
         w.bind("<B1-Motion>", lambda e: self._hover(e.y_root))
         w.bind("<ButtonRelease-1>", lambda e: self._drop(e.y_root))
         for c in w.winfo_children():
-            self._bind_drag(c, row)
+            self._bind_drag(c, row, skip)
 
     def _slot_at(self, y_root):
         """화면 높이 y 가 몇 번째 줄인가."""
@@ -545,7 +555,8 @@ class CupPane(object):
                 int(d.get("lossMax") or 3), int(d.get("winMax") or 10)),
             "더 진화하지 않는 포켓몬 %d종이 모두 같은 확률로 나옵니다. 등급은 종족값으로 나눈 것입니다." % total,
             "등급별 확률: " + odds_text(d.get("odds")),
-            "모두 Lv.%d, 같은 포켓몬은 누구에게나 같은 기술 · 특성 · 노력치입니다. 메가진화 · Z기술 · 테라스탈은 쓸 수 없습니다." % int(
+            "포켓몬은 뽑은 그대로 쓰고, 기술과 도구는 배틀 사이에 언제든 바꿀 수 있습니다. 기술머신이 없어도 됩니다.",
+            "모두 Lv.%d이고 특성은 정해져 있습니다. 성격과 노력치는 고른 기술에 맞춰집니다. 메가진화 · Z기술 · 테라스탈은 쓸 수 없습니다." % int(
                 d.get("level") or 50),
             "승수가 비슷한 사람끼리 만납니다. 같은 사람과는 하루에 한 번, 한 도전에서도 한 번만 만납니다.",
             "배틀에서 세 번 이어서 시간을 넘기면 기권패입니다. 무승부는 승패에 들어가지 않습니다.",
@@ -599,6 +610,27 @@ class CupPane(object):
             else:
                 self.reload(True)
 
+    def open_build(self, idx):
+        """한 마리의 기술 · 도구를 고르는 창."""
+        from .ui_cup_build import BuildWindow
+        run = (self.data or {}).get("run") or {}
+        if self._busy or idx >= len(run.get("team") or []):
+            return None
+        if self.build_win is not None and self.build_win.alive:
+            if self.build_win.idx == idx:
+                return self.build_win.focus()
+            self.build_win.ask_close()
+            if self.build_win is not None:       # 안 닫겠다고 했다
+                return None
+        self.build_win = BuildWindow(self.app, idx, run["team"], self._built)
+        return self.build_win
+
+    def _built(self, state):
+        self.build_win = None
+        if self.alive and state:
+            self.say("기술과 도구를 바꿨습니다.", U.GOOD)
+            self.take(state)
+
     def seek(self, on):
         self._send(lambda: self.app.api.cup_seek(on), "" if on else "그만 찾습니다.")
 
@@ -625,9 +657,10 @@ class CupPane(object):
             except Exception:                               # noqa: BLE001
                 pass
         self.jobs = []
-        w, self.draw_win = self.draw_win, None
-        if w is not None:
-            w.close()
+        for w in (self.draw_win, self.build_win):
+            if w is not None:
+                w.close()
+        self.draw_win = self.build_win = None
         try:
             self.win.destroy()
         except tk.TclError:
